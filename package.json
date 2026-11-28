@@ -1,6 +1,6 @@
 {
     "name": "@plurnk/plurnk-web",
-    "version": "5.0.0",
+    "version": "5.0.1",
     "description": "Plurnk daemon module serving an OTM document.",
     "type": "module",
     "license": "MIT",
@@ -43,7 +43,7 @@
         "LICENSE"
     ],
     "dependencies": {
-        "@plurnk/plurnk-meta": "^4.0.0",
+        "@plurnk/plurnk-meta": "^4.1.0",
         "negotiator": "1.1.0",
         "ondine": "0.0.2",
         "piscina": "5.3.2"
@@ -89,6 +89,8 @@
         "test:installation": "node --test test/installation.test.js",
         "test:candidate": "node scripts/test-candidate.mjs",
         "test": "npm run build && npm run test:lint && npm run test:unit",
+        "deps:drift": "node scripts/deps-drift.mjs",
+        "release:gate": "npm run deps:drift",
         "prepack": "npm run build",
         "prepublishOnly": "npm test"
     }

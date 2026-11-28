@@ -1,0 +1,9 @@
+{
+    "waivers": {
+        "ondine": {
+            "reason": "ondine@0.0.3 adds runtime dependency incur@0.7.1 which transitively pulls @modelcontextprotocol/server@2.0.0-alpha.4; stay on zero-dependency 0.0.2 until upstream drops incur from runtime dependencies",
+            "issue": "https://repo.possumtech.com/plurnk/plurnk-web/issues/183",
+            "lane": "web"
+        }
+    }
+}
