@@ -1,5 +1,13 @@
 # @plurnk/plurnk-web
 
+## 5.0.1
+
+> Bare `#N` issue citations reference our development forge rather than GitHub issues; open bug reports and questions on [GitHub issues](https://github.com/plurnk/plurnk-web/issues).
+
+### Patch Changes
+
+- Pull `@plurnk/plurnk-meta` manifest floor to `^4.1.0`, record the zero-runtime-dependency `ondine@0.0.2` waiver (`#183`), and enforce `deps:drift` on release gates (`#182`).
+
 ## 5.0.0
 
 > Bare `#N` issue citations reference our development forge rather than GitHub issues; open bug reports and questions on [GitHub issues](https://github.com/plurnk/plurnk-web/issues).
