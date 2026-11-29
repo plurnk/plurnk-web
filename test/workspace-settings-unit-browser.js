@@ -997,7 +997,7 @@ export default async function verifyWorkspaceSettingsUnit(t) {
                     assert.equal(mcpListReq?.params?.workspaceId, 7);
                     assert.equal(mcpListReq !== undefined && "sessionId" in mcpListReq.params, false, "Workspace-only /settings/mcp sends workspaceId without session attachment");
                     assert.equal(await settingsArticle.getByRole("link", { name: "MCP", exact: true }).getAttribute("aria-current"), "page");
-                    assert.equal(await page.title(), "alpha · MCP — Plurnk", "hydrated document title uses [data-tab-label] without duplicating [data-tab-glyph]");
+                    assert.equal(await page.title(), "conversation · MCP — Plurnk", "hydrated document title uses [data-tab-label] without duplicating [data-tab-glyph]");
 
                     for (const width of [320, 1280]) {
                         await page.setViewportSize({ width, height: 740 });
