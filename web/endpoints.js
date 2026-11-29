@@ -16,6 +16,12 @@ const DEFAULT_WEB_VERSION = "5.0.1";
  *   readonly publicOnly: boolean,
  * }} SkillsDaemonPolicy
  * @typedef {{
+ *   readonly id: string,
+ *   readonly path: string,
+ *   readonly label: string,
+ *   readonly glyph?: string,
+ * }} DaemonHttpSurface
+ * @typedef {{
  *   readonly projectRoot?: ProjectRootPolicyMode,
  *   readonly families?: readonly string[],
  *   readonly familyScopes?: Readonly<Record<string, readonly FunctionalityScope[]>>,
@@ -34,6 +40,16 @@ let cachedDaemonPolicy = null;
 let cachedDaemonPolicyKey = "";
 /** @type {Set<(policy: DaemonPolicy) => void>} */
 const daemonPolicyListeners = new Set();
+
+/** @type {readonly DaemonHttpSurface[]} */
+let cachedDaemonSurfaces = Object.freeze([]);
+let cachedDaemonSurfacesKey = "[]";
+/** @type {Set<(surfaces: readonly DaemonHttpSurface[]) => void>} */
+const daemonSurfacesListeners = new Set();
+
+const SURFACE_ID_RE = /^[a-z0-9][a-z0-9-]{0,31}$/u;
+const SURFACE_PATH_RE = /^\/(?!\/)(?!.*\\)[^?#\p{Cc}]*$/u;
+const SURFACE_TEXT_CONTROL_RE = /\p{Cc}/u;
 
 /** @param {unknown} value @returns {value is Record<string, unknown>} */
 const isRecord = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
@@ -267,4 +283,82 @@ export function onDaemonPolicy(listener) {
     daemonPolicyListeners.add(listener);
     if (cachedDaemonPolicy !== null) listener(cachedDaemonPolicy);
     return () => { daemonPolicyListeners.delete(listener); };
+}
+
+/**
+ * {§web-page-shell} Normalize `_meta.plurnk.surfaces` advertised by `/acp` `initialize`.
+ * @param {unknown} raw
+ * @returns {readonly DaemonHttpSurface[]}
+ */
+export function parseDaemonSurfaces(raw) {
+    if (!Array.isArray(raw)) return Object.freeze([]);
+    /** @type {DaemonHttpSurface[]} */
+    const surfaces = [];
+    const seen = new Set();
+    for (const item of raw) {
+        if (!isRecord(item)) continue;
+        const id = typeof item.id === "string" ? item.id.trim() : "";
+        const path = typeof item.path === "string" ? item.path : "";
+        const label = typeof item.label === "string" ? item.label.trim() : "";
+        const glyph = typeof item.glyph === "string" && item.glyph.trim() !== "" ? item.glyph.trim() : undefined;
+        if (
+            !SURFACE_ID_RE.test(id)
+            || seen.has(id)
+            || !SURFACE_PATH_RE.test(path)
+            || label.length === 0
+            || label.length > 80
+            || SURFACE_TEXT_CONTROL_RE.test(label)
+            || (glyph !== undefined && (glyph.length > 16 || SURFACE_TEXT_CONTROL_RE.test(glyph)))
+        ) {
+            continue;
+        }
+        seen.add(id);
+        surfaces.push(Object.freeze({
+            id,
+            path,
+            label,
+            ...(glyph !== undefined ? { glyph } : {}),
+        }));
+    }
+    return Object.freeze(surfaces);
+}
+
+/**
+ * {§web-page-shell} Resolve a daemon module surface path to a same-origin path or external `acpOrigin()` URL.
+ * @param {string} path
+ */
+export function resolveSurfaceHref(path) {
+    const targetOrigin = acpOrigin();
+    return targetOrigin === currentOrigin() ? path : new URL(path, targetOrigin).href;
+}
+
+/**
+ * {§web-page-shell} Record mounted HTTP module surfaces observed from `/acp` `initialize` `response._meta.plurnk.surfaces`.
+ * @param {unknown} raw
+ */
+export function recordDaemonSurfaces(raw) {
+    const parsed = parseDaemonSurfaces(raw);
+    const key = JSON.stringify(parsed);
+    if (key === cachedDaemonSurfacesKey) return;
+    cachedDaemonSurfaces = parsed;
+    cachedDaemonSurfacesKey = key;
+    for (const listener of daemonSurfacesListeners) listener(parsed);
+}
+
+/**
+ * {§web-page-shell} Read the most recently observed daemon HTTP module surfaces.
+ * @returns {readonly DaemonHttpSurface[]}
+ */
+export function daemonSurfaces() {
+    return cachedDaemonSurfaces;
+}
+
+/**
+ * @param {(surfaces: readonly DaemonHttpSurface[]) => void} listener
+ * @returns {() => void}
+ */
+export function onDaemonSurfaces(listener) {
+    daemonSurfacesListeners.add(listener);
+    if (cachedDaemonSurfaces.length > 0) listener(cachedDaemonSurfaces);
+    return () => { daemonSurfacesListeners.delete(listener); };
 }

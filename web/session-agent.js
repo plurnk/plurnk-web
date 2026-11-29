@@ -7,7 +7,7 @@ import {
 } from "@agentclientprotocol/sdk/experimental/v2/unstable";
 import { createHttpStream } from "@agentclientprotocol/sdk/experimental/http-client";
 import { createWebSocketStream } from "@agentclientprotocol/sdk/experimental/ws-client";
-import { acpUrl, recordDaemonPolicy, recordServiceVersion } from "./endpoints.js";
+import { acpUrl, recordDaemonPolicy, recordDaemonSurfaces, recordServiceVersion } from "./endpoints.js";
 import {
     SessionOutcomeQueue,
     awaitRequestOrInterrupt,
@@ -325,6 +325,7 @@ export default class SessionAgent {
                 : null;
             if (initMeta) {
                 recordDaemonPolicy(initMeta.policy);
+                recordDaemonSurfaces(initMeta.surfaces);
             }
             const capabilities = isRecord(initRecord.capabilities) ? initRecord.capabilities : {};
             const sessionCaps = isRecord(capabilities.session) ? capabilities.session : {};

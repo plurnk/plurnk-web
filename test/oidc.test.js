@@ -9,17 +9,22 @@ import {
     authLogoutMethod,
     authLogoutUrl,
     daemonPolicy,
+    daemonSurfaces,
     formatPageTitle,
     isModuleDocument,
     mermaidUrl,
     notificationsUrl,
     onDaemonPolicy,
+    onDaemonSurfaces,
     onServiceVersion,
     overviewExcerptCharsLimit,
     overviewSessionsLimit,
     parseDaemonPolicy,
+    parseDaemonSurfaces,
     recordDaemonPolicy,
+    recordDaemonSurfaces,
     recordServiceVersion,
+    resolveSurfaceHref,
     serviceVersion,
     webVersion,
 } from "../web/endpoints.js";
@@ -462,4 +467,91 @@ test("{§web-arrival} {§web-search} session selection orders replies newest-fir
 
     assert.equal(truncateSingleLine("  first   line\nsecond line  ", 12), "first line…");
     assert.equal(matchSnippet("alpha beta gamma delta epsilon zeta", "delta", 18), "…gamma delta epsilo…");
+});
+
+test("{§web-page-shell} {§web-oidc} daemon HTTP module surfaces normalize cleanly and refreshOidcGrant adopts rotated grants under Web Locks", async (t) => {
+    const env = installBrowserEnv(t, {
+        origin: "http://127.0.0.1:4100",
+        dataset: { acpUrl: "/acp" },
+    });
+
+    assert.deepEqual(parseDaemonSurfaces(null), []);
+    assert.deepEqual(
+        parseDaemonSurfaces([
+            { id: "xr", path: "/xr/", label: "Watch room", glyph: "🥽" },
+            { id: "xr", path: "/duplicate", label: "Duplicate" },
+            { id: "INVALID", path: "/bad", label: "Bad" },
+            { id: "ext", path: "//evil.example/xr", label: "Evil" },
+            { id: "ops", path: "/ops", label: "Ops" },
+        ]),
+        [
+            { id: "xr", path: "/xr/", label: "Watch room", glyph: "🥽" },
+            { id: "ops", path: "/ops", label: "Ops" },
+        ],
+    );
+    assert.equal(resolveSurfaceHref("/xr/"), "/xr/");
+    globalThis.document.documentElement.dataset.acpUrl = "https://acp.example/acp";
+    assert.equal(resolveSurfaceHref("/xr/"), "https://acp.example/xr/");
+    globalThis.document.documentElement.dataset.acpUrl = "/acp";
+
+    /** @type {Array<readonly import("../web/endpoints.js").DaemonHttpSurface[]>} */
+    const seenSurfaces = [];
+    const unsub = onDaemonSurfaces((s) => seenSurfaces.push(s));
+    recordDaemonSurfaces([{ id: "xr", path: "/xr/", label: "Watch room", glyph: "🥽" }]);
+    recordDaemonSurfaces([{ id: "xr", path: "/xr/", label: "Watch room", glyph: "🥽" }]);
+    assert.equal(seenSurfaces.length, 1);
+    assert.equal(daemonSurfaces()[0]?.id, "xr");
+    recordDaemonSurfaces([]);
+    unsub();
+
+    // Simulate a sibling tab (`/xr/`) rotating `localStorage["plurnk_oidc_grant"]` while this tab waits on `navigator.locks`:
+    const staleGrant = {
+        acpOrigin: "http://127.0.0.1:4100",
+        issuer: "https://idp.example",
+        clientId: "plurnk-web",
+        tokenEndpoint: "https://idp.example/token",
+        accessToken: "hdr.stale.sig",
+        refreshToken: "rt-stale",
+        expiresAt: Date.now() - 5_000,
+    };
+    writeOidcGrant(staleGrant);
+
+    let lockAcquired = 0;
+    const prevNavigator = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+    Object.defineProperty(globalThis, "navigator", {
+        configurable: true,
+        value: {
+            locks: {
+                /**
+                 * @template T
+                 * @param {string} name
+                 * @param {() => Promise<T>} cb
+                 */
+                async request(name, cb) {
+                    assert.equal(name, "plurnk:oauth:refresh:http://127.0.0.1:4100");
+                    lockAcquired += 1;
+                    // Sibling `/xr/` tab rotated the token just before our lock callback ran:
+                    env.localStorage.setItem(OIDC_GRANT_KEY, JSON.stringify({
+                        ...staleGrant,
+                        accessToken: "hdr.rotated-by-xr.sig",
+                        refreshToken: "rt-new",
+                        expiresAt: Date.now() + 120_000,
+                    }));
+                    return await cb();
+                },
+            },
+        },
+    });
+    t.after(() => {
+        if (prevNavigator) Object.defineProperty(globalThis, "navigator", prevNavigator);
+    });
+
+    let tokenNetworkHits = 0;
+    const adopted = await refreshOidcGrant(staleGrant, undefined, async () => {
+        tokenNetworkHits += 1;
+        return new Response("unexpected", { status: 400 });
+    });
+    assert.equal(lockAcquired, 1);
+    assert.equal(tokenNetworkHits, 0, "tab adopts sibling-rotated grant inside Web Lock with zero duplicate token calls");
+    assert.equal(adopted?.accessToken, "hdr.rotated-by-xr.sig");
 });
