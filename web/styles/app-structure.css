@@ -360,6 +360,7 @@
     #workspace-settings :where(nav[aria-label] a) {
         display: inline-flex;
         align-items: center;
+        gap: 0.35ch;
         padding: calc(var(--otm-spacing) * 0.3) calc(var(--otm-spacing) * 0.6);
     }
 

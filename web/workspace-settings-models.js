@@ -263,9 +263,13 @@ export function mountModelsHelpAboutSections(article, {
         if (modelsPanel && catalogBody) {
             const sessionUsable = ctx.sessionName !== null ? "true" : "false";
             $.cloneEach(catalogBody, "#command-model", catalog.items, (tr, model) => {
+                const modalities = new Set(model.capabilities.inputModalities);
                 the(tr, {
                     "model-selector": model.selector,
                     "model-name": model.modelName,
+                    "model-input-image": modalities.has("image"),
+                    "model-input-audio": modalities.has("audio"),
+                    "model-input-pdf": modalities.has("pdf"),
                     "model-context": formatContextExact(model.limits.contextTokens),
                     "model-price": formatModelPrice(model.cost),
                     "model-price-title": formatModelPriceDetail(model.cost),

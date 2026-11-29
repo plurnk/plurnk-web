@@ -35,7 +35,7 @@ export default async function verifySemanticContent(t) {
                     const row = (id) => list.locator(`[data-message-id="${id}"]`);
                     const field = (item, name) => item.locator(`[data-plurnk-field="${name}"]`);
                     const glyph = (item) => field(item, "heading").evaluate((element) => getComputedStyle(element, "::before").content);
-                    const glyphs = { find: "🔎", read: "📖", edit: "📝", copy: "🖨️", move: "📦", kill: "🗑️", wait: "⏳", work: "🐜", fork: "🔱", bare: "☁️", warn: "⚠️", fail: "⛔", info: "📌", sh: "⚙️", mcp: "⚙️", schedule: "⚙️", members: "⚙️" };
+                    const glyphs = { find: "🔍", read: "📖", edit: "📝", copy: "🖨️", move: "📦", kill: "🗑️", wait: "⏳", work: "🐜", fork: "🔱", bare: "☁️", warn: "⚠️", fail: "⛔", info: "📌", sh: "⚙️", mcp: "⚙️", schedule: "⚙️", members: "⚙️" };
                     const names = Object.keys(glyphs);
                     const messages = names.flatMap((name) => [
                         call(`glyph-${name}`, name, { ...selection("README.md", [1, -1], "/mudkips/"), aside: `Actual ${name} aside` }),

@@ -86,6 +86,24 @@ export function formatModelPrice(cost) {
     return `${formatUsdRate(cost.inputPer1M)} / ${formatUsdRate(cost.outputPer1M)}`;
 }
 
+/** @type {readonly { readonly id: string, readonly glyph: string, readonly label: string }[]} */
+export const INPUT_MODALITY_BADGES = Object.freeze([
+    Object.freeze({ id: "image", glyph: "🖼️", label: "Image input" }),
+    Object.freeze({ id: "audio", glyph: "🎵", label: "Audio input" }),
+    Object.freeze({ id: "pdf", glyph: "📄", label: "PDF input" }),
+]);
+
+/**
+ * Compact space-joined modality glyphs for non-text `capabilities.inputModalities` (`""` for text-only).
+ * @param {readonly string[] | null | undefined} inputModalities
+ * @returns {string}
+ */
+export function formatInputModalityGlyphs(inputModalities) {
+    if (!Array.isArray(inputModalities) || inputModalities.length === 0) return "";
+    const supported = new Set(inputModalities);
+    return INPUT_MODALITY_BADGES.filter(({ id }) => supported.has(id)).map(({ glyph }) => glyph).join(" ");
+}
+
 /**
  * Detailed pricing breakdown for cell tooltips.
  * @param {ModelCatalogCost | null | undefined} cost
@@ -374,10 +392,12 @@ export function rankModelChoices({
     for (const item of [...catalogExactOrPrefix, ...catalogModelPrefix, ...catalogSubstring]) {
         const ctxLabel = formatContextTokens(item.limits.contextTokens);
         const priceLabel = item.cost ? formatModelPrice(item.cost) : "";
+        const modalityGlyphs = formatInputModalityGlyphs(item.capabilities.inputModalities);
         const secondaryParts = [];
         if (item.modelName && item.modelName !== item.selector && item.modelName !== item.model) {
             secondaryParts.push(item.modelName);
         }
+        if (modalityGlyphs) secondaryParts.push(modalityGlyphs);
         if (ctxLabel) secondaryParts.push(ctxLabel);
         if (priceLabel && priceLabel !== "—") secondaryParts.push(priceLabel);
         pushUnique({

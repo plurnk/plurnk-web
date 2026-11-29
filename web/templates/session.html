@@ -125,9 +125,16 @@
     </dl>
 </template>
 <template id="command-model">
-    <tr data-model-session-usable="false">
+    <tr data-model-session-usable="false" data-model-input-image="false" data-model-input-audio="false" data-model-input-pdf="false">
         <th scope="row"><code data-text="model-selector">Provider/model</code></th>
-        <td data-text="model-name">Model</td>
+        <td>
+            <span data-text="model-name">Model</span>
+            <span data-model-modalities>
+                <span data-model-modality="image" role="img" aria-label="Image input" title="Image input">🖼️</span>
+                <span data-model-modality="audio" role="img" aria-label="Audio input" title="Audio input">🎵</span>
+                <span data-model-modality="pdf" role="img" aria-label="PDF input" title="PDF input">📄</span>
+            </span>
+        </td>
         <td data-numeric data-text="model-context">0</td>
         <td data-numeric data-bind="title:model-price-title" data-text="model-price">—</td>
         <td>

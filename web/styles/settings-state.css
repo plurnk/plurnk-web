@@ -304,6 +304,30 @@
         text-decoration: underline;
     }
 
+    /* {§web-workspace-settings} Render terse touch-friendly emoji-only Settings tabs below 48rem while preserving accessible link names. */
+    @media (width <= 48rem) {
+        #workspace-settings [data-settings-nav] a {
+            position: relative;
+            justify-content: center;
+            gap: 0;
+            min-inline-size: 2.5rem;
+            min-block-size: 2.5rem;
+            padding-inline: calc(var(--otm-spacing) * 0.45);
+        }
+
+        #workspace-settings [data-settings-nav] [data-tab-label] {
+            position: absolute;
+            inline-size: 1px;
+            block-size: 1px;
+            padding: 0;
+            margin: -1px;
+            overflow: hidden;
+            clip-path: inset(50%);
+            white-space: nowrap;
+            border: 0;
+        }
+    }
+
     [data-panel-toolbar] {
         display: flex;
         flex-wrap: wrap;
@@ -314,8 +338,19 @@
     }
 
     [data-panel-toolbar] > :where(h2) {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.35ch;
         margin: 0;
         font-size: 1.05rem;
+    }
+
+    #workspace-settings [data-model-modalities] {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.25ch;
+        margin-inline-start: 0.4ch;
+        vertical-align: middle;
     }
 
     [data-settings-panel] > :where(h3) {
@@ -602,6 +637,10 @@
     #workspace-settings [data-settings-panel="models"][data-catalog-count="0"] [data-models-catalog-wrap],
     #workspace-settings [data-settings-panel="models"]:not([data-catalog-count="0"]) [data-models-catalog-empty],
     #workspace-settings tr[data-model-session-usable="false"] [data-model-use-session],
+    #workspace-settings tr[data-model-input-image="false"] [data-model-modality="image"],
+    #workspace-settings tr[data-model-input-audio="false"] [data-model-modality="audio"],
+    #workspace-settings tr[data-model-input-pdf="false"] [data-model-modality="pdf"],
+    #workspace-settings tr[data-model-input-image="false"][data-model-input-audio="false"][data-model-input-pdf="false"] [data-model-modalities],
     #workspace-settings tr[data-alias-default="true"] [data-model-set-default],
     #workspace-settings [data-provider-key-form][data-key-configured="false"] [data-provider-key-clear],
     #workspace-settings [data-provider-key-form][data-key-editable="false"] :is([data-provider-key-save], [data-provider-key-clear]),

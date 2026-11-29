@@ -355,7 +355,7 @@ export default async function verifyWorkspaceSettingsUnit(t) {
                                             reasoning: true,
                                             efforts: ["low", "medium", "high", "max"],
                                             toolCall: true,
-                                            inputModalities: ["text", "image"],
+                                            inputModalities: ["text", "image", "pdf"],
                                             outputModalities: ["text"],
                                         },
                                         cost: { inputPer1M: 3, outputPer1M: 15, cacheReadPer1M: 0.3 },
@@ -426,7 +426,7 @@ export default async function verifyWorkspaceSettingsUnit(t) {
                                             reasoning: true,
                                             efforts: ["low", "high"],
                                             toolCall: true,
-                                            inputModalities: ["text", "image"],
+                                            inputModalities: ["text", "image", "audio", "pdf"],
                                             outputModalities: ["text"],
                                         },
                                         cost: { inputPer1M: 12, outputPer1M: 40 },
@@ -1628,10 +1628,14 @@ export default async function verifyWorkspaceSettingsUnit(t) {
                     );
                     assert.equal(await modelsPanel.locator('[data-models-catalog-rows] [data-text="model-context"]').first().textContent(), "200,000");
                     assert.equal(await modelsPanel.locator('[data-models-catalog-rows] [data-text="model-price"]').first().textContent(), "$3 / $15");
-                    await modelsPanel.locator("[data-models-catalog-rows] tr").first().getByRole("button", { name: "Use in session", exact: true }).click();
+                    const anthropicRow = modelsPanel.locator("[data-models-catalog-rows] tr").first();
+                    assert.equal(await anthropicRow.locator('[data-model-modality="image"]').isVisible(), true, "anthropic image modality badge visible");
+                    assert.equal(await anthropicRow.locator('[data-model-modality="pdf"]').isVisible(), true, "anthropic pdf modality badge visible");
+                    assert.equal(await anthropicRow.locator('[data-model-modality="audio"]').isVisible(), false, "anthropic audio modality badge hidden");
+                    await anthropicRow.getByRole("button", { name: "Use in session", exact: true }).click();
                     await page.waitForFunction(() => (document.querySelector("#workspace-settings [data-text='ws-settings-message']")?.textContent ?? "").includes("anthropic/claude-sonnet-4-5"));
                     assert.equal(activeSessionModel, "anthropic/claude-sonnet-4-5");
-                    await modelsPanel.locator("[data-models-catalog-rows] tr").first().getByRole("button", { name: "Use as child", exact: true }).click();
+                    await anthropicRow.getByRole("button", { name: "Use as child", exact: true }).click();
                     await page.waitForFunction(() => (document.querySelector("#workspace-settings [data-text='ws-settings-message']")?.textContent ?? "").includes("Child model: anthropic/claude-sonnet-4-5"));
                     assert.equal(activeSpawnModel, "anthropic/claude-sonnet-4-5");
                     await providerSelect.selectOption("");
@@ -1645,6 +1649,13 @@ export default async function verifyWorkspaceSettingsUnit(t) {
                     );
                     assert.equal(await modelsPanel.locator('[data-models-catalog-rows] [data-text="model-context"]').first().textContent(), "1,000,000");
                     assert.equal(await modelsPanel.locator('[data-models-catalog-rows] [data-text="model-price"]').first().textContent(), "$12 / $40");
+                    const geminiRow = modelsPanel.locator("[data-models-catalog-rows] tr").first();
+                    for (const [mod, expectedLabel] of [["image", "Image input"], ["audio", "Audio input"], ["pdf", "PDF input"]]) {
+                        const badge = geminiRow.locator(`[data-model-modality="${mod}"]`);
+                        assert.equal(await badge.isVisible(), true, `gemini ${mod} modality badge visible`);
+                        assert.equal(await badge.getAttribute("aria-label"), expectedLabel);
+                        assert.equal(await badge.getAttribute("title"), expectedLabel);
+                    }
 
                     const minPriceInput = modelsPanel.locator('[data-models-search-form] input[name="minPrice"]');
                     const maxPriceInput = modelsPanel.locator('[data-models-search-form] input[name="maxPrice"]');
@@ -1691,6 +1702,32 @@ export default async function verifyWorkspaceSettingsUnit(t) {
                         "typing sequentially into Search model catalog retains focus across every character",
                     );
                     assert.equal(await catalogSearch.inputValue(), "small");
+                    assert.equal(
+                        await modelsPanel.locator("[data-models-catalog-rows] tr").first().locator("[data-model-modalities]").isVisible(),
+                        false,
+                        "text-only model omits modality badges entirely",
+                    );
+                    assert.equal(
+                        await modelsPanel.locator("h2 [data-panel-glyph]").textContent(),
+                        "🎲",
+                        "Models panel h2 displays leading 🎲 glyph",
+                    );
+                    await page.setViewportSize({ width: 375, height: 812 });
+                    const mobileModelsTab = page.locator('#workspace-settings [data-settings-nav]').getByRole("link", { name: /Models/u });
+                    const mobileTabMetrics = await mobileModelsTab.evaluate((el) => {
+                        const rect = el.getBoundingClientRect();
+                        const label = el.querySelector("[data-tab-label]");
+                        const labelRect = label ? label.getBoundingClientRect() : null;
+                        return {
+                            width: rect.width,
+                            height: rect.height,
+                            labelWidth: labelRect ? labelRect.width : -1,
+                            labelHeight: labelRect ? labelRect.height : -1,
+                        };
+                    });
+                    assert.ok(mobileTabMetrics.width >= 40 && mobileTabMetrics.height >= 40, `mobile Settings tab has touch-friendly >=40px target (${JSON.stringify(mobileTabMetrics)})`);
+                    assert.ok(mobileTabMetrics.labelWidth <= 1 && mobileTabMetrics.labelHeight <= 1, `mobile Settings tab visually clips label to emoji-only pill (${JSON.stringify(mobileTabMetrics)})`);
+                    await page.setViewportSize({ width: 1280, height: 800 });
                     await catalogSearch.fill("");
                     await page.waitForFunction(() => document.querySelector('#workspace-settings [data-settings-panel="models"] [data-text="model-total"]')?.textContent === "120");
                     await modelsPanel.locator("[data-models-alias-rows] tr").first().getByRole("button", { name: "Use in session", exact: true }).click();

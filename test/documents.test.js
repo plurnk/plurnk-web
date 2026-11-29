@@ -57,7 +57,7 @@ test("{§web-directory-documents} {§web-page-shell} {§web-workspace-tabs} {§w
         assert.ok(html.includes(`<title data-text="page-title">${escaped} — Plurnk</title>`));
         assert.ok(html.includes(`<a id="session-workspace" href="${workspacesHref}" data-bind="href:workspace-settings-path" aria-label="Workspaces" title="Workspaces">`));
         assert.ok(html.includes(`<a id="header-session" href="${sessionsHref}" data-bind="href:header-session-settings-path" aria-label="Sessions" title="Sessions" hidden>`));
-        assert.ok(html.includes(`<a id="header-model" href="${modelsHref}" data-bind="href:header-models-settings-path title:header-model-label" aria-label="Models" title="Models" hidden>`));
+        assert.ok(html.includes(`<a id="header-model" href="${modelsHref}" data-bind="href:header-models-settings-path title:header-model-label" aria-label="Models" title="Models" hidden><span data-header-glyph aria-hidden="true">🎲</span>`));
         assert.ok(html.includes(`<main id="main" data-page="session" data-requested-workspace="${escaped}"><p id="session-folder" data-project-label=""><span role="img" aria-label="Project folder">🗂️</span> <span data-text="project-label"></span></p></main>`));
         assert.ok(html.includes(`<nav id="workspace-tabs" aria-label="Workspace sessions" data-workspace-name="${escaped}" data-tab-count="0"><a href="${newSessionHref}" data-tab-new data-bind="href:new-session-path" aria-label="New session" title="New session (Alt+N)">+</a><ul></ul></nav>`));
         assert.doesNotMatch(html, /<dialog\b|<h1\b|<script>/u);
@@ -98,10 +98,25 @@ test("{§web-workspace-settings} {§web-workspace-creation} {§web-workspace-ren
     assert.match(wsHtml, /<a href="\/~\/alpha#session1" data-settings-back/u);
     assert.match(wsHtml, /<main id="main" data-page="settings" data-settings-section="workspaces" data-workspace-name="alpha" data-session-name="session1">/u);
     assert.match(wsHtml, /<article id="workspace-settings" data-active-section="workspaces" aria-labelledby="workspace-settings-title" aria-busy="true"/u);
-    for (const section of ["search", "workspaces", "sessions", "models", "mcp", "skills", "schedule", "personas", "members", "env", "help", "about"]) {
-        assert.match(wsHtml, new RegExp(`href="/settings/${section}\\?workspace=alpha&amp;session=session1" data-settings-section="${section}"`, "u"));
+    const expectedGlyphs = {
+        search: "🔍",
+        workspaces: "🗂️",
+        sessions: "💬",
+        models: "🎲",
+        mcp: "🔌",
+        skills: "📚",
+        schedule: "⏰",
+        personas: "🎭",
+        members: "📎",
+        env: "🔐",
+        help: "❓",
+        about: "🐹",
+    };
+    for (const [section, glyph] of Object.entries(expectedGlyphs)) {
+        assert.match(wsHtml, new RegExp(`href="/settings/${section}\\?workspace=alpha&amp;session=session1" data-settings-section="${section}"[^>]*><span aria-hidden="true" data-tab-glyph>${glyph}</span> <span data-tab-label`, "u"));
     }
-    assert.match(wsHtml, /data-settings-section="workspaces" aria-current="page"/u);
+    assert.match(wsHtml, /data-settings-section="workspaces" aria-current="page" title="Workspaces"/u);
+    assert.match(wsHtml, /<h2><span aria-hidden="true" data-panel-glyph>🗂️<\/span> <span data-i18n="workspaces">Workspaces<\/span><\/h2>/u);
     assert.match(wsHtml, /<form id="workspace-create" data-workspace-create-form>/u);
     assert.match(wsHtml, /<form id="workspace-rename" data-workspace-rename-form>/u);
     assert.match(wsHtml, /<form id="workspace-archive" data-workspace-archive-form>/u);
@@ -208,6 +223,7 @@ test("{§web-settings-extensions} {§web-workspace-settings} {§web-document} Do
             {
                 id: "billing",
                 label: "Billing",
+                glyph: "💳",
                 html: "<p>Free tier.</p>",
                 scriptHref: null,
             },
@@ -225,8 +241,8 @@ test("{§web-settings-extensions} {§web-workspace-settings} {§web-document} Do
     const aboutPos = navHtml.indexOf('data-settings-section="about"');
     assert.ok(envPos > 0 && accountPos > envPos && billingPos > accountPos && helpPos > billingPos && aboutPos > helpPos,
         "extension nav links appear in declaration order immediately before Help and About");
-    assert.ok(accountHtml.includes('<li><a href="/settings/account?workspace=alpha" data-settings-section="account" data-settings-extension="true" aria-current="page">Account &amp; &quot;Keys&quot;</a></li>'));
-    assert.ok(accountHtml.includes('<li><a href="/settings/billing?workspace=alpha" data-settings-section="billing" data-settings-extension="true">Billing</a></li>'));
+    assert.ok(accountHtml.includes('<li><a href="/settings/account?workspace=alpha" data-settings-section="account" data-settings-extension="true" aria-current="page" title="Account &amp; &quot;Keys&quot;"><span aria-hidden="true" data-tab-glyph>🧩</span> <span data-tab-label>Account &amp; &quot;Keys&quot;</span></a></li>'));
+    assert.ok(accountHtml.includes('<li><a href="/settings/billing?workspace=alpha" data-settings-section="billing" data-settings-extension="true" title="Billing"><span aria-hidden="true" data-tab-glyph>💳</span> <span data-tab-label>Billing</span></a></li>'));
     assert.ok(accountHtml.includes('<section id="account" data-settings-panel="account" data-settings-extension="true" aria-label="Account &amp; &quot;Keys&quot;"><header data-panel-toolbar><h2>Account</h2></header><p data-account-status>Ready</p></section>'));
     assert.ok(accountHtml.includes('<script type="module" src="/brand/tabs/account.js"></script></head>'));
     assert.doesNotMatch(accountHtml, /data-settings-panel="billing"|\/brand\/tabs\/billing\.js/u);
