@@ -239,6 +239,8 @@ export function applyLifecycleStateUpdate(state, update, plurnk) {
         prevPlurnk.promptSuggestions = [];
         suggestionsCleared = true;
     }
+    const backgroundUpdated = Array.isArray(update.background);
+    const nextBackground = backgroundUpdated ? structuredClone(update.background) : undefined;
     if (isRecord(plurnk?.status)) {
         Object.assign(prevStatus, structuredClone(plurnk.status));
     }
@@ -265,7 +267,7 @@ export function applyLifecycleStateUpdate(state, update, plurnk) {
         prevPlurnk.laneQueue = null;
         prevPlurnk.turnPhase = null;
     }
-    if (Object.keys(prevStatus).length === 0 && !suggestionsCleared) {
+    if (Object.keys(prevStatus).length === 0 && !suggestionsCleared && !backgroundUpdated) {
         return { changed: false, state };
     }
     if (Object.keys(prevStatus).length > 0) {
@@ -275,6 +277,7 @@ export function applyLifecycleStateUpdate(state, update, plurnk) {
         changed: true,
         state: {
             ...state,
+            ...(nextBackground !== undefined ? { background: nextBackground } : {}),
             plurnk: prevPlurnk,
         },
     };
@@ -383,55 +386,64 @@ export function applyNoticeStateUpdate(state, plurnk) {
 }
 
 /**
+ * @param {Record<string, unknown> | undefined} current
+ * @param {unknown} patch
+ * @returns {Record<string, unknown> | undefined}
+ */
+function patchCursorMeta(current, patch) {
+    if (patch === undefined) return current;
+    if (patch === null) return undefined;
+    if (!isRecord(patch)) return current;
+    const keys = Object.keys(patch);
+    if (keys.length === 0) return current;
+    /** @type {Record<string, unknown>} */
+    const next = { ...(current ?? {}) };
+    for (const key of keys) {
+        if (patch[key] === null) delete next[key];
+        else next[key] = structuredClone(patch[key]);
+    }
+    return Object.keys(next).length > 0 ? next : undefined;
+}
+
+/**
  * @param {Record<string, unknown>} state
  * @param {Record<string, unknown>} update
- * @param {Record<string, unknown> | undefined} plurnk
  * @returns {{ changed: boolean, state: Record<string, unknown> }}
  */
-export function applyTerminalStreamUpdate(state, update, plurnk) {
-    const entryId = typeof plurnk?.entryId === "number" ? plurnk.entryId : undefined;
-    const target = typeof plurnk?.target === "string" ? plurnk.target : undefined;
-    if (entryId === undefined || target === undefined) {
-        return { changed: false, state };
-    }
-    const prevPlurnk = isRecord(state.plurnk) ? { ...state.plurnk } : {};
-    const prevStatus = isRecord(prevPlurnk.status) ? { ...prevPlurnk.status } : {};
-    const streams = Array.isArray(prevStatus.streams)
-        ? prevStatus.streams.map((s) => structuredClone(s))
-        : [];
-    if (isRecord(update.exitStatus)) {
-        prevStatus.streams = streams.filter((s) => !(isRecord(s) && s.entryId === entryId));
+export function applyCursorUpdate(state, update) {
+    const cursorId = typeof update.cursorId === "string" && update.cursorId.length > 0 ? update.cursorId : null;
+    if (cursorId === null) return { changed: false, state };
+    const prevCursors = isRecord(state.cursors) ? { ...state.cursors } : {};
+    const existing = isRecord(prevCursors[cursorId]) ? prevCursors[cursorId] : null;
+    if (existing === null) {
+        if (!isRecord(update.anchor)) return { changed: false, state };
+        const meta = patchCursorMeta(undefined, update._meta);
+        prevCursors[cursorId] = {
+            cursorId,
+            anchor: structuredClone(update.anchor),
+            ...(update.capabilities === null || isRecord(update.capabilities)
+                ? { capabilities: update.capabilities === null ? null : structuredClone(update.capabilities) }
+                : {}),
+            ...(meta !== undefined ? { meta } : {}),
+        };
     } else {
-        const idx = streams.findIndex((s) => isRecord(s) && s.entryId === entryId);
-        const chName = typeof plurnk?.channel === "string" ? plurnk.channel : "stdout";
-        const chState = typeof plurnk?.state === "string" ? plurnk.state : "open";
-        const chMime = typeof plurnk?.mimetype === "string" ? plurnk.mimetype : "text/plain";
-        if (idx === -1) {
-            streams.push({
-                entryId,
-                sessionId: typeof plurnk?.sessionId === "number" ? plurnk.sessionId : 1,
-                target,
-                ...(typeof plurnk?.loopSeq === "number" ? { loopSeq: plurnk.loopSeq } : {}),
-                ...(typeof plurnk?.turnSeq === "number" ? { turnSeq: plurnk.turnSeq } : {}),
-                ...(typeof plurnk?.sequence === "number" ? { sequence: plurnk.sequence } : {}),
-                channels: [{ channel: chName, state: chState, mimetype: chMime }],
-            });
-        } else if (isRecord(streams[idx])) {
-            const existingChannels = Array.isArray(streams[idx].channels) ? [...streams[idx].channels] : [];
-            const cIdx = existingChannels.findIndex((c) => isRecord(c) && c.channel === chName);
-            const chEntry = { channel: chName, state: chState, mimetype: chMime };
-            if (cIdx === -1) existingChannels.push(chEntry);
-            else existingChannels[cIdx] = chEntry;
-            streams[idx] = { ...streams[idx], channels: existingChannels };
-        }
-        prevStatus.streams = streams;
+        const meta = patchCursorMeta(isRecord(existing.meta) ? existing.meta : undefined, update._meta);
+        /** @type {Record<string, unknown>} */
+        const nextEntry = {
+            ...existing,
+            ...(update.capabilities === null || isRecord(update.capabilities)
+                ? { capabilities: update.capabilities === null ? null : structuredClone(update.capabilities) }
+                : {}),
+        };
+        if (meta !== undefined) nextEntry.meta = meta;
+        else delete nextEntry.meta;
+        prevCursors[cursorId] = nextEntry;
     }
-    prevPlurnk.status = prevStatus;
     return {
         changed: true,
         state: {
             ...state,
-            plurnk: prevPlurnk,
+            cursors: prevCursors,
         },
     };
 }

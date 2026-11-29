@@ -5,12 +5,12 @@ import {
 import {
     applyAvailableCommandsUpdate,
     applyConfigOptionUpdate,
+    applyCursorUpdate,
     applyLifecycleStateUpdate,
     applyNoticeStateUpdate,
     applyPromptSuggestionsUpdate,
     applyResponseState,
     applySubagentState,
-    applyTerminalStreamUpdate,
     applyUsageUpdate,
 } from "./session-state-projection.js";
 import { extractTerminalFailure } from "./session-transport.js";
@@ -628,14 +628,18 @@ export class SessionUpdateTracker {
             return;
         }
 
-        if (kind === "terminal_update") {
-            const projected = applyTerminalStreamUpdate(this.#host.getState(), update, plurnk);
+        if (kind === "cursor_update") {
+            const projected = applyCursorUpdate(this.#host.getState(), update);
             if (projected.changed) {
                 this.#host.setState(projected.state);
                 if (!this.resuming) {
                     await subscriber.onStateChanged?.({ state: projected.state });
                 }
             }
+            return;
+        }
+
+        if (kind === "terminal_update") {
             return;
         }
 
