@@ -197,6 +197,7 @@ export default async function managementAction(kind, params, sessionId, signal, 
                 outcome = await conn.agent.request(methods.agent.session.fork, {
                     sessionId,
                     cwd: typeof params.cwd === "string" && params.cwd ? params.cwd : "/",
+                    ...(typeof params.cursorId === "string" && params.cursorId ? { cursorId: params.cursorId } : {}),
                     ...(typeof params.name === "string" && params.name
                         ? { _meta: { plurnk: { sessionName: params.name } } }
                         : {}),

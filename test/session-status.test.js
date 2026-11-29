@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { elapsed, gauges, clocks, workspaceIdentity, descendantTree } from "../web/session-status.js";
-import { applyNoticeStateUpdate } from "../web/session-state-projection.js";
+import {
+    applyCursorUpdate,
+    applyLifecycleStateUpdate,
+    applyNoticeStateUpdate,
+} from "../web/session-state-projection.js";
 
 const idle = { lifecycle: "idle", model: null, loopId: null, packetCount: 0, waitUntil: null, descendants: [], inbox: [],
     claimedAt: null, terminatedAt: null,
@@ -189,4 +193,43 @@ test("{§web-session-status} turn_queued telemetry projects lane queue position 
     const generatedPlurnk = /** @type {any} */ (generated.state.plurnk);
     assert.equal(generatedPlurnk.turnPhase, null);
     assert.equal(gauges(generatedPlurnk.status, emptyBudget, { turnPhase: generatedPlurnk.turnPhase })["turn-phase"], null);
+});
+
+test("{§web-session-observer} {§web-session-status} applyLifecycleStateUpdate projects state_update.background and applyCursorUpdate applies ACPv2 CursorUpdate patch semantics", () => {
+    const bgProjected = applyLifecycleStateUpdate(
+        {},
+        {
+            state: "idle",
+            background: [{ type: "terminal", terminalId: "term:42" }],
+        },
+        undefined,
+    );
+    assert.equal(bgProjected.changed, true);
+    assert.deepEqual(bgProjected.state.background, [{ type: "terminal", terminalId: "term:42" }]);
+
+    const clearedBg = applyLifecycleStateUpdate(bgProjected.state, { state: "idle", background: [] }, undefined);
+    assert.equal(clearedBg.changed, true);
+    assert.deepEqual(clearedBg.state.background, []);
+
+    const firstCursor = applyCursorUpdate(clearedBg.state, {
+        cursorId: "after:1/1/1",
+        anchor: { type: "agent_message", messageId: "1/1/1", position: "after" },
+        capabilities: { fork: {} },
+        _meta: { turn: 1, tag: "alpha" },
+    });
+    assert.equal(firstCursor.changed, true);
+
+    const patchedCursor = applyCursorUpdate(firstCursor.state, {
+        cursorId: "after:1/1/1",
+        capabilities: null,
+        _meta: { tag: null, updated: true },
+    });
+    assert.equal(patchedCursor.changed, true);
+    const cursors = /** @type {any} */ (patchedCursor.state.cursors);
+    assert.deepEqual(cursors["after:1/1/1"], {
+        cursorId: "after:1/1/1",
+        anchor: { type: "agent_message", messageId: "1/1/1", position: "after" },
+        capabilities: null,
+        meta: { turn: 1, updated: true },
+    });
 });
