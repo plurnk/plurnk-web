@@ -566,7 +566,9 @@ export default async function observeWorkspaceSettings(main) {
     /** @type {WorkspaceSummary[] | undefined} */
     let preloadedWorkspaces;
 
-    const sectionLabel = $(article, `[data-settings-section="${activeSection}"]`)?.textContent?.trim() || activeSection;
+    const sectionLabel = $(article, `[data-settings-section="${activeSection}"] [data-tab-label]`)?.textContent?.trim()
+        || $(article, `[data-settings-section="${activeSection}"]`)?.textContent?.trim()
+        || activeSection;
 
     /**
      * @param {string} wsName
