@@ -46,14 +46,36 @@ const refreshInFlight = new Map();
 /** @type {Promise<{ readonly status: "redirecting", readonly authorizationUrl: string } | { readonly status: "unavailable" } | { readonly status: "signed-out" }> | null} */
 let redirectInFlight = null;
 
+/** @type {BroadcastChannel | null} */
+let grantChannel = null;
+
+function ensureGrantChannel() {
+    if (grantChannel !== null) return grantChannel;
+    if (typeof window === "undefined" || typeof BroadcastChannel !== "function") return null;
+    try {
+        const channel = new BroadcastChannel(OIDC_GRANT_KEY);
+        if ("unref" in channel && typeof channel.unref === "function") {
+            channel.unref();
+        }
+        on.target(channel, "message", () => {
+            notifyGrantChanged(false);
+        });
+        grantChannel = channel;
+    } catch {
+        grantChannel = null;
+    }
+    return grantChannel;
+}
+
 function notifyGrantChanged(broadcast = false) {
-    if (broadcast && typeof window !== "undefined" && typeof BroadcastChannel === "function") {
-        try {
-            const channel = new BroadcastChannel(OIDC_GRANT_KEY);
-            channel.postMessage("grant-changed");
-            channel.close();
-        } catch {
-            /* BroadcastChannel unavailable */
+    if (broadcast) {
+        const channel = ensureGrantChannel();
+        if (channel !== null) {
+            try {
+                channel.postMessage("grant-changed");
+            } catch {
+                /* BroadcastChannel unavailable */
+            }
         }
     }
     for (const listener of grantListeners) listener();
@@ -65,16 +87,7 @@ if (typeof window !== "undefined") {
             notifyGrantChanged(false);
         }
     });
-    if (typeof BroadcastChannel === "function") {
-        try {
-            const channel = new BroadcastChannel(OIDC_GRANT_KEY);
-            on.target(channel, "message", () => {
-                notifyGrantChanged(false);
-            });
-        } catch {
-            /* BroadcastChannel unavailable */
-        }
-    }
+    ensureGrantChannel();
 }
 
 /**

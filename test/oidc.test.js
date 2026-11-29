@@ -39,6 +39,7 @@ import {
     ensureValidAccessToken,
     hasActiveOidcGrant,
     normalizeReturnTo,
+    onOidcGrantChange,
     readOidcGrant,
     recoverFromUnauthorized,
     refreshOidcGrant,
@@ -554,4 +555,29 @@ test("{§web-page-shell} {§web-oidc} daemon HTTP module surfaces normalize clea
     assert.equal(lockAcquired, 1);
     assert.equal(tokenNetworkHits, 0, "tab adopts sibling-rotated grant inside Web Lock with zero duplicate token calls");
     assert.equal(adopted?.accessToken, "hdr.rotated-by-xr.sig");
+
+    // Verify BroadcastChannel notifies sibling surfaces without echoing a second async notification to the sender tab:
+    const prevWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
+    Object.defineProperty(globalThis, "window", { configurable: true, writable: true, value: new EventTarget() });
+    const siblingChannel = new BroadcastChannel(OIDC_GRANT_KEY);
+    t.after(() => {
+        siblingChannel.close();
+        if (prevWindow) Object.defineProperty(globalThis, "window", prevWindow);
+        else Reflect.deleteProperty(globalThis, "window");
+    });
+    let localGrantChanges = 0;
+    let siblingMessages = 0;
+    const offGrant = onOidcGrantChange(() => { localGrantChanges += 1; });
+    t.after(offGrant);
+    const siblingDelivered = new Promise((resolve) => {
+        siblingChannel.addEventListener("message", () => {
+            siblingMessages += 1;
+            resolve(undefined);
+        }, { once: true });
+    });
+    clearOidcState();
+    await siblingDelivered;
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    assert.equal(siblingMessages, 1, "sibling BroadcastChannel receives grant change");
+    assert.equal(localGrantChanges, 1, "sender tab fires onOidcGrantChange once synchronously without BroadcastChannel self-echo");
 });
