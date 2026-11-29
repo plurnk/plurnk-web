@@ -3,6 +3,7 @@ import { acpOrigin, authLoginUrl, authLogoutMethod, authLogoutUrl } from "./endp
 
 export const OIDC_GRANT_KEY = "plurnk_oidc_grant";
 export const OIDC_PKCE_KEY = "plurnk_oidc_pkce";
+export const OIDC_REFRESH_LOCK_PREFIX = "plurnk:oauth:refresh:";
 
 const EXPIRY_MARGIN_MS = 1_000;
 const PKCE_RANDOM_BYTES = 32;
@@ -45,16 +46,35 @@ const refreshInFlight = new Map();
 /** @type {Promise<{ readonly status: "redirecting", readonly authorizationUrl: string } | { readonly status: "unavailable" } | { readonly status: "signed-out" }> | null} */
 let redirectInFlight = null;
 
-function notifyGrantChanged() {
+function notifyGrantChanged(broadcast = false) {
+    if (broadcast && typeof window !== "undefined" && typeof BroadcastChannel === "function") {
+        try {
+            const channel = new BroadcastChannel(OIDC_GRANT_KEY);
+            channel.postMessage("grant-changed");
+            channel.close();
+        } catch {
+            /* BroadcastChannel unavailable */
+        }
+    }
     for (const listener of grantListeners) listener();
 }
 
 if (typeof window !== "undefined") {
     on.target(window, "storage", (event) => {
         if (event instanceof StorageEvent && (event.key === null || event.key === OIDC_GRANT_KEY)) {
-            notifyGrantChanged();
+            notifyGrantChanged(false);
         }
     });
+    if (typeof BroadcastChannel === "function") {
+        try {
+            const channel = new BroadcastChannel(OIDC_GRANT_KEY);
+            on.target(channel, "message", () => {
+                notifyGrantChanged(false);
+            });
+        } catch {
+            /* BroadcastChannel unavailable */
+        }
+    }
 }
 
 /**
@@ -278,7 +298,7 @@ export function buildBffLoginUrl(loginTemplate, returnTo = currentReturnTo()) {
  */
 export function writeOidcGrant(grant) {
     safeStorageSet("localStorage", OIDC_GRANT_KEY, JSON.stringify(grant));
-    notifyGrantChanged();
+    notifyGrantChanged(true);
 }
 
 /**
@@ -288,7 +308,7 @@ export function clearOidcState() {
     const hadGrant = safeStorageGet("localStorage", OIDC_GRANT_KEY) !== null;
     safeStorageRemove("localStorage", OIDC_GRANT_KEY);
     safeStorageRemove("sessionStorage", OIDC_PKCE_KEY);
-    if (hadGrant) notifyGrantChanged();
+    if (hadGrant) notifyGrantChanged(true);
 }
 
 /**
@@ -304,7 +324,21 @@ export function withAccessTokenQuery(urlString, accessToken = readOidcGrant()?.a
 }
 
 /**
- * {§web-oidc} Exchange a `refresh_token` at `grant.tokenEndpoint` (single-flight per origin + refresh token).
+ * @returns {{ request: <T>(name: string, callback: () => Promise<T>) => Promise<T> } | null}
+ */
+function resolveRefreshLocks() {
+    try {
+        const locks = globalThis.navigator?.locks;
+        return isRecord(locks) && typeof locks.request === "function"
+            ? /** @type {{ request: <T>(name: string, callback: () => Promise<T>) => Promise<T> }} */ (locks)
+            : null;
+    } catch {
+        return null;
+    }
+}
+
+/**
+ * {§web-oidc} Exchange a `refresh_token` at `grant.tokenEndpoint` (single-flight per origin + Web Locks cross-tab coordination).
  * @param {OidcGrant | null} [grant]
  * @param {AbortSignal} [signal]
  * @param {typeof globalThis.fetch} [fetchImpl]
@@ -314,18 +348,33 @@ export function refreshOidcGrant(grant = readOidcGrant(), signal, fetchImpl = gl
     if (!grant) return Promise.resolve(null);
     const refreshToken = grant.refreshToken;
     if (typeof refreshToken !== "string" || refreshToken === "") return Promise.resolve(null);
-    const flightKey = `${grant.acpOrigin}:${refreshToken}`;
+    const staleAccessToken = grant.accessToken;
+    const origin = grant.acpOrigin;
+    const flightKey = `${origin}:${refreshToken}`;
     const existing = refreshInFlight.get(flightKey);
     if (existing) return existing;
 
-    const flight = (async () => {
+    const executeRefresh = async () => {
+        const latest = readOidcGrant(origin);
+        if (latest !== null) {
+            const rotated = latest.accessToken !== staleAccessToken || latest.refreshToken !== refreshToken;
+            const valid = latest.expiresAt === undefined || Date.now() + EXPIRY_MARGIN_MS < latest.expiresAt;
+            if (rotated && valid) return latest;
+        }
+        if (latest === null && safeStorageGet("localStorage", OIDC_GRANT_KEY) === null) {
+            return null;
+        }
+        const activeGrant = latest ?? grant;
+        const activeRefresh = activeGrant.refreshToken;
+        if (typeof activeRefresh !== "string" || activeRefresh === "") return null;
+
         try {
             const body = new URLSearchParams({
                 grant_type: "refresh_token",
-                client_id: grant.clientId,
-                refresh_token: refreshToken,
+                client_id: activeGrant.clientId,
+                refresh_token: activeRefresh,
             });
-            const res = await fetchImpl(grant.tokenEndpoint, {
+            const res = await fetchImpl(activeGrant.tokenEndpoint, {
                 method: "POST",
                 headers: { "content-type": "application/x-www-form-urlencoded" },
                 body: body.toString(),
@@ -343,13 +392,13 @@ export function refreshOidcGrant(grant = readOidcGrant(), signal, fetchImpl = gl
             const expiresAt = computeExpiresAt(payload);
             const nextRefreshToken = typeof payload.refresh_token === "string" && payload.refresh_token.trim() !== ""
                 ? payload.refresh_token.trim()
-                : grant.refreshToken;
+                : activeRefresh;
             /** @type {OidcGrant} */
             const updated = {
-                acpOrigin: grant.acpOrigin,
-                issuer: grant.issuer,
-                clientId: grant.clientId,
-                tokenEndpoint: grant.tokenEndpoint,
+                acpOrigin: activeGrant.acpOrigin,
+                issuer: activeGrant.issuer,
+                clientId: activeGrant.clientId,
+                tokenEndpoint: activeGrant.tokenEndpoint,
                 accessToken,
                 ...(nextRefreshToken ? { refreshToken: nextRefreshToken } : {}),
                 ...(expiresAt !== undefined ? { expiresAt } : {}),
@@ -358,10 +407,16 @@ export function refreshOidcGrant(grant = readOidcGrant(), signal, fetchImpl = gl
             return updated;
         } catch {
             return null;
-        } finally {
-            refreshInFlight.delete(flightKey);
         }
-    })();
+    };
+
+    const locks = resolveRefreshLocks();
+    const flight = (locks !== null
+        ? locks.request(`${OIDC_REFRESH_LOCK_PREFIX}${origin}`, executeRefresh)
+        : executeRefresh()
+    ).finally(() => {
+        refreshInFlight.delete(flightKey);
+    });
 
     refreshInFlight.set(flightKey, flight);
     return flight;

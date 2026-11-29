@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
+import { once } from "node:events";
 import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -314,5 +316,129 @@ test("{§web-build} compilation removes stale output and emits no source maps", 
         assert.ok(!(await readdir(output, { recursive: true })).some((file) => file.endsWith(".map")));
     } finally {
         await rm(output, { recursive: true, force: true });
+    }
+});
+
+test("{§web-page-shell} /acp initialize _meta.plurnk.surfaces renders header launcher links before Sign out across 320px and desktop viewports", async (t) => {
+    const inventory = JSON.parse(await readFile(new URL("../dist/assets.json", import.meta.url), "utf8"));
+    const assets = new Map(await Promise.all(inventory.map(async ([path, file, contentType]) =>
+        [path, { body: await readFile(new URL(`../dist/${file}`, import.meta.url)), contentType }])));
+    const rawTemplate = assets.get("/index.html").body.toString();
+    const documents = new Documents(rawTemplate);
+    const aboutHtml = documents.settings("about");
+
+    /** @type {Map<string, { res: import("node:http").ServerResponse | null, queue: string[] }>} */
+    const sse = new Map();
+    const server = createServer(async (req, res) => {
+        const url = new URL(req.url ?? "/", "http://127.0.0.1");
+        if (url.pathname === "/acp") {
+            if (req.method === "GET") {
+                const connId = String(req.headers["acp-connection-id"] ?? "");
+                res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" });
+                res.write(":\n\n");
+                const entry = sse.get(connId) ?? { res: null, queue: [] };
+                entry.res = res;
+                sse.set(connId, entry);
+                for (const frame of entry.queue.splice(0)) res.write(frame);
+                return;
+            }
+            if (req.method === "DELETE") {
+                res.writeHead(202).end();
+                return;
+            }
+            const chunks = [];
+            for await (const chunk of req) chunks.push(chunk);
+            const rpc = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+            if (rpc.method === "initialize") {
+                res.writeHead(200, { "content-type": "application/json", "acp-connection-id": "c1" });
+                res.end(JSON.stringify({
+                    jsonrpc: "2.0",
+                    id: rpc.id,
+                    result: {
+                        protocolVersion: 2,
+                        capabilities: {},
+                        info: { name: "@plurnk/plurnk-service", version: "10.0.1" },
+                        _meta: {
+                            plurnk: {
+                                surfaces: [{ id: "xr", path: "/xr/", label: "Watch room", glyph: "🥽" }],
+                            },
+                        },
+                    },
+                }));
+                return;
+            }
+            res.writeHead(202).end();
+            const connId = String(req.headers["acp-connection-id"] ?? "c1");
+            const payload = rpc.method === "_plurnk/action" && rpc.params?.kind === "workspace.list"
+                ? { ok: true, result: { workspaces: [] } }
+                : {};
+            const frame = `data: ${JSON.stringify({ jsonrpc: "2.0", id: rpc.id, result: payload })}\n\n`;
+            const entry = sse.get(connId) ?? { res: null, queue: [] };
+            sse.set(connId, entry);
+            if (entry.res) entry.res.write(frame);
+            else entry.queue.push(frame);
+            return;
+        }
+        if (url.pathname === "/settings/about") {
+            res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+            res.end(aboutHtml);
+            return;
+        }
+        const asset = assets.get(url.pathname);
+        if (asset) {
+            res.writeHead(200, { "content-type": asset.contentType });
+            res.end(asset.body);
+            return;
+        }
+        res.writeHead(404).end();
+    });
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    t.after(() => new Promise((resolve) => {
+        server.closeAllConnections();
+        server.close(resolve);
+    }));
+    const base = `http://127.0.0.1:${/** @type {import("node:net").AddressInfo} */ (server.address()).port}`;
+
+    const browser = await chromium.launch();
+    t.after(() => browser.close());
+    const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    const checkBrowser = browserDiagnostics(context);
+    try {
+        const page = await context.newPage();
+        await page.goto(`${base}/settings/about`);
+        await page.evaluate((origin) => {
+            localStorage.setItem("plurnk_oidc_grant", JSON.stringify({
+                acpOrigin: origin,
+                issuer: "http://idp.test",
+                clientId: "plurnk-web",
+                tokenEndpoint: "http://idp.test/token",
+                accessToken: "hdr.payload.sig",
+            }));
+        }, base);
+        await page.reload();
+        const launcher = page.locator('header nav[aria-label="Main navigation"] li[data-module-surface="xr"] > a');
+        await launcher.waitFor({ state: "visible" });
+        assert.equal(await launcher.getAttribute("href"), "/xr/");
+        assert.equal(await launcher.getAttribute("target"), "_blank");
+        assert.equal(await launcher.getAttribute("rel"), "noopener");
+        assert.equal(await launcher.getAttribute("aria-label"), "Watch room");
+        assert.match((await launcher.innerText()).trim(), /🥽\s*Watch room/u);
+
+        const navOrder = await page.locator('header nav[aria-label="Main navigation"] > ul > li').evaluateAll(
+            (items) => items.map((li) => li.dataset.moduleSurface || (li.hasAttribute("data-oidc-sign-out") ? "sign-out" : "other")),
+        );
+        assert.ok(navOrder.indexOf("xr") < navOrder.indexOf("sign-out"), "module surface launcher precedes Sign out");
+
+        await page.setViewportSize({ width: 320, height: 700 });
+        assert.equal((await launcher.innerText()).trim(), "🥽", "320px collapses surface label while keeping glyph visible");
+        assert.equal(
+            await page.evaluate(() => document.documentElement.scrollWidth > innerWidth),
+            false,
+            "320px header fits with zero horizontal overflow",
+        );
+        checkBrowser();
+    } finally {
+        await context.close();
     }
 });

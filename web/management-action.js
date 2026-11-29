@@ -1,7 +1,7 @@
 import { on } from "on_the_money";
 import { PROTOCOL_VERSION, client, createHttpStream, methods } from "./session-agent.js";
 import accessHeaders from "./access-headers.js";
-import { acpUrl, recordDaemonPolicy, recordServiceVersion } from "./endpoints.js";
+import { acpUrl, recordDaemonPolicy, recordDaemonSurfaces, recordServiceVersion } from "./endpoints.js";
 import { recoverFromUnauthorized } from "./oidc.js";
 import problemFromResponse from "./problem-response.js";
 
@@ -163,6 +163,7 @@ export default async function managementAction(kind, params, sessionId, signal, 
                 if (isRecord(initRes.info)) recordServiceVersion(initRes.info.version);
                 if (isRecord(initRes._meta) && isRecord(initRes._meta.plurnk)) {
                     recordDaemonPolicy(initRes._meta.plurnk.policy);
+                    recordDaemonSurfaces(initRes._meta.plurnk.surfaces);
                 }
             }
             connected = true;

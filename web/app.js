@@ -2,7 +2,14 @@
 import { $, on, the } from "on_the_money";
 import { settingsPath } from "../src/directory-addresses.js";
 import initDialogs from "./dialogs.js";
-import { authLogoutUrl, formatPageTitle, isModuleDocument } from "./endpoints.js";
+import {
+    authLogoutUrl,
+    daemonSurfaces,
+    formatPageTitle,
+    isModuleDocument,
+    onDaemonSurfaces,
+    resolveSurfaceHref,
+} from "./endpoints.js";
 import {
     completeOidcCallback,
     hasActiveOidcGrant,
@@ -50,9 +57,37 @@ function syncSignOutControl() {
     }
 }
 
+function syncModuleSurfaces(surfaces = daemonSurfaces()) {
+    const navList = $('header nav[aria-label="Main navigation"] > ul');
+    if (!(navList instanceof HTMLUListElement)) return;
+    for (const old of navList.querySelectorAll("[data-module-surface]")) old.remove();
+    if (page === "callback" || page === "error" || surfaces.length === 0) return;
+    const signOutItem = $(navList, "[data-oidc-sign-out]");
+    for (const surface of surfaces) {
+        const item = $.clone(navList, "#module-surface-item");
+        if (!(item instanceof HTMLLIElement)) continue;
+        item.dataset.moduleSurface = surface.id;
+        the(item, {
+            "surface-href": resolveSurfaceHref(surface.path),
+            "surface-label": surface.label,
+            "surface-glyph": surface.glyph ?? "🧩",
+        });
+        if (signOutItem instanceof HTMLElement) {
+            navList.insertBefore(item, signOutItem);
+        }
+    }
+}
+
 if (isActiveAppView) {
     syncSignOutControl();
-    onOidcGrantChange(syncSignOutControl);
+    syncModuleSurfaces();
+    onOidcGrantChange(() => {
+        syncSignOutControl();
+        syncModuleSurfaces();
+    });
+    onDaemonSurfaces((surfaces) => {
+        syncModuleSurfaces(surfaces);
+    });
 }
 
 /** @returns {string} */
