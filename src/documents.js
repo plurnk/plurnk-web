@@ -6,6 +6,7 @@ import {
     DEFAULT_APP_NAME,
     DEFAULT_BRAND,
     DEFAULT_ICON_HREF,
+    DEFAULT_SETTINGS_TAB_GLYPH,
 } from "./brand.js";
 import { directoryPath, settingsPath } from "./directory-addresses.js";
 import { DEFAULT_ACP_URL, DEFAULT_AUTH_CONFIG, escapeHtml } from "./http.js";
@@ -15,20 +16,20 @@ export const WEB_VERSION = typeof WEB_MANIFEST.version === "string" && WEB_MANIF
 export const WEB_LICENSE = typeof WEB_MANIFEST.license === "string" && WEB_MANIFEST.license.length > 0 ? WEB_MANIFEST.license : "MIT";
 export { BUG_REPORT_URL };
 
-/** @type {Readonly<Record<string, { readonly label: string, readonly i18n: string }>>} */
-const BUILTIN_SECTION_META = Object.freeze({
-    search: { label: "Search", i18n: "search" },
-    workspaces: { label: "Workspaces", i18n: "workspaces" },
-    sessions: { label: "Sessions", i18n: "sessions" },
-    models: { label: "Models", i18n: "ws-settings-tab-models" },
-    mcp: { label: "MCP", i18n: "ws-settings-tab-mcp" },
-    skills: { label: "Skills", i18n: "ws-settings-tab-skills" },
-    schedule: { label: "Schedule", i18n: "ws-settings-tab-schedule" },
-    personas: { label: "Personas", i18n: "ws-settings-tab-personas" },
-    members: { label: "Members", i18n: "ws-settings-tab-members" },
-    env: { label: "Environment", i18n: "ws-settings-tab-env" },
-    help: { label: "Help", i18n: "ws-settings-tab-help" },
-    about: { label: "About", i18n: "about" },
+/** @type {Readonly<Record<string, { readonly label: string, readonly glyph: string, readonly i18n: string }>>} */
+export const BUILTIN_SECTION_META = Object.freeze({
+    search: { label: "Search", glyph: "🔍", i18n: "search" },
+    workspaces: { label: "Workspaces", glyph: "🗂️", i18n: "workspaces" },
+    sessions: { label: "Sessions", glyph: "💬", i18n: "sessions" },
+    models: { label: "Models", glyph: "🎲", i18n: "ws-settings-tab-models" },
+    mcp: { label: "MCP", glyph: "🔌", i18n: "ws-settings-tab-mcp" },
+    skills: { label: "Skills", glyph: "📚", i18n: "ws-settings-tab-skills" },
+    schedule: { label: "Schedule", glyph: "⏰", i18n: "ws-settings-tab-schedule" },
+    personas: { label: "Personas", glyph: "🎭", i18n: "ws-settings-tab-personas" },
+    members: { label: "Members", glyph: "📎", i18n: "ws-settings-tab-members" },
+    env: { label: "Environment", glyph: "🔐", i18n: "ws-settings-tab-env" },
+    help: { label: "Help", glyph: "❓", i18n: "ws-settings-tab-help" },
+    about: { label: "About", glyph: "🐹", i18n: "about" },
 });
 
 /** @typedef {"htmlAttrs" | "themeColor" | "appName" | "description" | "title" | "icon" | "themeStylesheet" | "pageScripts" | "headerLead" | "main" | "afterMain"} DocumentSlotName */
@@ -295,7 +296,7 @@ export default class Documents {
 
         const workspaceLink = `<a id="session-workspace" href="${escapeHtml(workspacesHref)}" data-bind="href:workspace-settings-path" aria-label="Workspaces" title="Workspaces">${marker} <span data-text="workspace-name">${escapeHtml(workspaceName)}</span></a>`;
         const sessionLink = `<a id="header-session" href="${escapeHtml(sessionsHref)}" data-bind="href:header-session-settings-path" aria-label="Sessions" title="Sessions" hidden><span data-header-glyph aria-hidden="true" data-text="header-session-icon">💬</span> <span data-header-session-label>#<span data-text="header-session-name"></span></span></a>`;
-        const modelLink = `<a id="header-model" href="${escapeHtml(modelsHref)}" data-bind="href:header-models-settings-path title:header-model-label" aria-label="Models" title="Models" hidden><span data-header-glyph aria-hidden="true">🤖</span> <span data-text="header-model">No model</span> <span data-text="header-effort"></span></a>`;
+        const modelLink = `<a id="header-model" href="${escapeHtml(modelsHref)}" data-bind="href:header-models-settings-path title:header-model-label" aria-label="Models" title="Models" hidden><span data-header-glyph aria-hidden="true">🎲</span> <span data-text="header-model">No model</span> <span data-text="header-effort"></span></a>`;
         const headerLead = `<div id="header-place">${workspaceLink}${sessionLink}${modelLink}</div>`;
         const body = '<p id="session-folder" data-project-label=""><span role="img" aria-label="Project folder">🗂️</span> <span data-text="project-label"></span></p>';
         const tabs = `<nav id="workspace-tabs" aria-label="Workspace sessions" data-workspace-name="${escapeHtml(workspaceName)}" data-tab-count="0">`
@@ -320,7 +321,7 @@ export default class Documents {
         const statusOption = (/** @type {string} */ val, /** @type {string} */ label) =>
             `<option value="${val}"${statusFilter === val ? " selected" : ""}>${label}</option>`;
         return '<section id="search" data-settings-panel="search" aria-label="Search">'
-            + '<header data-panel-toolbar><h2 data-i18n="search">Search</h2></header>'
+            + '<header data-panel-toolbar><h2><span aria-hidden="true" data-panel-glyph>🔍</span> <span data-i18n="search">Search</span></h2></header>'
             + '<form id="search-controls" method="get" action="/settings/search" aria-label="Search workspaces and sessions">'
             + (workspace ? `<input type="hidden" name="workspace" value="${escapeHtml(workspace)}" data-bind="value:workspace-name">` : "")
             + (workspace && session ? `<input type="hidden" name="session" value="${escapeHtml(session)}" data-bind="value:active-session-name">` : "")
@@ -380,7 +381,7 @@ export default class Documents {
             + '<th scope="col" data-i18n="ws-settings-col-actions">Actions</th>'
             + '</tr></thead><tbody data-workspaces-rows></tbody></table></figure>';
         return '<section id="workspaces" data-settings-panel="workspaces" aria-label="Workspaces" data-collection-count="0">'
-            + '<header data-panel-toolbar><h2 data-i18n="workspaces">Workspaces</h2></header>'
+            + '<header data-panel-toolbar><h2><span aria-hidden="true" data-panel-glyph>🗂️</span> <span data-i18n="workspaces">Workspaces</span></h2></header>'
             + createDisclosure
             + activeCard
             + collection
@@ -434,7 +435,7 @@ export default class Documents {
             + '<th scope="col" data-i18n="ws-settings-col-actions">Actions</th>'
             + '</tr></thead><tbody data-sessions-rows></tbody></table></figure>';
         return '<section id="sessions" data-settings-panel="sessions" aria-label="Sessions" data-collection-count="0">'
-            + '<header data-panel-toolbar><h2 data-i18n="sessions">Sessions</h2></header>'
+            + '<header data-panel-toolbar><h2><span aria-hidden="true" data-panel-glyph>💬</span> <span data-i18n="sessions">Sessions</span></h2></header>'
             + createDisclosure
             + activeCard
             + collection
@@ -449,7 +450,7 @@ export default class Documents {
             return `<dt${i18nAttr}>${escapeHtml(label)}</dt><dd><a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(display)}</a></dd>`;
         }).join("");
         return '<section id="about" data-settings-panel="about" aria-label="About">'
-            + '<header data-panel-toolbar><h2 data-i18n="about">About</h2></header>'
+            + '<header data-panel-toolbar><h2><span aria-hidden="true" data-panel-glyph>🐹</span> <span data-i18n="about">About</span></h2></header>'
             + '<dl data-about-facts>'
             + '<dt data-about-service-term hidden>@plurnk/plurnk-service</dt><dd data-about-service-value hidden><code data-text="about-service-version"></code></dd>'
             + `<dt>@plurnk/plurnk-web</dt><dd><code data-text="about-web-version">${escapeHtml(WEB_VERSION)}</code></dd>`
@@ -498,23 +499,23 @@ export default class Documents {
             ? { workspace: workspaceName, session: sessionName || null }
             : {};
 
-        /** @param {string} id @param {string} label @param {string | null} i18nKey @param {boolean} isExtension */
-        const tabItem = (id, label, i18nKey, isExtension) => {
+        /** @param {string} id @param {string} label @param {string} glyph @param {string | null} i18nKey @param {boolean} isExtension */
+        const tabItem = (id, label, glyph, i18nKey, isExtension) => {
             const href = settingsPath(id, context) ?? `/settings/${id}`;
             const currentAttr = id === section ? ' aria-current="page"' : "";
             const extAttr = isExtension ? ' data-settings-extension="true"' : "";
             const i18nAttr = i18nKey !== null ? ` data-i18n="${i18nKey}"` : "";
-            return `<li><a href="${escapeHtml(href)}" data-settings-section="${escapeHtml(id)}"${extAttr}${currentAttr}${i18nAttr}>${escapeHtml(label)}</a></li>`;
+            return `<li><a href="${escapeHtml(href)}" data-settings-section="${escapeHtml(id)}"${extAttr}${currentAttr} title="${escapeHtml(label)}"><span aria-hidden="true" data-tab-glyph>${escapeHtml(glyph)}</span> <span data-tab-label${i18nAttr}>${escapeHtml(label)}</span></a></li>`;
         };
 
         const leadingTabs = ["search", "workspaces", "sessions", "models", "mcp", "skills", "schedule", "personas", "members", "env"]
-            .map((id) => tabItem(id, BUILTIN_SECTION_META[id].label, BUILTIN_SECTION_META[id].i18n, false))
+            .map((id) => tabItem(id, BUILTIN_SECTION_META[id].label, BUILTIN_SECTION_META[id].glyph, BUILTIN_SECTION_META[id].i18n, false))
             .join("");
         const extensionNavHtml = this.#settingsTabs
-            .map(({ id, label }) => tabItem(id, label, null, true))
+            .map(({ id, label, glyph }) => tabItem(id, label, glyph ?? DEFAULT_SETTINGS_TAB_GLYPH, null, true))
             .join("");
         const trailingTabs = ["help", "about"]
-            .map((id) => tabItem(id, BUILTIN_SECTION_META[id].label, BUILTIN_SECTION_META[id].i18n, false))
+            .map((id) => tabItem(id, BUILTIN_SECTION_META[id].label, BUILTIN_SECTION_META[id].glyph, BUILTIN_SECTION_META[id].i18n, false))
             .join("");
         const navHtml = `<nav aria-label="Settings sections"><ul data-settings-nav>${leadingTabs}${extensionNavHtml}${trailingTabs}</ul></nav>`;
 

@@ -15,6 +15,7 @@ export const DEFAULT_APP_DESCRIPTION = "Plurnk agent workspace.";
 export const DEFAULT_THEME_COLOR = "#148800";
 export const DEFAULT_ICON_HREF = "/icons/plurnk.svg";
 export const DEFAULT_MASKABLE_ICON_HREF = "/icons/plurnk-maskable.svg";
+export const DEFAULT_SETTINGS_TAB_GLYPH = "🧩";
 export const BUG_REPORT_URL = "https://github.com/plurnk/plurnk-service/issues";
 export const BRAND_THEME_CSS_PATH = "/brand/theme.css";
 export const MAX_BRAND_FILE_BYTES = 1024 * 1024;
@@ -39,6 +40,7 @@ const MAX_ABOUT_LINKS = 20;
 const MAX_ABOUT_LABEL_CHARS = 80;
 const MAX_SETTINGS_TABS = 20;
 const MAX_SETTINGS_TAB_LABEL_CHARS = 80;
+const MAX_SETTINGS_TAB_GLYPH_CHARS = 16;
 const SETTINGS_TAB_ID_PATTERN = /^[a-z0-9][a-z0-9-]{0,31}$/u;
 
 /**
@@ -46,6 +48,7 @@ const SETTINGS_TAB_ID_PATTERN = /^[a-z0-9][a-z0-9-]{0,31}$/u;
  * @typedef {{
  *   readonly id: string,
  *   readonly label: string,
+ *   readonly glyph: string,
  *   readonly htmlFile: string,
  *   readonly scriptFile: string | null,
  *   readonly scriptHref: string | null,
@@ -53,6 +56,7 @@ const SETTINGS_TAB_ID_PATTERN = /^[a-z0-9][a-z0-9-]{0,31}$/u;
  * @typedef {{
  *   readonly id: string,
  *   readonly label: string,
+ *   readonly glyph?: string,
  *   readonly html: string,
  *   readonly scriptHref: string | null,
  * }} LoadedSettingsTab
@@ -241,13 +245,13 @@ function parseSettingsTabs(raw) {
     } catch {
         throw new ConfigurationError(
             "PLURNK_WEB_SETTINGS_TABS",
-            "must be a valid JSON array of { id, label, htmlFile, scriptFile? } objects",
+            "must be a valid JSON array of { id, label, glyph?, htmlFile, scriptFile? } objects",
         );
     }
     if (!Array.isArray(parsed)) {
         throw new ConfigurationError(
             "PLURNK_WEB_SETTINGS_TABS",
-            "must be a JSON array of { id, label, htmlFile, scriptFile? } objects",
+            "must be a JSON array of { id, label, glyph?, htmlFile, scriptFile? } objects",
         );
     }
     if (parsed.length > MAX_SETTINGS_TABS) {
@@ -263,7 +267,7 @@ function parseSettingsTabs(raw) {
             throw new ConfigurationError("PLURNK_WEB_SETTINGS_TABS", `entry ${i} must be an object`);
         }
         const rec = /** @type {Record<string, unknown>} */ (entry);
-        const extraKeys = Object.keys(rec).filter((k) => k !== "id" && k !== "label" && k !== "htmlFile" && k !== "scriptFile");
+        const extraKeys = Object.keys(rec).filter((k) => k !== "id" && k !== "label" && k !== "glyph" && k !== "htmlFile" && k !== "scriptFile");
         if (extraKeys.length > 0) {
             throw new ConfigurationError("PLURNK_WEB_SETTINGS_TABS", `entry ${i} has unsupported key: ${extraKeys[0]}`);
         }
@@ -283,6 +287,13 @@ function parseSettingsTabs(raw) {
         seenIds.add(id);
 
         const label = parseLabelText(rec.label, "PLURNK_WEB_SETTINGS_TABS", MAX_SETTINGS_TAB_LABEL_CHARS);
+        let glyph = DEFAULT_SETTINGS_TAB_GLYPH;
+        if (rec.glyph !== undefined && rec.glyph !== null) {
+            if (typeof rec.glyph !== "string") {
+                throw new ConfigurationError("PLURNK_WEB_SETTINGS_TABS", `entry ${i} glyph must be a non-empty string when provided`);
+            }
+            glyph = parseLabelText(rec.glyph, "PLURNK_WEB_SETTINGS_TABS", MAX_SETTINGS_TAB_GLYPH_CHARS);
+        }
         const htmlFile = rec.htmlFile.trim();
         if (htmlFile === "" || !isAbsolute(htmlFile)) {
             throw new ConfigurationError("PLURNK_WEB_SETTINGS_TABS", `entry ${i} htmlFile must be an absolute file path`);
@@ -310,6 +321,7 @@ function parseSettingsTabs(raw) {
         out.push(Object.freeze({
             id,
             label,
+            glyph,
             htmlFile,
             scriptFile,
             scriptHref: scriptFile === null ? null : `/brand/tabs/${id}.js`,
@@ -546,6 +558,7 @@ export async function loadBrandAssets(brand, resources) {
         loadedTabs.push(Object.freeze({
             id: tab.id,
             label: tab.label,
+            glyph: tab.glyph,
             html,
             scriptHref: tab.scriptHref,
         }));

@@ -313,7 +313,7 @@
     }
 
     :is([data-plurnk-type="find"], [data-operation-tally="find"]) {
-        --plurnk-operation-glyph: "🔎";
+        --plurnk-operation-glyph: "🔍";
     }
 
     :is([data-plurnk-type="read"], [data-operation-tally="read"]) {
