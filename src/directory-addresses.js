@@ -88,9 +88,9 @@ export const SERVICE_TREE_SECTIONS = Object.freeze([
 ]);
 const SERVICE_TREE_SECTION_SET = new Set(SERVICE_TREE_SECTIONS);
 export const SERVICE_SCOPE_SECTIONS = Object.freeze(["service", "models", "personas", "skills", "mcp", "env"]);
-export const WORKSPACE_SCOPE_SECTIONS = Object.freeze(["workspaces", "schedule", "personas", "skills", "mcp", "env", "members"]);
-export const SESSION_SCOPE_SECTIONS = Object.freeze(["sessions", "env"]);
-const MULTI_SCOPE_SECTION_SET = new Set(["personas", "skills", "mcp", "env"]);
+export const WORKSPACE_SCOPE_SECTIONS = Object.freeze(["workspaces", "models", "personas", "skills", "mcp", "env", "schedule", "members"]);
+export const SESSION_SCOPE_SECTIONS = Object.freeze(["sessions", "models", "personas", "env"]);
+const MULTI_SCOPE_SECTION_SET = new Set(["models", "personas", "skills", "mcp", "env"]);
 
 /**
  * {§web-workspace-settings} Return whether a settings section belongs to the drillable `Service` hierarchy.
@@ -124,13 +124,20 @@ export function subtabsForScope(scope) {
  */
 export function resolveSettingsScope(section, { workspace = null, session = null, scope = null } = {}) {
     if (!SERVICE_TREE_SECTION_SET.has(section)) return null;
-    if (section === "service" || section === "models") return "service";
+    if (section === "service") return "service";
     if (section === "workspaces" || section === "schedule" || section === "members") return "workspace";
     if (section === "sessions") return "session";
     const hasWorkspace = workspace !== null && workspace !== "" && directoryPath({ kind: "workspace", workspace }) !== null;
     const hasSession = hasWorkspace && session !== null && session !== "" && session.isWellFormed();
     if (scope === "service") return "service";
-    if (section === "env" && scope === "session" && hasSession) return "session";
+    if (section === "models") {
+        if (scope === "workspace" && hasWorkspace) return "workspace";
+        if (scope === "session" && hasSession) return "session";
+        return hasSession ? "session" : hasWorkspace ? "workspace" : "service";
+    }
+    if ((section === "personas" || section === "env") && scope === "session" && hasSession) {
+        return "session";
+    }
     return hasWorkspace ? "workspace" : "service";
 }
 
@@ -167,6 +174,33 @@ export function settingsPath(section, { workspace = null, session = null, extra 
 }
 
 /**
+ * @param {string} section
+ * @param {SettingsScope} desiredScope
+ * @param {{ readonly workspace?: string | null, readonly session?: string | null }} context
+ * @returns {SettingsScope | undefined}
+ */
+function scopeQueryOverride(section, desiredScope, context) {
+    if (!MULTI_SCOPE_SECTION_SET.has(section)) return undefined;
+    const defaultScope = resolveSettingsScope(section, {
+        workspace: context.workspace ?? null,
+        session: context.session ?? null,
+        scope: null,
+    });
+    return defaultScope === desiredScope ? undefined : desiredScope;
+}
+
+/**
+ * @param {Readonly<Record<string, string | null | undefined>> | undefined} extra
+ * @param {SettingsScope | undefined} scopeOverride
+ * @returns {Readonly<Record<string, string | null | undefined>> | undefined}
+ */
+function mergeScopeExtra(extra, scopeOverride) {
+    if (!extra && scopeOverride === undefined) return undefined;
+    const { scope: _prev, ...rest } = extra ?? {};
+    return scopeOverride !== undefined ? { ...rest, scope: scopeOverride } : rest;
+}
+
+/**
  * {§web-workspace-settings} Build a sub-tab href preserving the active containment scope and workspace/session context.
  * @param {string} subtabSection
  * @param {SettingsScope} activeScope
@@ -175,15 +209,16 @@ export function settingsPath(section, { workspace = null, session = null, extra 
  */
 export function subtabHref(subtabSection, activeScope, { workspace = null, session = null } = {}) {
     const hasWorkspace = workspace !== null && workspace !== "" && directoryPath({ kind: "workspace", workspace }) !== null;
-    const extra = activeScope === "service" && MULTI_SCOPE_SECTION_SET.has(subtabSection) && hasWorkspace
-        ? { scope: "service" }
-        : activeScope === "session" && subtabSection === "env"
-            ? { scope: "session" }
-            : undefined;
+    const normalizedWs = hasWorkspace ? workspace : null;
+    const normalizedSess = hasWorkspace ? session : null;
+    const neededScope = scopeQueryOverride(subtabSection, activeScope, {
+        workspace: normalizedWs,
+        session: normalizedSess,
+    });
     return settingsPath(subtabSection, {
-        workspace: hasWorkspace ? workspace : null,
-        session: hasWorkspace ? session : null,
-        extra,
+        workspace: normalizedWs,
+        session: normalizedSess,
+        extra: neededScope !== undefined ? { scope: neededScope } : undefined,
     });
 }
 
@@ -202,22 +237,23 @@ export function scopeTargetHref(targetScope, currentSection, { workspace = null,
     if (targetScope === "service") {
         const dest = /** @type {readonly string[]} */ (SERVICE_SCOPE_SECTIONS).includes(currentSection) ? currentSection : "service";
         const hasWorkspace = workspace !== null && workspace !== "" && directoryPath({ kind: "workspace", workspace }) !== null;
-        const mergedExtra = MULTI_SCOPE_SECTION_SET.has(dest) && hasWorkspace
-            ? { ...extra, scope: "service" }
-            : extra;
+        const normalizedWs = hasWorkspace ? workspace : null;
+        const normalizedSess = hasWorkspace ? session : null;
+        const neededScope = scopeQueryOverride(dest, "service", { workspace: normalizedWs, session: normalizedSess });
         return settingsPath(dest, {
-            workspace: hasWorkspace ? workspace : null,
-            session: hasWorkspace ? session : null,
-            extra: mergedExtra,
+            workspace: normalizedWs,
+            session: normalizedSess,
+            extra: mergeScopeExtra(extra, neededScope),
         });
     }
     if (targetScope === "workspace") {
         const dest = /** @type {readonly string[]} */ (WORKSPACE_SCOPE_SECTIONS).includes(currentSection) ? currentSection : "workspaces";
-        return settingsPath(dest, { workspace, session, extra });
+        const neededScope = scopeQueryOverride(dest, "workspace", { workspace, session });
+        return settingsPath(dest, { workspace, session, extra: mergeScopeExtra(extra, neededScope) });
     }
     const dest = /** @type {readonly string[]} */ (SESSION_SCOPE_SECTIONS).includes(currentSection) ? currentSection : "sessions";
-    const mergedExtra = dest === "env" ? { ...extra, scope: "session" } : extra;
-    return settingsPath(dest, { workspace, session, extra: mergedExtra });
+    const neededScope = scopeQueryOverride(dest, "session", { workspace, session });
+    return settingsPath(dest, { workspace, session, extra: mergeScopeExtra(extra, neededScope) });
 }
 
 /**

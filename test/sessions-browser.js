@@ -202,8 +202,8 @@ export default async function verifySessions({ t, consumer, withDaemon, webPacka
                     await unarchiveForm.getByRole("button", { name: "Unarchive", exact: true }).click();
                     await page.waitForFunction(() => document.querySelectorAll('#search-workspaces form[data-inline-unarchive="workspace"]').length === 0);
 
-                    // 5. Inline + New workspace on /settings/workspaces, inline + New session on /settings/sessions, rename, 409 error recovery, and /settings/about
-                    await page.goto(new URL("/settings/workspaces", base).href);
+                    // 5. Inline + New workspace on /settings/service, inline + New session on /settings/sessions, rename, 409 error recovery, and /settings/help#about
+                    await page.goto(new URL("/settings/service", base).href);
                     const settingsArticle = page.locator("#workspace-settings");
                     await settingsArticle.waitFor({ state: "visible" });
                     await settingsArticle.locator("[data-workspaces-rows] tr").first().waitFor({ state: "visible" });
@@ -233,7 +233,7 @@ export default async function verifySessions({ t, consumer, withDaemon, webPacka
                     await page.waitForURL((url) => new URL(url).pathname === "/settings/sessions" && new URL(url).searchParams.get("new") === "1");
                     const sessCreateDisclosure = page.locator('#workspace-settings details[data-family-disclosure="sessions"]');
                     await sessCreateDisclosure.waitFor({ state: "visible" });
-                    await page.locator("#workspace-settings [data-sessions-rows] tr").first().waitFor({ state: "visible" });
+                    await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null);
                     assert.equal(await sessCreateDisclosure.evaluate((el) => /** @type {HTMLDetailsElement} */ (el).open), true);
                     await sessCreateDisclosure.locator('input[name="name"]').fill("session1");
                     await sessCreateDisclosure.getByRole("button", { name: "Create session", exact: true }).click();
@@ -267,10 +267,12 @@ export default async function verifySessions({ t, consumer, withDaemon, webPacka
 
                     await settingsArticle.locator('[data-settings-nav] a[data-settings-section="service"]').click();
                     await page.waitForURL((url) => new URL(url).pathname === "/settings/service");
+                    await settingsArticle.locator("[data-workspaces-rows] tr").first().waitFor({ state: "visible" });
                     await settingsArticle.locator('[data-scope-link="workspace"]').click();
                     await page.waitForURL((url) => new URL(url).pathname === "/settings/workspaces");
-                    await settingsArticle.locator("[data-workspaces-rows] tr").first().waitFor({ state: "visible" });
+                    await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null);
                     const renameForm = settingsArticle.locator("form#workspace-rename");
+                    await renameForm.waitFor({ state: "visible" });
                     await renameForm.locator('input[name="name"]').fill("folderless");
                     await renameForm.getByRole("button", { name: "Rename", exact: true }).click();
                     await page.waitForFunction(() => (document.querySelector('#workspace-settings [data-text="ws-settings-message"]')?.textContent ?? "").includes("already in use"));
@@ -294,7 +296,7 @@ export default async function verifySessions({ t, consumer, withDaemon, webPacka
                 const checkBrowser = browserDiagnostics(context);
                 try {
                     const page = await context.newPage();
-                    await page.goto(new URL("/settings/workspaces", base).href);
+                    await page.goto(new URL("/settings/service", base).href);
                     await page.locator("#workspace-settings").waitFor({ state: "visible" });
                     await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null);
                     const wsCreateDisclosure = page.locator('#workspace-settings details[data-family-disclosure="workspaces"]');

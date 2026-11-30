@@ -59,13 +59,39 @@ export default async function verifyWorkspaceSettings({ t, withDaemon }) {
             const settingsArticle = page.locator("#workspace-settings");
             await settingsArticle.waitFor({ state: "visible" });
             await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null);
-            await verifyPageShell(page, { title: `${workspace} · Workspaces — Plurnk`, kind: "settings" });
+            await verifyPageShell(page, { title: `${workspace} · Workspace — Plurnk`, kind: "settings" });
             await page.setViewportSize({ width: 1280, height: 800 });
 
-            // 1. Workspace Overview sub-tab inside Service is active and lists the workspace; switch to MCP: inline disclosure keeps invalid alias draft + inline Problem visible
+            // 1. Workspace entity tab is active with workspace execution policy; Service tab lists the workspace; Models at Workspace scope sets workspace default without session/resume; MCP keeps invalid alias draft + inline Problem visible
             assert.equal(await settingsArticle.locator('[data-settings-nav] [data-settings-section="service"]').getAttribute("aria-current"), "page");
             assert.equal(await settingsArticle.locator('[data-service-subnav] [data-settings-section="workspaces"]').getAttribute("aria-current"), "page");
+            const wsPolicyForm = settingsArticle.locator("form[data-execution-policy-form][data-workspace-policy-form]");
+            await wsPolicyForm.waitFor({ state: "visible" });
+            await wsPolicyForm.locator('input[name="PLURNK_SERVICE_MAX_TURNS"]').fill("15");
+            await wsPolicyForm.getByRole("button", { name: "Save workspace policy", exact: true }).click();
+            await page.waitForFunction(() => (document.querySelector('#workspace-settings [data-text="ws-settings-message"]')?.textContent ?? "").includes("Max turns: 15"));
+            await wsPolicyForm.getByRole("button", { name: "Reset to inherited", exact: true }).click();
+            await page.waitForFunction(() => (document.querySelector('#workspace-settings [data-text="ws-settings-message"]')?.textContent ?? "").includes("Reset Max turns"));
+
+            await settingsArticle.locator('[data-scope-link="service"]').click();
+            await page.waitForURL((url) => new URL(url).pathname === "/settings/service");
+            await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null);
             assert.equal(await settingsArticle.locator("[data-workspaces-rows] tr", { hasText: workspace }).count(), 1);
+            await settingsArticle.locator('[data-scope-link="workspace"]').click();
+            await page.waitForURL((url) => new URL(url).pathname === "/settings/workspaces");
+            await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null);
+
+            await settingsArticle.getByRole("link", { name: "Models", exact: true }).click();
+            await page.waitForURL((url) => new URL(url).pathname === "/settings/models");
+            await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null);
+            const wsModelsForm = settingsArticle.locator("form[data-models-defaults-form]");
+            await wsModelsForm.waitFor({ state: "visible" });
+            await wsModelsForm.getByRole("combobox", { name: "Default child session model", exact: true }).fill("browser");
+            await wsModelsForm.getByRole("button", { name: "Save workspace defaults", exact: true }).click();
+            await page.waitForFunction(() => (document.querySelector('#workspace-settings [data-text="ws-settings-message"]')?.textContent ?? "").includes("Child model: browser"));
+            await wsModelsForm.getByRole("button", { name: "Reset to inherited", exact: true }).click();
+            await page.waitForFunction(() => (document.querySelector('#workspace-settings [data-text="ws-settings-message"]')?.textContent ?? "").includes("Reset child model"));
+
             await settingsArticle.getByRole("link", { name: "MCP", exact: true }).click();
             await page.waitForURL((url) => new URL(url).pathname === "/settings/mcp");
             await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null);
@@ -142,7 +168,7 @@ export default async function verifyWorkspaceSettings({ t, withDaemon }) {
             await page.locator("[data-settings-close]").click();
             await page.locator("#workspace-empty").waitFor({ state: "visible" });
 
-            // 4. Create session "session1", jump to /settings/personas from `/personas list`, then configure persona + approval mode on /settings/sessions without session/resume!
+            // 4. Create session "session1", jump to /settings/personas from `/personas list`, flip magic breadcrumb in place to Session › Personas to bind persona, then set approval mode on Session › Session without session/resume!
             const setup = createAgent(base, "session1");
             const { result: modelRes } = await setup.send({
                 workspace,
@@ -162,15 +188,22 @@ export default async function verifyWorkspaceSettings({ t, withDaemon }) {
 
             await settingsArticle.waitFor({ state: "visible" });
             await settingsArticle.locator('[data-scope-link="session"]').click();
+            await page.waitForURL((url) => new URL(url).pathname === "/settings/personas" && new URL(url).searchParams.get("scope") === "session");
+            const sessionPersonaForm = settingsArticle.locator('[data-settings-panel="personas"] form[data-session-persona-form]');
+            await sessionPersonaForm.waitFor({ state: "visible" });
+            assert.equal(resumedSessions.length, 0, "Session › Personas hydrates via session/options without calling session/resume");
+            await sessionPersonaForm.getByRole("combobox", { name: "Active session persona", exact: true }).selectOption("reviewer");
+            await sessionPersonaForm.getByRole("button", { name: "Apply", exact: true }).click();
+            await page.waitForFunction(() => (document.querySelector("#workspace-settings [data-text='ws-settings-message']")?.textContent ?? "").includes("Persona: reviewer"));
+
+            await settingsArticle.locator('[data-service-subnav] a[data-settings-section="sessions"]').click();
             await page.waitForURL((url) => new URL(url).pathname === "/settings/sessions");
             const sessionConfigForm = settingsArticle.locator('[data-settings-panel="sessions"] [data-session-config-form]');
             await sessionConfigForm.waitFor({ state: "visible" });
             assert.equal(resumedSessions.length, 0, "/settings/sessions hydrates via session/options without calling session/resume");
-            await sessionConfigForm.getByRole("combobox", { name: "Active session persona", exact: true }).selectOption("reviewer");
             await sessionConfigForm.getByRole("combobox", { name: "Approval policy", exact: true }).selectOption("review");
             await sessionConfigForm.getByRole("button", { name: "Apply to session", exact: true }).click();
-            await page.waitForFunction(() => (document.querySelector("#workspace-settings [data-text='ws-settings-message']")?.textContent ?? "").includes("Persona: reviewer"));
-            assert.match(await settingsArticle.locator('[data-text="ws-settings-message"]').textContent(), /Approval policy: review/u);
+            await page.waitForFunction(() => (document.querySelector("#workspace-settings [data-text='ws-settings-message']")?.textContent ?? "").includes("Approval policy: review"));
 
             // Schedule & Macro Control Panel (Workspace scope): timed prompt schedule + manual multi-step macro with live Run now receipts against real daemon!
             await settingsArticle.locator('[data-scope-link="workspace"]').click();
@@ -253,13 +286,19 @@ export default async function verifyWorkspaceSettings({ t, withDaemon }) {
                     await settingsArticle.waitFor({ state: "visible" });
                     await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null);
 
-                    // Rooted workspace under confined mode keeps Members visible and notes confined workspace folder in inline + New workspace disclosure
+                    // Rooted workspace under confined mode keeps Files visible on Workspace scope and notes confined workspace folder in Service + New workspace disclosure
                     assert.equal(await settingsArticle.locator('[data-settings-section="members"]').isVisible(), true);
+                    await settingsArticle.locator('[data-scope-link="service"]').click();
+                    await page.waitForURL((url) => new URL(url).pathname === "/settings/service");
+                    await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null);
                     const createDisclosure = settingsArticle.locator('details[data-family-disclosure="workspaces"]');
                     await createDisclosure.locator("> summary").click();
                     await createDisclosure.locator("[data-toggle-project-folder]").check();
                     assert.match(await createDisclosure.locator("[data-project-folder-note]").textContent(), /configured workspace directory/u);
                     assert.doesNotMatch(await createDisclosure.textContent(), new RegExp(scratch.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&"), "u"), "must not leak host base path");
+                    await settingsArticle.locator('[data-scope-link="workspace"]').click();
+                    await page.waitForURL((url) => new URL(url).pathname === "/settings/workspaces");
+                    await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null);
 
                     // /settings/mcp exposes streamable-http only and notes publicOnly
                     await settingsArticle.getByRole("link", { name: "MCP", exact: true }).click();

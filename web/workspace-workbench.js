@@ -235,6 +235,12 @@ export default async function observeWorkspaceWorkbench(tabs) {
             void selectSession(dir.session, { updateHistory: "push" });
             return;
         }
+        pageLifetime.abort();
+        for (const pane of panesBySession.values()) {
+            pane.controller.dispose();
+        }
+        panesBySession.clear();
+        activePane = null;
         location.assign(targetPath);
     }
 

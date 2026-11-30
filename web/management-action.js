@@ -52,7 +52,9 @@ export default async function managementAction(kind, params, sessionId, signal, 
         signal.throwIfAborted();
         /** @type {(Error & { status?: number }) | undefined} */
         let httpFailure;
+        let transportFailed = false;
         let connected = false;
+        let closing = false;
         let deleteSent = false;
         const needsConnSse = !sessionId
             || kind === "providers/list"
@@ -62,7 +64,7 @@ export default async function managementAction(kind, params, sessionId, signal, 
         /** @type {typeof fetch} */
         const acpFetch = async (input, init) => {
             if (init?.method === "DELETE") {
-                if (connected && !deleteSent && !signal.aborted && httpFailure === undefined && kind !== "session/cancel") {
+                if (closing && connected && !deleteSent && !signal.aborted && !transportFailed && httpFailure === undefined && kind !== "session/cancel") {
                     deleteSent = true;
                     await fetch(input, { ...init, credentials: "same-origin", cache: "no-store" }).catch(() => {});
                 }
@@ -87,7 +89,10 @@ export default async function managementAction(kind, params, sessionId, signal, 
             }
             const fetchSignal = AbortSignal.any([signal, ...(init?.signal ? [init.signal] : [])]);
             if (init?.method === "GET" && navigator.userAgent.includes("Firefox")) {
-                const fetchPromise = fetch(input, { ...init, credentials: "same-origin", cache: "no-store", signal: fetchSignal });
+                const fetchPromise = fetch(input, { ...init, credentials: "same-origin", cache: "no-store", signal: fetchSignal }).catch((error) => {
+                    transportFailed = true;
+                    throw error;
+                });
                 const initial = await Promise.race([
                     fetchPromise,
                     new Promise((resolve) => setTimeout(() => resolve(null), SSE_HEADERS_FLUSH_MS)),
@@ -130,12 +135,18 @@ export default async function managementAction(kind, params, sessionId, signal, 
                 });
             }
             // {§web-bff-auth} Keep same-origin browser cookies on HTTP /acp while leaving SDK cookie-jar emulation disabled (`cookies: "omit"`).
-            const response = await fetch(input, {
-                ...init,
-                credentials: "same-origin",
-                cache: "no-store",
-                signal: fetchSignal,
-            });
+            let response;
+            try {
+                response = await fetch(input, {
+                    ...init,
+                    credentials: "same-origin",
+                    cache: "no-store",
+                    signal: fetchSignal,
+                });
+            } catch (error) {
+                transportFailed = true;
+                throw error;
+            }
             if (!response.ok && httpFailure === undefined) {
                 const refusalError = await problemFromResponse(response.clone());
                 httpFailure = refusalError !== null
@@ -277,6 +288,7 @@ export default async function managementAction(kind, params, sessionId, signal, 
             throw error;
         } finally {
             offAbort();
+            closing = true;
             conn.close();
         }
     };

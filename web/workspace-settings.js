@@ -278,7 +278,7 @@ export async function createWorkspaceSettingsController(article, getContext, {
         if (svc !== null) {
             if (term instanceof HTMLElement) term.hidden = false;
             if (val instanceof HTMLElement) val.hidden = false;
-            the(facts, "service-overview-version", svc);
+            the(facts, "service-status-version", svc);
         }
         const projectMode = daemonPolicy()?.projectRoot ?? "unrestricted";
         const projectLabel = projectMode === "none" ? "Disabled" : projectMode === "confined" ? "Confined" : "Unrestricted";
@@ -296,7 +296,9 @@ export async function createWorkspaceSettingsController(article, getContext, {
             }
             const allowedScopes = policy?.familyScopes?.[/** @type {keyof NonNullable<typeof policy.familyScopes>} */ (section)];
             if (scopeOverride !== null && Array.isArray(allowedScopes) && !allowedScopes.includes(scopeOverride)) {
-                return false;
+                if (!(section === "personas" && scopeOverride === "session" && getContext().sessionName !== null)) {
+                    return false;
+                }
             }
         }
         if (section === "members") {
@@ -345,7 +347,6 @@ export async function createWorkspaceSettingsController(article, getContext, {
         const effectiveScope = currentEffectiveScope();
         const allowsWithoutWorkspace = activeSection === "service"
             || activeSection === "workspaces"
-            || activeSection === "models"
             || (SERVICE_CAPABLE_SECTIONS.has(activeSection) && effectiveScope === "service");
         if (!allowsWithoutWorkspace && ctx.workspaceId <= 0) {
             if (!busy) setFeedback(false, "", "", "idle");
@@ -358,13 +359,17 @@ export async function createWorkspaceSettingsController(article, getContext, {
         refreshDepth += 1;
         syncLoadingState();
         try {
-            if (activeSection === "service" || activeSection === "workspaces") {
-                await sessionController?.loadWorkspacesSection(usePreloaded ? preloadedWorkspaces : undefined);
+            if (activeSection === "service") {
+                await sessionController?.loadServiceSection(usePreloaded ? preloadedWorkspaces : undefined);
                 syncServiceFacts();
                 return;
             }
+            if (activeSection === "workspaces") {
+                await sessionController?.loadWorkspaceSection();
+                return;
+            }
             if (activeSection === "sessions") {
-                await sessionController?.loadSessionsSection();
+                await sessionController?.loadSessionSection();
                 return;
             }
             if (activeSection === "models") {
@@ -411,10 +416,6 @@ export async function createWorkspaceSettingsController(article, getContext, {
                 navItem.hidden = isTopService ? false : !isSectionAvailable(raw, effectiveScope);
             }
         }
-        const personasCrossLink = $(article, "[data-session-personas-link]");
-        if (personasCrossLink instanceof HTMLElement) {
-            personasCrossLink.hidden = !isSectionAvailable("personas", "workspace");
-        }
         const serviceScopeLink = $(article, 'a[data-scope-link="service"]');
         if (serviceScopeLink instanceof HTMLAnchorElement && FAMILY_SECTIONS.has(activeSection) && !isSectionAvailable(activeSection, "service")) {
             const ctx = getContext();
@@ -440,17 +441,26 @@ export async function createWorkspaceSettingsController(article, getContext, {
         if (preloadedWorkspaces !== undefined) populateScopeWorkspaceSelect(preloadedWorkspaces);
         if (preloadedSessions !== undefined) populateScopeSessionSelect(preloadedSessions);
 
-        if (activeSection === "sessions") {
+        if (activeSection === "service") {
+            const svcPolicyOutlet = $(article, "[data-service-policy-outlet]");
+            if (svcPolicyOutlet) {
+                const cloned = $.clone(svcPolicyOutlet, "#execution-policy-controls", { position: "beforebegin" });
+                if (cloned instanceof HTMLElement) cloned.dataset.servicePolicyForm = "";
+                svcPolicyOutlet.remove();
+            }
+        } else if (activeSection === "workspaces") {
+            const wsPolicyOutlet = $(article, "[data-workspace-policy-outlet]");
+            if (wsPolicyOutlet) {
+                const cloned = $.clone(wsPolicyOutlet, "#execution-policy-controls", { position: "beforebegin" });
+                if (cloned instanceof HTMLElement) cloned.dataset.workspacePolicyForm = "";
+                wsPolicyOutlet.remove();
+            }
+        } else if (activeSection === "sessions") {
             const sessionConfigOutlet = $(article, "[data-session-config-outlet]");
             if (sessionConfigOutlet) {
                 const clonedSessionCfg = $.clone(sessionConfigOutlet, "#session-config-controls", { position: "beforebegin" });
                 if (clonedSessionCfg) sessionConfigOutlet.remove();
             }
-            const ctx = getContext();
-            the(article, {
-                "session-models-path": settingsPath("models", { workspace: ctx.workspaceName || null, session: ctx.sessionName }) ?? "/settings/models",
-                "session-personas-path": settingsPath("personas", { workspace: ctx.workspaceName || null, session: ctx.sessionName }) ?? "/settings/personas",
-            });
         } else if (activeSection === "schedule") {
             const host = $(article, "[data-settings-subsystems]") ?? article;
             if (!$(article, '[data-settings-panel="schedule"]')) {
@@ -496,7 +506,6 @@ export async function createWorkspaceSettingsController(article, getContext, {
                 getContext,
                 invoke,
                 runMutation,
-                invokeModelSearch,
                 refreshSessionsSection: () => refreshActiveSection(false),
                 refreshWorkspacesSection: () => refreshActiveSection(false),
                 onWorkspacesLoaded: (workspaces) => { populateScopeWorkspaceSelect(workspaces); },
@@ -508,6 +517,7 @@ export async function createWorkspaceSettingsController(article, getContext, {
             if (getContext().signal.aborted) return;
             modelsHelpAboutController = mountModelsHelpAboutSections(article, {
                 getContext,
+                getScope: () => currentEffectiveScope() ?? "service",
                 invoke,
                 runMutation,
                 setFeedback,
@@ -569,11 +579,11 @@ export async function createWorkspaceSettingsController(article, getContext, {
             if (!val) return;
             const ctx = getContext();
             if (val === "__new__") {
-                const dest = settingsPath("workspaces", {
+                const dest = settingsPath("service", {
                     workspace: ctx.workspaceName || null,
                     session: ctx.sessionName,
                     extra: { new: "1" },
-                }) ?? "/settings/workspaces?new=1";
+                }) ?? "/settings/service?new=1";
                 location.assign(dest);
                 return;
             }
@@ -686,11 +696,11 @@ export async function createWorkspaceSettingsController(article, getContext, {
             if (
                 familyOrTopic === "resync"
                 || familyOrTopic === activeSection
-                || (familyOrTopic === "config" && (activeSection === "models" || activeSection === "service"))
-                || (familyOrTopic === "workspaces" && (activeSection === "workspaces" || activeSection === "service"))
-                || (familyOrTopic === "sessions" && activeSection === "sessions")
-                || (familyOrTopic === "policy" && (activeSection === "sessions" || activeSection === "models"))
-                || (familyOrTopic === "personas" && (activeSection === "sessions" || activeSection === "schedule"))
+                || (familyOrTopic === "config" && (activeSection === "models" || activeSection === "service" || activeSection === "workspaces" || activeSection === "members"))
+                || (familyOrTopic === "workspaces" && activeSection === "service")
+                || (familyOrTopic === "sessions" && (activeSection === "workspaces" || activeSection === "sessions"))
+                || (familyOrTopic === "policy" && (activeSection === "sessions" || activeSection === "models" || activeSection === "personas"))
+                || (familyOrTopic === "personas" && (activeSection === "personas" || activeSection === "schedule"))
                 || (familyOrTopic === "mcp" && activeSection === "schedule")
             ) {
                 void refreshActiveSection(false);
@@ -844,11 +854,10 @@ export default async function observeWorkspaceSettings(main) {
                 }
             }
         }
-
-        the(article, {
-            "session-models-path": settingsPath("models", { workspace: wsName || null, session: sessName }) ?? "/settings/models",
-            "session-personas-path": settingsPath("personas", { workspace: wsName || null, session: sessName }) ?? "/settings/personas",
-        });
+        const wsHeading = $(article, '[data-settings-panel="workspaces"] h2');
+        if (wsHeading instanceof HTMLElement && marker?.icon) {
+            the(wsHeading, "panel-workspace-glyph", marker.icon);
+        }
 
         const backLink = $("[data-settings-back]");
         const closeLink = $(article, "[data-settings-close]");
@@ -909,7 +918,13 @@ export default async function observeWorkspaceSettings(main) {
                 }
                 syncNavigationLinks("", null);
                 const activeWsCard = $(article, "[data-active-workspace-card]");
+                const wsSessSection = $(article, "[data-workspace-sessions-section]");
+                const addSessionDisc = $(article, "[data-settings-add-session]");
+                const noWsNote = $(article, "[data-no-active-workspace]");
                 if (activeWsCard instanceof HTMLElement) activeWsCard.hidden = true;
+                if (wsSessSection instanceof HTMLElement) wsSessSection.hidden = true;
+                if (addSessionDisc instanceof HTMLElement) addSessionDisc.hidden = true;
+                if (noWsNote instanceof HTMLElement) noWsNote.hidden = false;
             } else {
                 workspaceId = matchedWorkspace.id;
                 currentWorkspaceName = matchedWorkspace.name;
@@ -965,7 +980,11 @@ export default async function observeWorkspaceSettings(main) {
                 syncNavigationLinks(currentWorkspaceName, sessionName, { icon: iconGlyph, iconLabel });
 
                 const activeWsCard = $(article, "[data-active-workspace-card]");
+                const wsSessSection = $(article, "[data-workspace-sessions-section]");
+                const noWsNote = $(article, "[data-no-active-workspace]");
                 if (activeWsCard instanceof HTMLElement) activeWsCard.hidden = false;
+                if (wsSessSection instanceof HTMLElement) wsSessSection.hidden = false;
+                if (noWsNote instanceof HTMLElement) noWsNote.hidden = true;
 
                 const folderLine = $(article, "[data-settings-folder]");
                 if (folderLine instanceof HTMLElement) {
