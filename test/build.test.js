@@ -325,7 +325,7 @@ test("{§web-page-shell} /acp initialize _meta.plurnk.surfaces renders header la
         [path, { body: await readFile(new URL(`../dist/${file}`, import.meta.url)), contentType }])));
     const rawTemplate = assets.get("/index.html").body.toString();
     const documents = new Documents(rawTemplate);
-    const aboutHtml = documents.settings("about");
+    const helpHtml = documents.settings("help");
 
     /** @type {Map<string, { res: import("node:http").ServerResponse | null, queue: string[] }>} */
     const sse = new Map();
@@ -379,9 +379,9 @@ test("{§web-page-shell} /acp initialize _meta.plurnk.surfaces renders header la
             else entry.queue.push(frame);
             return;
         }
-        if (url.pathname === "/settings/about") {
+        if (url.pathname === "/settings/help") {
             res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
-            res.end(aboutHtml);
+            res.end(helpHtml);
             return;
         }
         const asset = assets.get(url.pathname);
@@ -406,7 +406,7 @@ test("{§web-page-shell} /acp initialize _meta.plurnk.surfaces renders header la
     const checkBrowser = browserDiagnostics(context);
     try {
         const page = await context.newPage();
-        await page.goto(`${base}/settings/about`);
+        await page.goto(`${base}/settings/help`);
         await page.evaluate((origin) => {
             localStorage.setItem("plurnk_oidc_grant", JSON.stringify({
                 acpOrigin: origin,

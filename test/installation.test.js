@@ -283,9 +283,10 @@ test("{§web-package} packed module on the candidate daemon", { timeout: 600_000
                     );
 
                     await page.goto(new URL("/settings/about", base).href);
-                    const aboutPanel = page.locator('#workspace-settings [data-settings-panel="about"]');
+                    await page.waitForURL((url) => new URL(url).pathname === "/settings/help" && new URL(url).hash === "#about");
+                    const aboutPanel = page.locator("#workspace-settings [data-about-section]");
                     await aboutPanel.waitFor({ state: "visible" });
-                    assert.equal(await page.title(), "About — Acme Studio");
+                    assert.equal(await page.title(), "Help — Acme Studio");
                     assert.equal(await aboutPanel.locator('a[href="https://support.acme.example/"]').count(), 1);
                     assert.equal(await aboutPanel.locator('a[href="https://acme.example/terms"]').count(), 1);
                     assert.match(await aboutPanel.textContent(), /MIT/u);
@@ -367,10 +368,8 @@ test("{§web-package} packed module on the candidate daemon", { timeout: 600_000
                     const navOrder = await page.locator("#workspace-settings [data-settings-nav] a[data-settings-section]").evaluateAll(
                         (els) => els.map((el) => el.getAttribute("data-settings-section")),
                     );
-                    assert.ok(navOrder.indexOf("env") < navOrder.indexOf("account"));
-                    assert.ok(navOrder.indexOf("account") < navOrder.indexOf("billing"));
-                    assert.ok(navOrder.indexOf("billing") < navOrder.indexOf("help"));
-                    assert.ok(navOrder.indexOf("help") < navOrder.indexOf("about"));
+                    assert.deepEqual(navOrder, ["search", "service", "account", "billing", "help"]);
+                    assert.equal(await page.locator("#workspace-settings [data-service-scope-bar]").count(), 0, "extension tab renders zero second-layer Service scope chrome");
 
                     // 2. HTML-only extension tab renders via path navigation without errors.
                     await page.locator('#workspace-settings [data-settings-section="billing"]').click();
@@ -389,11 +388,14 @@ test("{§web-package} packed module on the candidate daemon", { timeout: 600_000
                     await page.waitForFunction(() => document.querySelector("[data-ext-rendered]")?.textContent === "account|ws=workspace1|sess=session1");
                     assert.ok(Number(await accountPanel.locator("[data-ext-count]").textContent()) >= 1);
 
-                    // 4. Switch to native Workspaces tab and back to Account without errors.
-                    await page.locator('#workspace-settings [data-settings-section="workspaces"]').click();
+                    // 4. Switch to drillable Service tab (drilling into workspace1) and back to Account without errors.
+                    await page.locator('#workspace-settings [data-settings-nav] [data-settings-section="service"]').click();
+                    await page.waitForURL((url) => new URL(url).pathname === "/settings/service");
+                    await page.locator('#workspace-settings [data-settings-panel="service"]').waitFor({ state: "visible" });
+                    await page.locator('#workspace-settings [data-scope-link="workspace"]').click();
                     await page.waitForURL((url) => new URL(url).pathname === "/settings/workspaces");
                     await page.locator('#workspace-settings [data-settings-panel="workspaces"]').waitFor({ state: "visible" });
-                    await page.locator('#workspace-settings [data-settings-section="account"]').click();
+                    await page.locator('#workspace-settings [data-settings-nav] [data-settings-section="account"]').click();
                     await page.waitForURL((url) => new URL(url).pathname === "/settings/account");
                     await accountPanel.waitFor({ state: "visible" });
                     await page.waitForFunction(() => document.querySelector("[data-ext-rendered]")?.textContent === "account|ws=workspace1|sess=session1");

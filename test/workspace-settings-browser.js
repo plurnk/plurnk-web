@@ -62,8 +62,9 @@ export default async function verifyWorkspaceSettings({ t, withDaemon }) {
             await verifyPageShell(page, { title: `${workspace} · Workspaces — Plurnk`, kind: "settings" });
             await page.setViewportSize({ width: 1280, height: 800 });
 
-            // 1. Workspaces tab is active and lists the workspace; switch to MCP: inline disclosure keeps invalid alias draft + inline Problem visible
-            assert.equal(await settingsArticle.getByRole("link", { name: "Workspaces", exact: true }).getAttribute("aria-current"), "page");
+            // 1. Workspace Overview sub-tab inside Service is active and lists the workspace; switch to MCP: inline disclosure keeps invalid alias draft + inline Problem visible
+            assert.equal(await settingsArticle.locator('[data-settings-nav] [data-settings-section="service"]').getAttribute("aria-current"), "page");
+            assert.equal(await settingsArticle.locator('[data-service-subnav] [data-settings-section="workspaces"]').getAttribute("aria-current"), "page");
             assert.equal(await settingsArticle.locator("[data-workspaces-rows] tr", { hasText: workspace }).count(), 1);
             await settingsArticle.getByRole("link", { name: "MCP", exact: true }).click();
             await page.waitForURL((url) => new URL(url).pathname === "/settings/mcp");
@@ -117,15 +118,17 @@ export default async function verifyWorkspaceSettings({ t, withDaemon }) {
             );
             assert.doesNotMatch(await envPanel.textContent(), /ultra-secret-overview-token/u);
 
-            // Switch to Service scope on Environment: save a service default variable, then verify Workspace inherits it without exposing Unset
-            await envPanel.locator('[data-scope-option="service"]').click();
-            await page.waitForFunction(() => document.querySelector('#workspace-settings [data-settings-panel="env"]')?.getAttribute("data-panel-scope") === "service");
+            // Switch to Service scope via containment bar on Environment: save a service default variable, then verify Workspace inherits it without exposing Unset
+            await settingsArticle.locator('[data-scope-link="service"]').click();
+            await page.waitForURL((url) => new URL(url).pathname === "/settings/env" && new URL(url).searchParams.get("scope") === "service");
+            await page.waitForFunction(() => document.querySelector('#workspace-settings [data-settings-panel="env"]')?.getAttribute("data-panel-scope") === "service" && document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null);
             await envDisclosure.locator("> summary").click();
             await envDisclosure.getByRole("textbox", { name: "Variable name", exact: true }).fill("SVC_SHARED_REGION");
             await envDisclosure.getByLabel("Variable value", { exact: true }).fill("us-east-1");
             await envDisclosure.getByRole("button", { name: "Set", exact: true }).click();
             await page.waitForFunction(() => document.querySelector('#workspace-settings [data-settings-panel="env"] tr[data-env-alias="SVC_SHARED_REGION"]') !== null);
-            await envPanel.locator('[data-scope-option="workspace"]').click();
+            await settingsArticle.locator('[data-scope-link="workspace"]').click();
+            await page.waitForURL((url) => new URL(url).pathname === "/settings/env" && new URL(url).searchParams.get("scope") === null);
             await page.waitForFunction(() => document.querySelector('#workspace-settings [data-settings-panel="env"]')?.getAttribute("data-panel-scope") === "workspace");
             await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null);
             await page.waitForFunction(() => document.querySelector('#workspace-settings [data-settings-panel="env"] tr[data-env-alias="SVC_SHARED_REGION"]') !== null);
@@ -158,7 +161,7 @@ export default async function verifyWorkspaceSettings({ t, withDaemon }) {
             await page.waitForURL((url) => new URL(url).pathname === "/settings/personas");
 
             await settingsArticle.waitFor({ state: "visible" });
-            await settingsArticle.getByRole("link", { name: "Sessions", exact: true }).click();
+            await settingsArticle.locator('[data-scope-link="session"]').click();
             await page.waitForURL((url) => new URL(url).pathname === "/settings/sessions");
             const sessionConfigForm = settingsArticle.locator('[data-settings-panel="sessions"] [data-session-config-form]');
             await sessionConfigForm.waitFor({ state: "visible" });
@@ -169,7 +172,9 @@ export default async function verifyWorkspaceSettings({ t, withDaemon }) {
             await page.waitForFunction(() => (document.querySelector("#workspace-settings [data-text='ws-settings-message']")?.textContent ?? "").includes("Persona: reviewer"));
             assert.match(await settingsArticle.locator('[data-text="ws-settings-message"]').textContent(), /Approval policy: review/u);
 
-            // Schedule & Macro Control Panel: timed prompt schedule + manual multi-step macro with live Run now receipts against real daemon!
+            // Schedule & Macro Control Panel (Workspace scope): timed prompt schedule + manual multi-step macro with live Run now receipts against real daemon!
+            await settingsArticle.locator('[data-scope-link="workspace"]').click();
+            await page.waitForURL((url) => new URL(url).pathname === "/settings/workspaces");
             await settingsArticle.getByRole("link", { name: "Schedule", exact: true }).click();
             await page.waitForURL((url) => new URL(url).pathname === "/settings/schedule");
             const schedulePanel = settingsArticle.locator('[data-settings-panel="schedule"]');

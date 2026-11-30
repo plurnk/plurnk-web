@@ -8,7 +8,15 @@ import {
     DEFAULT_ICON_HREF,
     DEFAULT_SETTINGS_TAB_GLYPH,
 } from "./brand.js";
-import { directoryPath, settingsPath } from "./directory-addresses.js";
+import {
+    directoryPath,
+    isServiceTreeSection,
+    resolveSettingsScope,
+    scopeTargetHref,
+    settingsPath,
+    subtabHref,
+    subtabsForScope,
+} from "./directory-addresses.js";
 import { DEFAULT_ACP_URL, DEFAULT_AUTH_CONFIG, escapeHtml } from "./http.js";
 
 const WEB_MANIFEST = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
@@ -19,6 +27,7 @@ export { BUG_REPORT_URL };
 /** @type {Readonly<Record<string, { readonly label: string, readonly glyph: string, readonly i18n: string }>>} */
 export const BUILTIN_SECTION_META = Object.freeze({
     search: { label: "Search", glyph: "🔍", i18n: "search" },
+    service: { label: "Service", glyph: "🐹", i18n: "ws-settings-tab-service" },
     workspaces: { label: "Workspaces", glyph: "🗂️", i18n: "workspaces" },
     sessions: { label: "Sessions", glyph: "💬", i18n: "sessions" },
     models: { label: "Models", glyph: "🎲", i18n: "ws-settings-tab-models" },
@@ -26,10 +35,9 @@ export const BUILTIN_SECTION_META = Object.freeze({
     skills: { label: "Skills", glyph: "📚", i18n: "ws-settings-tab-skills" },
     schedule: { label: "Schedule", glyph: "⏰", i18n: "ws-settings-tab-schedule" },
     personas: { label: "Personas", glyph: "🎭", i18n: "ws-settings-tab-personas" },
-    members: { label: "Members", glyph: "📎", i18n: "ws-settings-tab-members" },
+    members: { label: "Files", glyph: "📎", i18n: "ws-settings-tab-files" },
     env: { label: "Environment", glyph: "🔐", i18n: "ws-settings-tab-env" },
     help: { label: "Help", glyph: "❓", i18n: "ws-settings-tab-help" },
-    about: { label: "About", glyph: "🐹", i18n: "about" },
 });
 
 /** @typedef {"htmlAttrs" | "themeColor" | "appName" | "description" | "title" | "icon" | "themeStylesheet" | "pageScripts" | "headerLead" | "main" | "afterMain"} DocumentSlotName */
@@ -337,13 +345,11 @@ export default class Documents {
     }
 
     /**
-     * {§web-workspace-settings} {§web-workspace-creation} {§web-workspace-rename} {§web-workspace-archive}
-     * Render the Workspaces tab panel (`/settings/workspaces`).
-     * @param {string} workspaceName
-     * @param {string} sessionName
+     * {§web-workspace-creation} Render the shared `+ New workspace` disclosure and workspaces directory collection.
      * @param {boolean} openCreate
+     * @param {boolean} includeHeading
      */
-    #workspacesPanel(workspaceName, sessionName, openCreate) {
+    #workspaceDirectoryMarkup(openCreate, includeHeading) {
         const projectControls = '<label data-project-folder-toggle><input type="checkbox" name="useProjectFolder" value="1" data-toggle-project-folder> <span data-i18n="project-folder">Project folder</span></label>'
             + '<input type="text" name="projectRoot" value="" placeholder="/path/to/project" aria-label="Project path" data-project-folder-input>'
             + '<small data-project-folder-note hidden></small>';
@@ -355,6 +361,47 @@ export default class Documents {
             + projectControls
             + '<footer><button type="submit" data-i18n="create-workspace">Create workspace</button></footer>'
             + "</fieldset></form></details>";
+        const collection = (includeHeading ? '<h3 data-i18n="workspaces">Workspaces</h3>' : "")
+            + '<div data-collection-bar-outlet></div>'
+            + '<p data-workspaces-empty data-i18n="no-workspaces">No matching workspaces.</p>'
+            + '<figure data-workspaces-table-wrap>'
+            + '<table><thead><tr>'
+            + '<th scope="col" data-i18n="ws-settings-col-workspace">Workspace</th>'
+            + '<th scope="col" data-i18n="ws-settings-col-folder">Folder</th>'
+            + '<th scope="col" data-i18n="ws-settings-col-state">State</th>'
+            + '<th scope="col" data-i18n="ws-settings-col-actions">Actions</th>'
+            + '</tr></thead><tbody data-workspaces-rows></tbody></table></figure>';
+        return { createDisclosure, collection };
+    }
+
+    /**
+     * {§web-workspace-settings} {§web-workspace-creation} Render the Service Overview panel (`/settings/service`).
+     * @param {boolean} openCreate
+     */
+    #servicePanel(openCreate) {
+        const { createDisclosure, collection } = this.#workspaceDirectoryMarkup(openCreate, true);
+        const statusFacts = '<dl data-service-facts aria-label="Service status">'
+            + '<dt data-service-version-term hidden>@plurnk/plurnk-service</dt><dd data-service-version-value hidden><code data-text="service-overview-version"></code></dd>'
+            + `<dt>@plurnk/plurnk-web</dt><dd><code>${escapeHtml(WEB_VERSION)}</code></dd>`
+            + '<dt data-i18n="ws-settings-project-folders">Project folders</dt><dd data-text="service-project-policy">Unrestricted</dd>'
+            + "</dl>";
+        return '<section id="service" data-settings-panel="service" aria-label="Service" data-collection-count="0">'
+            + '<header data-panel-toolbar><h2><span aria-hidden="true" data-panel-glyph>🐹</span> <span data-i18n="ws-settings-tab-service">Service</span></h2></header>'
+            + statusFacts
+            + createDisclosure
+            + collection
+            + "</section>";
+    }
+
+    /**
+     * {§web-workspace-settings} {§web-workspace-creation} {§web-workspace-rename} {§web-workspace-archive}
+     * Render the Workspaces Overview panel (`/settings/workspaces`).
+     * @param {string} workspaceName
+     * @param {string} sessionName
+     * @param {boolean} openCreate
+     */
+    #workspacesPanel(workspaceName, sessionName, openCreate) {
+        const { createDisclosure, collection } = this.#workspaceDirectoryMarkup(openCreate, false);
         const activeCard = `<section data-active-workspace-card aria-label="Current workspace"${workspaceName ? "" : " hidden"}>`
             + '<h3 data-i18n="current-workspace">Current workspace</h3>'
             + '<p data-settings-folder hidden><span role="img" aria-label="Project folder">🗂️</span> <code data-text="project-label"></code></p>'
@@ -371,15 +418,6 @@ export default class Documents {
             + `<input type="hidden" name="workspace" value="${escapeHtml(workspaceName)}" data-bind="value:workspace-name">`
             + "</form>"
             + "</section>";
-        const collection = '<div data-collection-bar-outlet></div>'
-            + '<p data-workspaces-empty data-i18n="no-workspaces">No matching workspaces.</p>'
-            + '<figure data-workspaces-table-wrap>'
-            + '<table><thead><tr>'
-            + '<th scope="col" data-i18n="ws-settings-col-workspace">Workspace</th>'
-            + '<th scope="col" data-i18n="ws-settings-col-folder">Folder</th>'
-            + '<th scope="col" data-i18n="ws-settings-col-state">State</th>'
-            + '<th scope="col" data-i18n="ws-settings-col-actions">Actions</th>'
-            + '</tr></thead><tbody data-workspaces-rows></tbody></table></figure>';
         return '<section id="workspaces" data-settings-panel="workspaces" aria-label="Workspaces" data-collection-count="0">'
             + '<header data-panel-toolbar><h2><span aria-hidden="true" data-panel-glyph>🗂️</span> <span data-i18n="workspaces">Workspaces</span></h2></header>'
             + createDisclosure
@@ -390,7 +428,7 @@ export default class Documents {
 
     /**
      * {§web-workspace-settings} {§web-session-creation} {§web-session-archive}
-     * Render the Sessions tab panel (`/settings/sessions`).
+     * Render the Sessions Overview panel (`/settings/sessions`).
      * @param {string} workspaceName
      * @param {string} sessionName
      * @param {boolean} openCreate
@@ -442,14 +480,14 @@ export default class Documents {
             + "</section>";
     }
 
-    /** {§web-workspace-settings} {§web-brand} Render the About tab panel (`/settings/about`). */
-    #aboutPanel() {
+    /** {§web-workspace-settings} {§web-brand} Render the embedded `#about` attribution section inside `/settings/help`. */
+    #aboutSection() {
         const aboutLinksHtml = this.#brand.aboutLinks.map(({ label, url }) => {
             const i18nAttr = label === "Report an issue" && url === BUG_REPORT_URL ? ' data-i18n="report-issue"' : "";
             const display = url.replace(/^https?:\/\//iu, "");
             return `<dt${i18nAttr}>${escapeHtml(label)}</dt><dd><a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(display)}</a></dd>`;
         }).join("");
-        return '<section id="about" data-settings-panel="about" aria-label="About">'
+        return '<section id="about" data-about-section aria-label="About">'
             + '<header data-panel-toolbar><h2><span aria-hidden="true" data-panel-glyph>🐹</span> <span data-i18n="about">About</span></h2></header>'
             + '<dl data-about-facts>'
             + '<dt data-about-service-term hidden>@plurnk/plurnk-service</dt><dd data-about-service-value hidden><code data-text="about-service-version"></code></dd>'
@@ -461,11 +499,73 @@ export default class Documents {
     }
 
     /**
-     * {§web-workspace-settings} {§web-settings-extensions} {§web-search} Static tabbed hub shell (`GET /settings/<section>`).
+     * {§web-workspace-settings} Render the single-row containment scope bar and scope-accurate sub-tabs inside `Service`.
+     * @param {string} section
+     * @param {import("./directory-addresses.js").SettingsScope} activeScope
+     * @param {string} workspaceName
+     * @param {string} sessionName
+     */
+    #serviceScopeChrome(section, activeScope, workspaceName, sessionName) {
+        const hasRepresentableWs = workspaceName !== "" && directoryPath({ kind: "workspace", workspace: workspaceName }) !== null;
+        const wsParam = hasRepresentableWs ? workspaceName : null;
+        const sessParam = hasRepresentableWs && sessionName !== "" && sessionName.isWellFormed() ? sessionName : null;
+        const ctx = { workspace: wsParam, session: sessParam };
+
+        const serviceHref = scopeTargetHref("service", section, ctx) ?? "/settings/service";
+        const workspaceHref = (wsParam !== null ? scopeTargetHref("workspace", section, ctx) : null) ?? "/settings/workspaces";
+        const sessionHref = (wsParam !== null && sessParam !== null ? scopeTargetHref("session", section, ctx) : null)
+            ?? settingsPath("sessions", { workspace: wsParam })
+            ?? "/settings/sessions";
+
+        const serviceCurrent = activeScope === "service" ? ' aria-current="true"' : "";
+        const wsCurrent = activeScope === "workspace" ? ' aria-current="true"' : "";
+        const sessCurrent = activeScope === "session" ? ' aria-current="true"' : "";
+
+        const wsOptions = wsParam !== null
+            ? `<option value="" selected hidden>▾</option><option value="${escapeHtml(wsParam)}">☁️ ${escapeHtml(wsParam)}</option><option value="__new__" data-i18n="ws-settings-new-workspace-option">+ New workspace…</option>`
+            : '<option value="" selected disabled data-i18n="ws-settings-select-workspace">☁️ Select workspace…</option><option value="__new__" data-i18n="ws-settings-new-workspace-option">+ New workspace…</option>';
+        const sessOptions = sessParam !== null
+            ? `<option value="" selected hidden>▾</option><option value="${escapeHtml(sessParam)}">#${escapeHtml(sessParam)}</option><option value="__new__" data-i18n="ws-settings-new-session-option">+ New session…</option>`
+            : '<option value="" selected disabled data-i18n="ws-settings-select-session">💬 Select session…</option><option value="__new__" data-i18n="ws-settings-new-session-option">+ New session…</option>';
+
+        const showSessionSegment = wsParam !== null || section === "sessions";
+        const scopeBar = `<nav aria-label="Configuration scope" data-service-scope-bar data-active-scope="${activeScope}">`
+            + `<a href="${escapeHtml(serviceHref)}" data-scope-link="service"${serviceCurrent} title="Service scope"><span aria-hidden="true">🐹</span> <span data-i18n="ws-settings-scope-service">Service</span></a>`
+            + '<span aria-hidden="true" data-scope-sep>›</span>'
+            + `<div data-scope-segment="workspace" data-scope-active="${activeScope === "workspace" ? "true" : "false"}">`
+            + `<a href="${escapeHtml(workspaceHref)}" data-scope-link="workspace"${wsCurrent}${wsParam !== null ? "" : " hidden"} title="Workspace scope"><span aria-hidden="true" data-text="scope-workspace-glyph">☁️</span> <span data-text="scope-workspace-label">${escapeHtml(wsParam ?? "")}</span></a>`
+            + `<select data-scope-workspace-select aria-label="${wsParam !== null ? "Switch workspace" : "Select workspace"}">${wsOptions}</select>`
+            + "</div>"
+            + `<span aria-hidden="true" data-scope-sep data-scope-session-sep${showSessionSegment ? "" : " hidden"}>›</span>`
+            + `<div data-scope-segment="session" data-scope-active="${activeScope === "session" ? "true" : "false"}"${showSessionSegment ? "" : " hidden"}>`
+            + `<a href="${escapeHtml(sessionHref)}" data-scope-link="session"${sessCurrent}${sessParam !== null ? "" : " hidden"} title="Session scope"><span aria-hidden="true">💬</span> <span data-text="scope-session-label">${sessParam !== null ? `#${escapeHtml(sessParam)}` : ""}</span></a>`
+            + `<select data-scope-session-select aria-label="${sessParam !== null ? "Switch session" : "Select session"}">${sessOptions}</select>`
+            + "</div>"
+            + "</nav>";
+
+        const subtabItems = subtabsForScope(activeScope).map((id) => {
+            const isOverview = id === "service" || id === "workspaces" || id === "sessions";
+            const meta = BUILTIN_SECTION_META[id];
+            const label = isOverview ? "Overview" : meta.label;
+            const i18nKey = isOverview ? "overview" : meta.i18n;
+            const glyphSlot = id === "workspaces"
+                ? '<span aria-hidden="true" data-tab-glyph data-text="subtab-workspace-glyph">☁️</span>'
+                : `<span aria-hidden="true" data-tab-glyph>${escapeHtml(meta.glyph)}</span>`;
+            const href = subtabHref(id, activeScope, ctx) ?? `/settings/${id}`;
+            const currentAttr = id === section ? ' aria-current="page"' : "";
+            return `<li><a href="${escapeHtml(href)}" data-settings-section="${escapeHtml(id)}"${currentAttr} title="${escapeHtml(label)}">${glyphSlot} <span data-tab-label data-i18n="${i18nKey}">${escapeHtml(label)}</span></a></li>`;
+        }).join("");
+
+        return `${scopeBar}<nav aria-label="Service sections" data-service-subnav-wrap><ul data-service-subnav>${subtabItems}</ul></nav>`;
+    }
+
+    /**
+     * {§web-workspace-settings} {§web-settings-extensions} {§web-search} Static progressive-disclosure hub shell (`GET /settings/<section>`).
      * @param {string} section
      * @param {{
      *   readonly workspace?: string,
      *   readonly session?: string | null,
+     *   readonly scope?: string,
      *   readonly q?: string,
      *   readonly status?: string,
      *   readonly kind?: string,
@@ -498,26 +598,34 @@ export default class Documents {
         const context = workspaceName && directoryPath({ kind: "workspace", workspace: workspaceName }) !== null
             ? { workspace: workspaceName, session: sessionName || null }
             : {};
+        const inServiceTree = isServiceTreeSection(section);
+        const effectiveScope = resolveSettingsScope(section, {
+            workspace: workspaceName,
+            session: sessionName,
+            scope: query.scope ?? null,
+        });
 
-        /** @param {string} id @param {string} label @param {string} glyph @param {string | null} i18nKey @param {boolean} isExtension */
-        const tabItem = (id, label, glyph, i18nKey, isExtension) => {
+        /** @param {string} id @param {string} label @param {string} glyph @param {string | null} i18nKey @param {boolean} isExtension @param {boolean} isCurrent */
+        const topTabItem = (id, label, glyph, i18nKey, isExtension, isCurrent) => {
             const href = settingsPath(id, context) ?? `/settings/${id}`;
-            const currentAttr = id === section ? ' aria-current="page"' : "";
+            const currentAttr = isCurrent ? ' aria-current="page"' : "";
             const extAttr = isExtension ? ' data-settings-extension="true"' : "";
             const i18nAttr = i18nKey !== null ? ` data-i18n="${i18nKey}"` : "";
             return `<li><a href="${escapeHtml(href)}" data-settings-section="${escapeHtml(id)}"${extAttr}${currentAttr} title="${escapeHtml(label)}"><span aria-hidden="true" data-tab-glyph>${escapeHtml(glyph)}</span> <span data-tab-label${i18nAttr}>${escapeHtml(label)}</span></a></li>`;
         };
 
-        const leadingTabs = ["search", "workspaces", "sessions", "models", "mcp", "skills", "schedule", "personas", "members", "env"]
-            .map((id) => tabItem(id, BUILTIN_SECTION_META[id].label, BUILTIN_SECTION_META[id].glyph, BUILTIN_SECTION_META[id].i18n, false))
-            .join("");
+        const leadingTabs = [
+            topTabItem("search", BUILTIN_SECTION_META.search.label, BUILTIN_SECTION_META.search.glyph, BUILTIN_SECTION_META.search.i18n, false, section === "search"),
+            topTabItem("service", BUILTIN_SECTION_META.service.label, BUILTIN_SECTION_META.service.glyph, BUILTIN_SECTION_META.service.i18n, false, inServiceTree),
+        ].join("");
         const extensionNavHtml = this.#settingsTabs
-            .map(({ id, label, glyph }) => tabItem(id, label, glyph ?? DEFAULT_SETTINGS_TAB_GLYPH, null, true))
+            .map(({ id, label, glyph }) => topTabItem(id, label, glyph ?? DEFAULT_SETTINGS_TAB_GLYPH, null, true, section === id))
             .join("");
-        const trailingTabs = ["help", "about"]
-            .map((id) => tabItem(id, BUILTIN_SECTION_META[id].label, BUILTIN_SECTION_META[id].glyph, BUILTIN_SECTION_META[id].i18n, false))
-            .join("");
+        const trailingTabs = topTabItem("help", BUILTIN_SECTION_META.help.label, BUILTIN_SECTION_META.help.glyph, BUILTIN_SECTION_META.help.i18n, false, section === "help");
         const navHtml = `<nav aria-label="Settings sections"><ul data-settings-nav>${leadingTabs}${extensionNavHtml}${trailingTabs}</ul></nav>`;
+        const secondLayerHtml = effectiveScope !== null
+            ? this.#serviceScopeChrome(section, effectiveScope, workspaceName, sessionName)
+            : "";
 
         const activeExtension = this.#settingsTabs.find(({ id }) => id === section) ?? null;
         let panelHtml;
@@ -530,12 +638,14 @@ export default class Documents {
                 kind: query.kind,
                 filterWorkspace: query.filterWorkspace,
             });
+        } else if (section === "service") {
+            panelHtml = this.#servicePanel(openCreate);
         } else if (section === "workspaces") {
             panelHtml = this.#workspacesPanel(workspaceName, sessionName, openCreate);
         } else if (section === "sessions") {
             panelHtml = this.#sessionsPanel(workspaceName, sessionName, openCreate);
-        } else if (section === "about") {
-            panelHtml = this.#aboutPanel();
+        } else if (section === "help") {
+            panelHtml = `<div data-settings-subsystems></div>${this.#aboutSection()}`;
         } else if (activeExtension !== null) {
             panelHtml = `<section id="${escapeHtml(activeExtension.id)}" data-settings-panel="${escapeHtml(activeExtension.id)}" data-settings-extension="true" aria-label="${escapeHtml(activeExtension.label)}">${activeExtension.html}</section>`;
         } else {
@@ -561,9 +671,11 @@ export default class Documents {
         const closeHref = backPath ?? "/";
         const closeLink = `<a href="${escapeHtml(closeHref)}" data-settings-close data-bind="href:workspace-back-path" aria-label="Close settings" title="Close settings (Esc)">✕</a>`;
         const initialBusy = !(section === "search" && !workspaceName) ? ' aria-busy="true"' : "";
-        const body = `<article id="workspace-settings" data-active-section="${escapeHtml(section)}" aria-labelledby="workspace-settings-title"${initialBusy} data-bind="aria-busy:ws-settings-loading">`
+        const scopeAttr = effectiveScope !== null ? ` data-active-scope="${effectiveScope}"` : "";
+        const body = `<article id="workspace-settings" data-active-section="${escapeHtml(section)}" data-section-label="${escapeHtml(sectionLabel)}"${scopeAttr} aria-labelledby="workspace-settings-title"${initialBusy} data-bind="aria-busy:ws-settings-loading">`
             + `<header><h1 id="workspace-settings-title">${headingMark}<span>${escapeHtml(this.#brand.appName)}</span></h1>${closeLink}</header>`
             + navHtml
+            + secondLayerHtml
             + feedbackBanner
             + panelHtml
             + "</article>";

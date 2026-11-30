@@ -77,7 +77,7 @@ test("{§web-search} {§web-session-directory} /settings/search escapes filter p
     assert.match(html, /<title data-text="page-title">alpha · Search — Plurnk<\/title>/u);
     assert.match(html, /<a href="\/~\/alpha#session1" data-settings-back/u);
     assert.match(html, /<main id="main" data-page="settings" data-settings-section="search" data-workspace-name="alpha" data-session-name="session1" data-connection="initial">/u);
-    assert.match(html, /<article id="workspace-settings" data-active-section="search" aria-labelledby="workspace-settings-title" aria-busy="true"/u);
+    assert.match(html, /<article id="workspace-settings" data-active-section="search" data-section-label="Search" aria-labelledby="workspace-settings-title" aria-busy="true"/u);
     const rootSearchHtml = documents.settings("search").toString();
     assert.doesNotMatch(rootSearchHtml, /aria-busy="true"/u);
     assert.match(html, /<form id="search-controls" method="get" action="\/settings\/search"/u);
@@ -89,7 +89,7 @@ test("{§web-search} {§web-session-directory} /settings/search escapes filter p
     assert.doesNotMatch(html, /<script>/u);
 });
 
-test("{§web-workspace-settings} {§web-workspace-creation} {§web-workspace-rename} {§web-workspace-archive} {§web-session-creation} {§web-session-archive} path-based settings sections render 12 tabs and only the active panel", () => {
+test("{§web-workspace-settings} {§web-workspace-creation} {§web-workspace-rename} {§web-workspace-archive} {§web-session-creation} {§web-session-archive} progressive-disclosure settings hub renders 3 top-level tabs, containment scope bar, scope-accurate sub-tabs, and unified Help/About", () => {
     const documents = new Documents(SHELL);
     const wsHtml = documents.settings("workspaces", { workspace: "alpha", session: "session1" }).toString();
     assert.match(wsHtml, /<title data-text="page-title">alpha · Workspaces — Plurnk<\/title>/u);
@@ -97,47 +97,73 @@ test("{§web-workspace-settings} {§web-workspace-creation} {§web-workspace-ren
     assert.match(wsHtml, /<aside data-settings-feedback data-feedback-level="idle" role="status" aria-live="polite" hidden>/u);
     assert.match(wsHtml, /<a href="\/~\/alpha#session1" data-settings-back/u);
     assert.match(wsHtml, /<main id="main" data-page="settings" data-settings-section="workspaces" data-workspace-name="alpha" data-session-name="session1">/u);
-    assert.match(wsHtml, /<article id="workspace-settings" data-active-section="workspaces" aria-labelledby="workspace-settings-title" aria-busy="true"/u);
-    const expectedGlyphs = {
-        search: "🔍",
-        workspaces: "🗂️",
-        sessions: "💬",
-        models: "🎲",
-        mcp: "🔌",
-        skills: "📚",
-        schedule: "⏰",
-        personas: "🎭",
-        members: "📎",
-        env: "🔐",
-        help: "❓",
-        about: "🐹",
-    };
-    for (const [section, glyph] of Object.entries(expectedGlyphs)) {
-        assert.match(wsHtml, new RegExp(`href="/settings/${section}\\?workspace=alpha&amp;session=session1" data-settings-section="${section}"[^>]*><span aria-hidden="true" data-tab-glyph>${glyph}</span> <span data-tab-label`, "u"));
-    }
-    assert.match(wsHtml, /data-settings-section="workspaces" aria-current="page" title="Workspaces"/u);
+    assert.match(wsHtml, /<article id="workspace-settings" data-active-section="workspaces" data-section-label="Workspaces" data-active-scope="workspace" aria-labelledby="workspace-settings-title" aria-busy="true"/u);
+
+    // Top-level nav holds exactly Search, Service (active across all Service-tree sections), and Help
+    const topNavMatch = /<ul data-settings-nav>([\s\S]*?)<\/ul>/u.exec(wsHtml);
+    assert.ok(topNavMatch, "top-level settings nav rendered");
+    const topSections = [...topNavMatch[1].matchAll(/data-settings-section="([^"]+)"/gu)].map((m) => m[1]);
+    assert.deepEqual(topSections, ["search", "service", "help"]);
+    assert.match(topNavMatch[1], /data-settings-section="service" aria-current="page" title="Service"/u);
+
+    // Containment scope bar & Workspace scope sub-tabs (zero ghost/inapplicable cells such as Models or Sessions)
+    assert.match(wsHtml, /<nav aria-label="Configuration scope" data-service-scope-bar data-active-scope="workspace">/u);
+    assert.match(wsHtml, /<a href="\/settings\/service\?workspace=alpha&amp;session=session1" data-scope-link="service" title="Service scope">/u);
+    assert.match(wsHtml, /<a href="\/settings\/workspaces\?workspace=alpha&amp;session=session1" data-scope-link="workspace" aria-current="true" title="Workspace scope">/u);
+    assert.match(wsHtml, /<a href="\/settings\/sessions\?workspace=alpha&amp;session=session1" data-scope-link="session" title="Session scope">/u);
+    const wsSubnavMatch = /<ul data-service-subnav>([\s\S]*?)<\/ul>/u.exec(wsHtml);
+    assert.ok(wsSubnavMatch, "workspace sub-tab strip rendered");
+    const wsSubtabs = [...wsSubnavMatch[1].matchAll(/data-settings-section="([^"]+)"/gu)].map((m) => m[1]);
+    assert.deepEqual(wsSubtabs, ["workspaces", "schedule", "personas", "skills", "mcp", "env", "members"]);
+    assert.match(wsSubnavMatch[1], /data-settings-section="workspaces" aria-current="page" title="Overview"/u);
+    assert.match(wsSubnavMatch[1], /data-settings-section="members" title="Files"><span aria-hidden="true" data-tab-glyph>📎<\/span> <span data-tab-label data-i18n="ws-settings-tab-files">Files<\/span>/u);
+
     assert.match(wsHtml, /<h2><span aria-hidden="true" data-panel-glyph>🗂️<\/span> <span data-i18n="workspaces">Workspaces<\/span><\/h2>/u);
     assert.match(wsHtml, /<form id="workspace-create" data-workspace-create-form>/u);
     assert.match(wsHtml, /<form id="workspace-rename" data-workspace-rename-form>/u);
     assert.match(wsHtml, /<form id="workspace-archive" data-workspace-archive-form>/u);
     assert.match(wsHtml, /<form id="workspace-unarchive" data-workspace-unarchive-form>/u);
-    assert.doesNotMatch(wsHtml, /data-settings-panel="sessions"|data-settings-panel="about"/u);
+    assert.doesNotMatch(wsHtml, /data-settings-panel="sessions"|data-about-section/u);
     assert.doesNotMatch(wsHtml, /method="post"/iu);
 
+    // Service scope (`service` Overview and `mcp?scope=service`) projects Service sub-tabs
+    const svcHtml = documents.settings("service", { workspace: "alpha", session: "session1" }).toString();
+    assert.match(svcHtml, /<title data-text="page-title">alpha · Service — Plurnk<\/title>/u);
+    assert.match(svcHtml, /<section id="service" data-settings-panel="service" aria-label="Service"/u);
+    assert.match(svcHtml, /<dl data-service-facts aria-label="Service status">/u);
+    assert.doesNotMatch(svcHtml, /data-active-workspace-card/u, "Service Overview omits Current workspace rename card");
+    const svcSubnavMatch = /<ul data-service-subnav>([\s\S]*?)<\/ul>/u.exec(svcHtml);
+    assert.ok(svcSubnavMatch);
+    assert.deepEqual(
+        [...svcSubnavMatch[1].matchAll(/data-settings-section="([^"]+)"/gu)].map((m) => m[1]),
+        ["service", "models", "personas", "skills", "mcp", "env"],
+    );
+
+    // Session scope (`sessions` Overview and `env?scope=session`) projects only Overview + Environment
     const sessHtml = documents.settings("sessions", { workspace: "alpha", session: "session1", openCreate: true }).toString();
+    const sessSubnavMatch = /<ul data-service-subnav>([\s\S]*?)<\/ul>/u.exec(sessHtml);
+    assert.ok(sessSubnavMatch);
+    assert.deepEqual(
+        [...sessSubnavMatch[1].matchAll(/data-settings-section="([^"]+)"/gu)].map((m) => m[1]),
+        ["sessions", "env"],
+    );
     assert.match(sessHtml, /<details data-family-disclosure="sessions" data-settings-add-session open>/u);
     assert.match(sessHtml, /<form id="session-create" data-session-create-form>/u);
     assert.match(sessHtml, /<form id="session-title" data-session-title-form>/u);
     assert.match(sessHtml, /<form id="session-archive" data-session-archive-form>/u);
     assert.match(sessHtml, /<form id="session-unarchive" data-session-unarchive-form>/u);
 
-    const aboutHtml = documents.settings("about", { workspace: "alpha", session: "session1" }).toString();
-    assert.ok(aboutHtml.includes(`<dt>@plurnk/plurnk-web</dt><dd><code data-text="about-web-version">${WEB_VERSION}</code></dd>`));
-    assert.ok(aboutHtml.includes('<dt data-about-service-term hidden>@plurnk/plurnk-service</dt>'));
-    assert.ok(aboutHtml.includes('<dt data-about-desktop-term hidden>plurnk-desktop</dt>'));
-    assert.ok(aboutHtml.includes(`<dt data-i18n="license">License</dt><dd>${WEB_LICENSE}</dd>`));
-    assert.ok(aboutHtml.includes(`href="${BUG_REPORT_URL}"`));
+    // Single-layer Help unifies shortcuts/commands outlet + #about without second-layer scope chrome
+    const helpHtml = documents.settings("help", { workspace: "alpha", session: "session1" }).toString();
+    assert.doesNotMatch(helpHtml, /data-service-scope-bar|data-service-subnav/u, "Help is single-layer with zero Service scope chrome");
+    assert.ok(helpHtml.includes('<section id="about" data-about-section aria-label="About">'));
+    assert.ok(helpHtml.includes(`<dt>@plurnk/plurnk-web</dt><dd><code data-text="about-web-version">${WEB_VERSION}</code></dd>`));
+    assert.ok(helpHtml.includes('<dt data-about-service-term hidden>@plurnk/plurnk-service</dt>'));
+    assert.ok(helpHtml.includes('<dt data-about-desktop-term hidden>plurnk-desktop</dt>'));
+    assert.ok(helpHtml.includes(`<dt data-i18n="license">License</dt><dd>${WEB_LICENSE}</dd>`));
+    assert.ok(helpHtml.includes(`href="${BUG_REPORT_URL}"`));
 
+    assert.throws(() => documents.settings("about"), /Unknown settings section/u);
     assert.throws(() => documents.settings("unknown"), /Unknown settings section/u);
 });
 
@@ -198,8 +224,8 @@ test("{§web-brand} {§web-document} Documents stamps custom brand identity, the
     assert.ok(home.includes('<link rel="icon" href="/brand/icon.png" type="image/png">'));
     assert.ok(home.includes('<link rel="stylesheet" href="/assets/app.css"><link rel="stylesheet" href="/brand/theme.css">'));
 
-    const settings = docs.settings("about").toString();
-    assert.ok(settings.includes('<title data-text="page-title">About — Acme &amp; &quot;Co&quot;</title>'));
+    const settings = docs.settings("help").toString();
+    assert.ok(settings.includes('<title data-text="page-title">Help — Acme &amp; &quot;Co&quot;</title>'));
     assert.ok(settings.includes('<h1 id="workspace-settings-title"><img src="/brand/icon.png" alt="" aria-hidden="true"> <span>Acme &amp; &quot;Co&quot;</span></h1>'));
     assert.ok(settings.includes('<span data-text="workspace-name">Acme &amp; &quot;Co&quot;</span>'));
     assert.ok(settings.includes('<dt>Support &amp; Help</dt><dd><a href="https://support.acme.example/help?a=1&amp;b=2" target="_blank" rel="noopener noreferrer">support.acme.example/help?a=1&amp;b=2</a></dd>'));
@@ -207,11 +233,11 @@ test("{§web-brand} {§web-document} Documents stamps custom brand identity, the
     assert.doesNotMatch(settings, /github\.com\/plurnk\/plurnk-service\/issues/u);
     assert.ok(settings.includes(`<dt data-i18n="license">License</dt><dd>${WEB_LICENSE}</dd>`));
 
-    const noLinks = new Documents(brandedShell, { brand: { ...brand, aboutLinks: [] } }).settings("about").toString();
+    const noLinks = new Documents(brandedShell, { brand: { ...brand, aboutLinks: [] } }).settings("help").toString();
     assert.doesNotMatch(noLinks, /Support &amp; Help|github\.com\/plurnk/u);
 });
 
-test("{§web-settings-extensions} {§web-workspace-settings} {§web-document} Documents inserts host Settings tabs before Help/About and loads each extension script only on its own /settings/<id> page", () => {
+test("{§web-settings-extensions} {§web-workspace-settings} {§web-document} Documents inserts host Settings tabs between Service and Help without second-layer chrome and loads each extension script only on its own /settings/<id> page", () => {
     const docs = new Documents(SHELL, {
         settingsTabs: [
             {
@@ -234,13 +260,14 @@ test("{§web-settings-extensions} {§web-workspace-settings} {§web-document} Do
     const navMatch = /<ul data-settings-nav>[\s\S]*?<\/ul>/u.exec(accountHtml);
     assert.ok(navMatch, "settings nav list is rendered");
     const navHtml = navMatch[0];
-    const envPos = navHtml.indexOf('data-settings-section="env"');
+    const searchPos = navHtml.indexOf('data-settings-section="search"');
+    const servicePos = navHtml.indexOf('data-settings-section="service"');
     const accountPos = navHtml.indexOf('data-settings-section="account"');
     const billingPos = navHtml.indexOf('data-settings-section="billing"');
     const helpPos = navHtml.indexOf('data-settings-section="help"');
-    const aboutPos = navHtml.indexOf('data-settings-section="about"');
-    assert.ok(envPos > 0 && accountPos > envPos && billingPos > accountPos && helpPos > billingPos && aboutPos > helpPos,
-        "extension nav links appear in declaration order immediately before Help and About");
+    assert.ok(searchPos > 0 && servicePos > searchPos && accountPos > servicePos && billingPos > accountPos && helpPos > billingPos,
+        "extension nav links appear in declaration order between Service and Help");
+    assert.doesNotMatch(accountHtml, /data-service-scope-bar|data-service-subnav/u, "host extension tabs have zero second-layer scope chrome");
     assert.ok(accountHtml.includes('<li><a href="/settings/account?workspace=alpha" data-settings-section="account" data-settings-extension="true" aria-current="page" title="Account &amp; &quot;Keys&quot;"><span aria-hidden="true" data-tab-glyph>🧩</span> <span data-tab-label>Account &amp; &quot;Keys&quot;</span></a></li>'));
     assert.ok(accountHtml.includes('<li><a href="/settings/billing?workspace=alpha" data-settings-section="billing" data-settings-extension="true" title="Billing"><span aria-hidden="true" data-tab-glyph>💳</span> <span data-tab-label>Billing</span></a></li>'));
     assert.ok(accountHtml.includes('<section id="account" data-settings-panel="account" data-settings-extension="true" aria-label="Account &amp; &quot;Keys&quot;"><header data-panel-toolbar><h2>Account</h2></header><p data-account-status>Ready</p></section>'));

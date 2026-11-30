@@ -66,6 +66,8 @@ function paginateLocalCollection(items, bar) {
  *   readonly invokeModelSearch: (kind: string, params?: Record<string, unknown>, signal?: AbortSignal) => Promise<unknown>,
  *   readonly refreshSessionsSection: () => Promise<void>,
  *   readonly refreshWorkspacesSection: () => Promise<void>,
+ *   readonly onWorkspacesLoaded?: (workspaces: readonly WorkspaceSummary[]) => void,
+ *   readonly onSessionsLoaded?: (sessions: readonly SessionDirectoryRow[]) => void,
  *   readonly openCreate?: boolean,
  * }} host
  */
@@ -76,10 +78,12 @@ export function mountWorkspaceAndSessionSettings(article, {
     invokeModelSearch,
     refreshSessionsSection,
     refreshWorkspacesSection,
+    onWorkspacesLoaded,
+    onSessionsLoaded,
     openCreate = false,
 }) {
     const modelSearchCache = createModelSearchCache(invokeModelSearch);
-    const wsPanel = $(article, '[data-settings-panel="workspaces"]');
+    const wsPanel = $(article, '[data-settings-panel="workspaces"], [data-settings-panel="service"]');
     const sessionsPanel = $(article, '[data-settings-panel="sessions"]');
 
     /** @type {WorkspaceSummary[]} */
@@ -226,6 +230,7 @@ export function mountWorkspaceAndSessionSettings(article, {
             : parseWorkspaceList(await managementAction("workspace.list", { includeArchived: true }, "", ctx.signal));
         ctx.signal.throwIfAborted();
         cachedWorkspaces = workspaces;
+        onWorkspacesLoaded?.(cachedWorkspaces);
         const current = cachedWorkspaces.find(({ id, name }) =>
             (ctx.workspaceId > 0 && id === ctx.workspaceId) || (ctx.workspaceName !== "" && name === ctx.workspaceName));
         if (current) {
@@ -450,6 +455,7 @@ export function mountWorkspaceAndSessionSettings(article, {
             });
         }
         cachedSessions = nextSessions.toSorted((a, b) => b.id - a.id);
+        onSessionsLoaded?.(cachedSessions);
         const activeRow = ctx.sessionName !== null ? cachedSessions.find(({ name }) => name === ctx.sessionName) : null;
         if (activeRow) {
             const sessArchBtn = $(sessionsPanel, "[data-session-archive-btn]");

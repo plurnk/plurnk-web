@@ -74,7 +74,7 @@ export default async function verifySessions({ t, consumer, withDaemon, webPacka
     await mkdir(projectRoot, { recursive: true });
     t.after(() => rm(projectRoot, { recursive: true, force: true }));
 
-    await t.test("{§web-arrival} {§web-directory-documents} {§web-search} {§web-workspace-creation} {§web-session-creation} {§web-workspace-rename} {§web-workspace-settings} pure-ACP arrival, /settings/search directory, inline create disclosures, rename/archive, /settings/about, and 404 safety", { timeout: 120_000 }, async () => {
+    await t.test("{§web-arrival} {§web-directory-documents} {§web-search} {§web-workspace-creation} {§web-session-creation} {§web-workspace-rename} {§web-workspace-settings} pure-ACP arrival, /settings/search directory, inline create disclosures, rename/archive, Help/About, and 404 safety", { timeout: 120_000 }, async () => {
         await withDaemon({ PLURNK_WEB_OVERVIEW_SESSIONS: "6" }, async (base) => {
             const names = ['~/repo with space/@%2F/<script>&"', "folderless", "分析", `~/project/${"long-name-".repeat(8)}`];
             for (const name of names) {
@@ -244,14 +244,14 @@ export default async function verifySessions({ t, consumer, withDaemon, webPacka
                     await page.waitForURL((url) => new URL(url).pathname === `/~/${createdWsName}` && new URL(url).hash === "#added-session");
                     await page.waitForFunction(() => document.querySelector('#workspace-tabs a[aria-current="true"]')?.getAttribute("data-tab-session") === "added-session");
 
-                    // /settings/workspaces Rename + /settings/about (service version, package web version, desktop UA 1.4.2, MIT, issues link)
+                    // /settings/workspaces Rename + unified /settings/help#about (service version, package web version, desktop UA 1.4.2, MIT, issues link)
                     await page.locator("#session-workspace").click();
                     await page.waitForURL((url) => new URL(url).pathname === "/settings/workspaces");
                     await settingsArticle.waitFor({ state: "visible" });
 
-                    await settingsArticle.getByRole("link", { name: "About", exact: true }).click();
-                    await page.waitForURL((url) => new URL(url).pathname === "/settings/about");
-                    const aboutPanel = settingsArticle.locator('[data-settings-panel="about"]');
+                    await settingsArticle.getByRole("link", { name: "Help", exact: true }).click();
+                    await page.waitForURL((url) => new URL(url).pathname === "/settings/help");
+                    const aboutPanel = settingsArticle.locator("[data-about-section]");
                     await aboutPanel.waitFor({ state: "visible" });
                     await page.waitForFunction(() => /^\d+\.\d+\.\d+/u.test(document.querySelector('#workspace-settings [data-text="about-service-version"]')?.textContent ?? ""));
                     assert.equal(await aboutPanel.locator('[data-text="about-web-version"]').textContent(), WEB_VERSION);
@@ -265,7 +265,9 @@ export default async function verifySessions({ t, consumer, withDaemon, webPacka
                         1,
                     );
 
-                    await settingsArticle.getByRole("link", { name: "Workspaces", exact: true }).click();
+                    await settingsArticle.locator('[data-settings-nav] a[data-settings-section="service"]').click();
+                    await page.waitForURL((url) => new URL(url).pathname === "/settings/service");
+                    await settingsArticle.locator('[data-scope-link="workspace"]').click();
                     await page.waitForURL((url) => new URL(url).pathname === "/settings/workspaces");
                     await settingsArticle.locator("[data-workspaces-rows] tr").first().waitFor({ state: "visible" });
                     const renameForm = settingsArticle.locator("form#workspace-rename");
@@ -399,7 +401,8 @@ export default async function verifySessions({ t, consumer, withDaemon, webPacka
                         assert.equal(await session1Card.count(), 1);
 
                         await page.goto(`${originA}/settings/about?workspace=workspace1&session=session1`);
-                        const aboutPanel = page.locator('#workspace-settings [data-settings-panel="about"]');
+                        await page.waitForURL(`${originA}/settings/help?workspace=workspace1&session=session1#about`);
+                        const aboutPanel = page.locator("#workspace-settings [data-about-section]");
                         await aboutPanel.waitFor({ state: "visible" });
                         await page.waitForFunction(() => /^\d+\.\d+\.\d+/u.test(document.querySelector('#workspace-settings [data-text="about-service-version"]')?.textContent ?? ""));
                         assert.equal(await aboutPanel.locator("[data-about-desktop-term]").isHidden(), true, "desktop row hidden on standard browser UA");

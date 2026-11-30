@@ -123,6 +123,10 @@ test("{§web-configuration} {§web-browser-security} PLURNK_ACP_URL stamps boot 
     assert.equal(settingsRoot.status, 303, "{§web-workspace-settings} GET /settings/ redirects to /settings/search preserving query");
     assert.equal(settingsRoot.headers.get("location"), "/settings/search?workspace=work");
 
+    const settingsAbout = await fetch(`${base}/settings/about?workspace=work`, { redirect: "manual" });
+    assert.equal(settingsAbout.status, 303, "{§web-workspace-settings} GET /settings/about redirects to /settings/help#about preserving query");
+    assert.equal(settingsAbout.headers.get("location"), "/settings/help?workspace=work#about");
+
     assert.equal((await fetch(`${base}/unknown/`)).status, 404, "unknown directory route returns 404");
     assert.equal((await fetch(`${base}/settings/bogus`)).status, 404, "unknown settings section returns 404");
 
@@ -132,9 +136,10 @@ test("{§web-configuration} {§web-browser-security} PLURNK_ACP_URL stamps boot 
         ["/~/work", "session"],
         ["/~/team/project", "session"],
         ["/settings/search", "settings"],
+        ["/settings/service", "settings"],
         ["/settings/workspaces?workspace=work", "settings"],
         ["/settings/sessions?workspace=work", "settings"],
-        ["/settings/about", "settings"],
+        ["/settings/help", "settings"],
         ["/auth/callback", "callback"],
     ])) {
         const res = await fetch(`${base}${path}`);
@@ -506,6 +511,7 @@ test("{§web-settings-extensions} {§web-configuration} {§web-assets} PLURNK_WE
         JSON.stringify([{ id: "bad_slug", label: "Bad", htmlFile: "/tmp/a.html" }]),
         JSON.stringify([{ id: "-leading", label: "Bad", htmlFile: "/tmp/a.html" }]),
         JSON.stringify([{ id: "a".repeat(33), label: "Too Long", htmlFile: "/tmp/a.html" }]),
+        JSON.stringify([{ id: "service", label: "Service", htmlFile: "/tmp/a.html" }]),
         JSON.stringify([{ id: "about", label: "About", htmlFile: "/tmp/a.html" }]),
         JSON.stringify([{ id: "mcp", label: "MCP", htmlFile: "/tmp/a.html" }]),
         JSON.stringify([{ id: "workspaces", label: "Workspaces", htmlFile: "/tmp/a.html" }]),

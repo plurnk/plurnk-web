@@ -399,25 +399,9 @@ export function mountFamilyAndEnvSections(article, {
 
     /** @param {BrowsableFamily} family */
     function syncScopeControls(family = boundFamily) {
-        const ctx = getContext();
         const allowed = availableScopesFor(family);
         const scope = resolvedScopeFor(family);
         if (family === boundFamily) activeScope = scope;
-        const panel = $(article, `[data-settings-panel="${family}"]`);
-        if (panel instanceof HTMLElement) {
-            const switcher = $(panel, "form[data-scope-switcher-form]");
-            if (switcher instanceof HTMLFormElement) {
-                the(switcher, "scope-workspace-glyph", ctx.hasProjectRoot ? "🗂️" : "☁️");
-                switcher.hidden = allowed.length <= 1;
-                for (const opt of /** @type {const} */ (["service", "workspace", "session"])) {
-                    const btn = $(switcher, `button[data-scope-option="${opt}"]`);
-                    if (btn instanceof HTMLButtonElement) {
-                        btn.hidden = !allowed.includes(opt);
-                        btn.setAttribute("aria-pressed", scope === opt ? "true" : "false");
-                    }
-                }
-            }
-        }
         if (family === "env" && envPanel) {
             const setSelect = $(article, 'form[data-env-set-form] select[name="scope"]');
             if (setSelect instanceof HTMLSelectElement) {
@@ -431,14 +415,6 @@ export function mountFamilyAndEnvSections(article, {
         }
     }
 
-    for (const family of /** @type {const} */ (["mcp", "skills", "personas", "env"])) {
-        const panel = $(article, `[data-settings-panel="${family}"]`);
-        const outlet = panel ? $(panel, "[data-scope-switcher-outlet]") : null;
-        if (outlet) {
-            const cloned = $.clone(outlet, "#scope-switcher", { position: "beforebegin" });
-            if (cloned) outlet.remove();
-        }
-    }
     const mcpSaveForm = $(article, "form[data-mcp-save-form]");
     if (mcpSaveForm) resetMcpSecretRows(mcpSaveForm);
     const mcpSecretsSetForm = $(article, "form[data-mcp-secrets-set-form]");
@@ -743,25 +719,6 @@ export function mountFamilyAndEnvSections(article, {
             throw error;
         }
     }
-
-    on(article, "submit", "form[data-scope-switcher-form]", (event, form) => {
-        event.preventDefault();
-        if (!(form instanceof HTMLFormElement) || isBusy()) return;
-        const submitter = event instanceof SubmitEvent && event.submitter instanceof HTMLButtonElement ? event.submitter : null;
-        const requested = submitter?.value ?? "";
-        if (requested !== "service" && requested !== "workspace" && requested !== "session") return;
-        const panel = form.closest("[data-settings-panel]");
-        const rawFamily = panel instanceof HTMLElement ? panel.dataset.settingsPanel : "";
-        if (rawFamily !== "env" && !isWorkspaceFamily(rawFamily)) return;
-        const allowed = availableScopesFor(rawFamily);
-        if (!allowed.includes(requested) || requested === activeScope) return;
-        activeScope = requested;
-        if (panel instanceof HTMLElement) delete panel.dataset.panelScope;
-        collectionBars.get(rawFamily)?.resetOffset();
-        syncScopeControls(rawFamily);
-        if (rawFamily === "env") void onRefreshEnv();
-        else void onRefreshSection(rawFamily);
-    });
 
     on(article, "change", '[data-mcp-save-form] select[name="transport"]', (_event, select) => {
         const form = select.closest("form[data-mcp-save-form]");
