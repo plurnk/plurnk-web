@@ -112,29 +112,118 @@
         color: var(--otm-color);
     }
 
-    #workspace-settings [data-scope-switcher-form] > fieldset[role="group"] {
-        inline-size: auto;
-        margin: 0;
+    #workspace-settings [data-service-scope-bar]:not([hidden]) {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: calc(var(--otm-spacing) * 0.35);
+        margin-block: 0 calc(var(--otm-spacing) * 0.65);
+        padding: calc(var(--otm-spacing) * 0.35) calc(var(--otm-spacing) * 0.55);
+        border: var(--otm-border-width) solid var(--otm-muted-border-color);
+        border-radius: var(--otm-border-radius);
+        background-color: var(--plurnk-working-surface);
     }
 
-    #workspace-settings [data-scope-option] {
-        --otm-primary-background: transparent;
-        --otm-primary-hover-background: var(--plurnk-working-surface);
-        --otm-primary-inverse: var(--otm-color);
+    #workspace-settings [data-scope-sep] {
+        flex: 0 0 auto;
+        color: var(--otm-muted-color);
+        font-weight: 600;
+        user-select: none;
+    }
 
-        border: var(--otm-border-width) solid var(--otm-muted-border-color);
+    #workspace-settings [data-scope-segment]:not([hidden]) {
+        display: inline-flex;
+        align-items: stretch;
+        min-inline-size: 0;
+        max-inline-size: 100%;
+    }
+
+    #workspace-settings [data-scope-link]:not([hidden]) {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.35ch;
+        min-inline-size: 0;
+        min-block-size: 2.5rem;
         padding: calc(var(--otm-form-element-spacing-block) * 0.35) calc(var(--otm-form-element-spacing-inline) * 0.65);
+        border: var(--otm-border-width) solid var(--otm-muted-border-color);
+        border-radius: var(--otm-border-radius);
+        background-color: var(--otm-card-background-color);
+        color: var(--otm-color);
         font-size: 0.875em;
+        text-decoration: none;
         white-space: nowrap;
     }
 
-    #workspace-settings [data-scope-option][aria-pressed="true"] {
-        --otm-primary-background: var(--otm-primary);
-        --otm-primary-hover-background: var(--otm-primary-hover);
-        --otm-primary-inverse: var(--otm-primary-inverse);
+    #workspace-settings [data-scope-link]:is(:hover, :focus-visible) {
+        background-color: var(--plurnk-working-surface);
+        text-decoration: none;
+    }
 
+    #workspace-settings [data-scope-link] > :is([data-text="scope-workspace-label"], [data-text="scope-session-label"]) {
+        max-inline-size: min(22ch, 42vw);
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+
+    #workspace-settings [data-scope-link][aria-current="true"],
+    #workspace-settings [data-scope-segment][data-scope-active="true"] > [data-scope-link] {
         border-color: var(--otm-primary);
+        background-color: var(--plurnk-user-surface);
         font-weight: 700;
+    }
+
+    #workspace-settings [data-scope-segment]:has(> [data-scope-link]:not([hidden])) > [data-scope-link] {
+        border-start-end-radius: 0;
+        border-end-end-radius: 0;
+    }
+
+    #workspace-settings :is([data-scope-workspace-select], [data-scope-session-select]) {
+        inline-size: auto;
+        max-inline-size: 100%;
+        min-block-size: 2.5rem;
+        margin: 0;
+        padding: calc(var(--otm-form-element-spacing-block) * 0.35) 1.85rem calc(var(--otm-form-element-spacing-block) * 0.35) calc(var(--otm-form-element-spacing-inline) * 0.65);
+        border-color: var(--otm-muted-border-color);
+        background-color: var(--otm-card-background-color);
+        font-size: 0.875em;
+        cursor: pointer;
+    }
+
+    #workspace-settings [data-scope-segment][data-scope-active="true"] > :is([data-scope-workspace-select], [data-scope-session-select]) {
+        border-color: var(--otm-primary);
+        background-color: var(--plurnk-user-surface);
+    }
+
+    #workspace-settings [data-scope-segment]:has(> [data-scope-link]:not([hidden])) > :is([data-scope-workspace-select], [data-scope-session-select]) {
+        min-inline-size: 2.5rem;
+        margin-inline-start: calc(var(--otm-border-width) * -1);
+        padding-inline: 0.45rem;
+        border-start-start-radius: 0;
+        border-end-start-radius: 0;
+        background-image: none;
+        text-align: center;
+    }
+
+    #workspace-settings [data-service-facts] {
+        display: grid;
+        grid-template-columns: max-content minmax(0, 1fr);
+        align-items: baseline;
+        gap: calc(var(--otm-spacing) * 0.45) calc(var(--otm-spacing) * 1.25);
+        margin-block: 0 var(--otm-spacing);
+        padding: calc(var(--otm-spacing) * 0.55) calc(var(--otm-spacing) * 0.75);
+        border: var(--otm-border-width) solid var(--otm-muted-border-color);
+        border-radius: var(--otm-border-radius);
+        background-color: var(--plurnk-working-surface);
+    }
+
+    #workspace-settings [data-service-facts] > :where(dt, dd) {
+        margin: 0;
+    }
+
+    #workspace-settings [data-about-section] {
+        margin-block-start: calc(var(--otm-spacing) * 1.5);
+        padding-block-start: var(--otm-spacing);
+        border-block-start: var(--otm-border-width) solid var(--otm-muted-border-color);
     }
 
     #workspace-settings [data-providers-disclosure] {
@@ -295,18 +384,36 @@
         font-size: 0.85em;
     }
 
-    #workspace-settings [data-settings-nav] a[aria-current="page"] {
+    #workspace-settings :is([data-settings-nav], [data-service-subnav]) {
+        border-block-end: var(--otm-border-width) solid var(--otm-muted-border-color);
+    }
+
+    #workspace-settings [data-settings-nav] {
+        margin-block-end: calc(var(--otm-spacing) * 0.75);
+    }
+
+    #workspace-settings :is([data-settings-nav], [data-service-subnav]) a {
+        min-block-size: 2.5rem;
+        border-block-end: calc(var(--otm-border-width) * 2) solid transparent;
+        text-decoration: none;
+    }
+
+    #workspace-settings :is([data-settings-nav], [data-service-subnav]) a[aria-current="page"] {
         border-block-end-color: var(--otm-primary);
         font-weight: 700;
     }
 
-    #workspace-settings [data-settings-nav] a:is(:hover, :focus-visible) {
+    #workspace-settings :is([data-settings-nav], [data-service-subnav]) a:is(:hover, :focus-visible) {
         text-decoration: underline;
     }
 
-    /* {§web-workspace-settings} Render terse touch-friendly emoji-only Settings tabs below 48rem while preserving accessible link names. */
+    /* {§web-workspace-settings} Render terse touch-friendly emoji-only sub-tabs (and compact top tabs) below 48rem while preserving accessible link names. */
     @media (width <= 48rem) {
         #workspace-settings [data-settings-nav] a {
+            padding-inline: calc(var(--otm-spacing) * 0.45);
+        }
+
+        #workspace-settings [data-service-subnav] a {
             position: relative;
             justify-content: center;
             gap: 0;
@@ -315,7 +422,7 @@
             padding-inline: calc(var(--otm-spacing) * 0.45);
         }
 
-        #workspace-settings [data-settings-nav] [data-tab-label] {
+        #workspace-settings [data-service-subnav] [data-tab-label] {
             position: absolute;
             inline-size: 1px;
             block-size: 1px;
@@ -393,8 +500,22 @@
         margin: 0;
     }
 
-    #workspace-settings [data-field] > :where(label, [data-schedule-field-label]) {
+    #workspace-settings [data-field] > :where(label, [data-schedule-field-label]),
+    #workspace-settings [data-field-header] > :where(label) {
         margin: 0;
+    }
+
+    #workspace-settings [data-field-header] {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 0.5ch;
+    }
+
+    #workspace-settings [data-field-header] > :where(a) {
+        font-size: 0.85em;
+        white-space: nowrap;
     }
 
     #workspace-settings [data-field] > :where(input, select, textarea) {
@@ -594,8 +715,8 @@
         font-weight: 700;
     }
 
-    #workspace-settings [data-settings-panel="workspaces"][data-collection-count="0"] > [data-workspaces-table-wrap],
-    #workspace-settings [data-settings-panel="workspaces"]:not([data-collection-count="0"]) > [data-workspaces-empty],
+    #workspace-settings :is([data-settings-panel="workspaces"], [data-settings-panel="service"])[data-collection-count="0"] > [data-workspaces-table-wrap],
+    #workspace-settings :is([data-settings-panel="workspaces"], [data-settings-panel="service"]):not([data-collection-count="0"]) > [data-workspaces-empty],
     #workspace-settings [data-settings-panel="sessions"][data-collection-count="0"] > [data-sessions-table-wrap],
     #workspace-settings [data-settings-panel="sessions"]:not([data-collection-count="0"]) > [data-sessions-empty] {
         display: none;

@@ -274,6 +274,11 @@ export default async function conversationFixture(entryURL = new URL("./conversa
         if (path === "/render/mermaid") { void ensureModule().then((handler) => handler(request, response)); return; }
         if (path.startsWith("/settings/")) {
             const rawSec = path.slice("/settings/".length).replace(/\/$/u, "");
+            if (rawSec === "about") {
+                response.writeHead(303, { ...privateHeaders, location: `/settings/help${parsed.search}#about` });
+                response.end();
+                return;
+            }
             if (!documents.settingsSections.has(rawSec)) {
                 response.writeHead(404, { ...privateHeaders, "content-type": "text/plain" });
                 response.end("Not found");
@@ -281,19 +286,23 @@ export default async function conversationFixture(entryURL = new URL("./conversa
             }
             const wsName = parsed.searchParams.get("workspace") ?? "";
             const sessName = parsed.searchParams.get("session");
-            const validSession = !sessName || sessName === "session1" || sessName === "user";
-            if (wsName !== "conversation" || !validSession) {
+            const scopeParam = parsed.searchParams.get("scope") ?? undefined;
+            const validSession = !sessName || sessName === "session1" || sessName === "user" || sessName === "ops";
+            const validWorkspace = wsName === "conversation" || wsName === "sandbox" || (wsName === "" && (rawSec === "service" || rawSec === "models" || rawSec === "help" || rawSec === "search" || scopeParam === "service"));
+            if (!validWorkspace || !validSession) {
                 response.writeHead(404, { ...privateHeaders, "content-type": "text/plain" });
                 response.end("Not found");
                 return;
             }
+            const wsIdAttr = wsName === "sandbox" ? ' data-workspace-id="8"' : wsName === "conversation" ? ' data-workspace-id="7"' : ' data-workspace-id="7"';
             const body = documents.settings(rawSec, {
                 workspace: wsName,
                 session: sessName,
+                scope: scopeParam,
                 openCreate: parsed.searchParams.get("new") === "1",
             })
                 .toString()
-                .replace('<main id="main" data-page="settings"', '<main id="main" data-page="settings" data-workspace-id="7"');
+                .replace('<main id="main" data-page="settings"', `<main id="main" data-page="settings"${wsIdAttr}`);
             response.writeHead(200, { ...privateHeaders, "content-type": "text/html; charset=utf-8" });
             response.end(body);
             return;

@@ -4,7 +4,10 @@
         <fieldset data-bind="disabled:ws-settings-busy">
             <div data-field-row="model-effort">
                 <div data-field data-model-field>
-                    <label for="session-config-model-input" data-i18n="model-label">Model</label>
+                    <div data-field-header>
+                        <label for="session-config-model-input" data-i18n="model-label">Model</label>
+                        <a href="/settings/models" data-session-models-link data-bind="href:session-models-path" data-i18n="ws-settings-browse-models">Models →</a>
+                    </div>
                     <div data-model-combobox="model">
                         <input id="session-config-model-input" type="text" name="model" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="session-config-model-listbox" aria-label="Active session model" placeholder="Search alias or provider/model…" autocomplete="off" spellcheck="false">
                         <ul id="session-config-model-listbox" role="listbox" aria-label="Active session model choices" data-combobox-list hidden></ul>
@@ -24,7 +27,10 @@
                     </div>
                 </div>
                 <div data-field>
-                    <label for="session-config-persona-select" data-i18n="persona-label">Persona</label>
+                    <div data-field-header>
+                        <label for="session-config-persona-select" data-i18n="persona-label">Persona</label>
+                        <a href="/settings/personas" data-session-personas-link data-bind="href:session-personas-path" data-i18n="ws-settings-manage-personas">Personas →</a>
+                    </div>
                     <select id="session-config-persona-select" name="persona" aria-label="Active session persona"></select>
                 </div>
                 <div data-field>
@@ -138,7 +144,6 @@
         <section data-settings-panel="mcp" aria-label="MCP servers" data-family-count="0" data-candidate-count="0" data-panel-scope="workspace">
             <header data-panel-toolbar>
                 <h2><span aria-hidden="true" data-panel-glyph>🔌</span> <span data-i18n="ws-settings-mcp-heading">MCP servers</span></h2>
-                <div data-scope-switcher-outlet></div>
             </header>
             <details data-family-disclosure="mcp">
                 <summary data-i18n="ws-settings-add-mcp">+ Add server</summary>
@@ -230,7 +235,6 @@
         <section data-settings-panel="skills" aria-label="Skills" data-family-count="0" data-candidate-count="0" data-panel-scope="workspace">
             <header data-panel-toolbar>
                 <h2><span aria-hidden="true" data-panel-glyph>📚</span> <span data-i18n="ws-settings-tab-skills">Skills</span></h2>
-                <div data-scope-switcher-outlet></div>
             </header>
             <details data-family-disclosure="skills">
                 <summary data-i18n="ws-settings-add-skill">+ Add skill</summary>
@@ -274,7 +278,6 @@
         <section data-settings-panel="personas" aria-label="Personas" data-family-count="0" data-candidate-count="0" data-panel-scope="workspace">
             <header data-panel-toolbar>
                 <h2><span aria-hidden="true" data-panel-glyph>🎭</span> <span data-i18n="ws-settings-tab-personas">Personas</span></h2>
-                <div data-scope-switcher-outlet></div>
             </header>
             <details data-family-disclosure="personas">
                 <summary data-i18n="ws-settings-add-persona">+ Add persona</summary>
@@ -338,9 +341,9 @@
                 </table>
             </figure>
         </section>
-        <section data-settings-panel="members" aria-label="Members" data-family-count="0" data-candidate-count="0">
+        <section data-settings-panel="members" aria-label="Files" data-family-count="0" data-candidate-count="0">
             <header data-panel-toolbar>
-                <h2><span aria-hidden="true" data-panel-glyph>📎</span> <span data-i18n="ws-settings-tab-members">Members</span></h2>
+                <h2><span aria-hidden="true" data-panel-glyph>📎</span> <span data-i18n="ws-settings-tab-files">Files</span></h2>
             </header>
             <details data-family-disclosure="members">
                 <summary data-i18n="ws-settings-add-members">+ Add rules</summary>
@@ -375,7 +378,6 @@
         <section data-settings-panel="env" aria-label="Environment" data-candidate-count="0" data-panel-scope="workspace">
             <header data-panel-toolbar>
                 <h2><span aria-hidden="true" data-panel-glyph>🔐</span> <span data-i18n="ws-settings-tab-env">Environment</span></h2>
-                <div data-scope-switcher-outlet></div>
             </header>
             <details data-family-disclosure="env">
                 <summary data-i18n="ws-settings-add-env">+ Set variable</summary>
@@ -404,15 +406,6 @@
             <div data-help-commands-outlet></div>
         </section>
     </div>
-</template>
-<template id="scope-switcher">
-    <form data-scope-switcher-form aria-label="Configuration scope">
-        <fieldset role="group" data-bind="disabled:ws-settings-busy">
-            <button type="submit" name="scope" value="service" data-scope-option="service" aria-pressed="false">🐹 Service</button>
-            <button type="submit" name="scope" value="workspace" data-scope-option="workspace" aria-pressed="true"><span data-text="scope-workspace-glyph">🗂️</span> Workspace</button>
-            <button type="submit" name="scope" value="session" data-scope-option="session" aria-pressed="false" hidden>💬 Session</button>
-        </fieldset>
-    </form>
 </template>
 <template id="provider-credential-row">
     <article data-provider-card data-provider-ready="false">

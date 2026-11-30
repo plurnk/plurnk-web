@@ -21,6 +21,7 @@ export const BRAND_THEME_CSS_PATH = "/brand/theme.css";
 export const MAX_BRAND_FILE_BYTES = 1024 * 1024;
 export const BUILTIN_SETTINGS_SECTIONS = Object.freeze([
     "search",
+    "service",
     "workspaces",
     "sessions",
     "models",
@@ -31,9 +32,8 @@ export const BUILTIN_SETTINGS_SECTIONS = Object.freeze([
     "members",
     "env",
     "help",
-    "about",
 ]);
-const BUILTIN_SETTINGS_SECTION_SET = new Set(BUILTIN_SETTINGS_SECTIONS);
+const RESERVED_SETTINGS_SECTION_SET = new Set([...BUILTIN_SETTINGS_SECTIONS, "about"]);
 const MAX_APP_NAME_CHARS = 100;
 const MAX_APP_DESCRIPTION_CHARS = 300;
 const MAX_ABOUT_LINKS = 20;
@@ -278,7 +278,7 @@ function parseSettingsTabs(raw) {
         if (!SETTINGS_TAB_ID_PATTERN.test(id)) {
             throw new ConfigurationError("PLURNK_WEB_SETTINGS_TABS", `entry ${i} id must be a lowercase slug of 1–32 ASCII letters, digits, or hyphens`);
         }
-        if (BUILTIN_SETTINGS_SECTION_SET.has(id)) {
+        if (RESERVED_SETTINGS_SECTION_SET.has(id)) {
             throw new ConfigurationError("PLURNK_WEB_SETTINGS_TABS", `entry ${i} id '${id}' collides with a built-in Settings section`);
         }
         if (seenIds.has(id)) {

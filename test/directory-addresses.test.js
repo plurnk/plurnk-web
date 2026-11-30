@@ -6,7 +6,20 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 import { createServer, preview } from "vite";
-import { DEFAULT_SESSION_NAME, directoryPath, nextSequentialName, parseDirectory, parseSessionHash, parseSettingsSection, settingsPath } from "../src/directory-addresses.js";
+import {
+    DEFAULT_SESSION_NAME,
+    directoryPath,
+    isServiceTreeSection,
+    nextSequentialName,
+    parseDirectory,
+    parseSessionHash,
+    parseSettingsSection,
+    resolveSettingsScope,
+    scopeTargetHref,
+    settingsPath,
+    subtabHref,
+    subtabsForScope,
+} from "../src/directory-addresses.js";
 import createModule from "../src/module.js";
 import browserDiagnostics from "./browser-diagnostics.js";
 
@@ -118,13 +131,50 @@ test("{§web-workspace-creation} {§web-session-creation} {§web-workspace-setti
     assert.equal(settingsPath("workspaces", { workspace: "../legacy" }), null);
     assert.equal(settingsPath("BadSlug"), null);
 
-    const allowed = new Set(["search", "workspaces", "sessions", "account"]);
+    const allowed = new Set(["search", "service", "workspaces", "sessions", "account"]);
     assert.equal(parseSettingsSection("/settings/search", allowed), "search");
     assert.equal(parseSettingsSection("/settings/search/", allowed), "search");
+    assert.equal(parseSettingsSection("/settings/service", allowed), "service");
     assert.equal(parseSettingsSection("/settings/account", allowed), "account");
     assert.equal(parseSettingsSection("/settings/bogus", allowed), null);
     assert.equal(parseSettingsSection("/settings/", allowed), null);
     assert.equal(parseSettingsSection("/settings/search/extra", allowed), null);
+
+    // Drillable Service containment scope resolution & href projection
+    assert.equal(isServiceTreeSection("search"), false);
+    assert.equal(isServiceTreeSection("help"), false);
+    assert.equal(isServiceTreeSection("account"), false);
+    assert.equal(isServiceTreeSection("service"), true);
+    assert.equal(isServiceTreeSection("mcp"), true);
+
+    assert.equal(resolveSettingsScope("search", { workspace: "work", session: "s1" }), null);
+    assert.equal(resolveSettingsScope("help", { workspace: "work", session: "s1" }), null);
+    assert.equal(resolveSettingsScope("service", { workspace: "work", session: "s1" }), "service");
+    assert.equal(resolveSettingsScope("models", { workspace: "work", session: "s1" }), "service");
+    assert.equal(resolveSettingsScope("workspaces", { workspace: "work", session: "s1" }), "workspace");
+    assert.equal(resolveSettingsScope("schedule", { workspace: "work", session: "s1" }), "workspace");
+    assert.equal(resolveSettingsScope("members", { workspace: "work", session: "s1" }), "workspace");
+    assert.equal(resolveSettingsScope("sessions", { workspace: "work", session: "s1" }), "session");
+    assert.equal(resolveSettingsScope("mcp", {}), "service");
+    assert.equal(resolveSettingsScope("mcp", { workspace: "work" }), "workspace");
+    assert.equal(resolveSettingsScope("mcp", { workspace: "work", scope: "service" }), "service");
+    assert.equal(resolveSettingsScope("env", { workspace: "work", session: "s1", scope: "session" }), "session");
+    assert.equal(resolveSettingsScope("env", { workspace: "work", scope: "session" }), "workspace");
+
+    assert.deepEqual(subtabsForScope("service"), ["service", "models", "personas", "skills", "mcp", "env"]);
+    assert.deepEqual(subtabsForScope("workspace"), ["workspaces", "schedule", "personas", "skills", "mcp", "env", "members"]);
+    assert.deepEqual(subtabsForScope("session"), ["sessions", "env"]);
+
+    assert.equal(subtabHref("mcp", "service", { workspace: "work", session: "s1" }), "/settings/mcp?workspace=work&session=s1&scope=service");
+    assert.equal(subtabHref("mcp", "workspace", { workspace: "work", session: "s1" }), "/settings/mcp?workspace=work&session=s1");
+    assert.equal(subtabHref("env", "session", { workspace: "work", session: "s1" }), "/settings/env?workspace=work&session=s1&scope=session");
+
+    assert.equal(scopeTargetHref("service", "mcp", { workspace: "work", session: "s1" }), "/settings/mcp?workspace=work&session=s1&scope=service");
+    assert.equal(scopeTargetHref("service", "schedule", { workspace: "work", session: "s1" }), "/settings/service?workspace=work&session=s1");
+    assert.equal(scopeTargetHref("workspace", "mcp", { workspace: "work", session: "s1" }), "/settings/mcp?workspace=work&session=s1");
+    assert.equal(scopeTargetHref("workspace", "models", { workspace: "work", session: "s1" }), "/settings/workspaces?workspace=work&session=s1");
+    assert.equal(scopeTargetHref("session", "mcp", { workspace: "work", session: "s1" }), "/settings/sessions?workspace=work&session=s1");
+    assert.equal(scopeTargetHref("session", "env", { workspace: "work", session: "s1" }), "/settings/env?workspace=work&session=s1&scope=session");
 });
 
 test("{§web-directory-addresses} native links round-trip through production, Vite dev and preview fixtures", { timeout: 90_000 }, async (t) => {

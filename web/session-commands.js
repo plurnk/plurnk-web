@@ -233,7 +233,7 @@ export default function sessionCommands(main, actions) {
                     const extra = scopePrefix === "service"
                         ? { scope: "service" }
                         : name === "env" && scopePrefix === "session"
-                            ? { envScope: "session" }
+                            ? { scope: "session" }
                             : undefined;
                     navigateToSettings(name, extra);
                     return true;

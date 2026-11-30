@@ -166,10 +166,11 @@ export default function createModule(assets = productionAssets()) {
                     const directory = parseDirectory(pathname);
                     const home = indexDocument(pathname) === "/index.html";
                     const settingsIndex = indexDocument(pathname) === "/settings/index.html";
+                    const settingsAbout = /^\/settings\/about\/?$/u.test(pathname);
                     const settingsSection = parseSettingsSection(pathname, documents.settingsSections);
                     const callback = pathname === "/auth/callback";
 
-                    if (directory !== null || home || settingsIndex || settingsSection !== null || callback) {
+                    if (directory !== null || home || settingsIndex || settingsAbout || settingsSection !== null || callback) {
                         if (req.method !== "GET" && req.method !== "HEAD") {
                             res.setHeader("allow", "GET, HEAD");
                             throw new RequestError(405, "Method not allowed.");
@@ -182,6 +183,12 @@ export default function createModule(assets = productionAssets()) {
                             const qsIndex = rawUrl.indexOf("?");
                             const qs = qsIndex >= 0 ? rawUrl.slice(qsIndex) : "";
                             redirect(res, `/settings/search${qs}`, headers);
+                            return;
+                        }
+                        if (settingsAbout) {
+                            const qsIndex = rawUrl.indexOf("?");
+                            const qs = qsIndex >= 0 ? rawUrl.slice(qsIndex) : "";
+                            redirect(res, `/settings/help${qs}#about`, headers);
                             return;
                         }
                         if (acpEndpoint === null) {
@@ -200,6 +207,7 @@ export default function createModule(assets = productionAssets()) {
                             body = documents.settings(settingsSection, {
                                 workspace: params.get("workspace") ?? undefined,
                                 session: params.get("session"),
+                                scope: params.get("scope") ?? undefined,
                                 q: params.get("q") ?? undefined,
                                 status: params.get("status") ?? undefined,
                                 kind: params.get("kind") ?? undefined,

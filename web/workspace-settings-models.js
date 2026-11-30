@@ -169,7 +169,7 @@ export function mountModelsHelpAboutSections(article, {
     }
 
     function syncAboutPanel() {
-        const aboutPanel = $(article, '[data-settings-panel="about"]');
+        const aboutPanel = $(article, "[data-about-section], #about");
         if (!(aboutPanel instanceof HTMLElement)) return;
         the(aboutPanel, "about-web-version", webVersion());
         const svc = serviceVersion();

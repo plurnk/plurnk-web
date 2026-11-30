@@ -267,8 +267,9 @@ export default async function verifyCommands(t) {
                         ["/schedule list", "/settings/schedule?workspace=conversation&session=session1"],
                         ["/personas list", "/settings/personas?workspace=conversation&session=session1"],
                         ["/members list", "/settings/members?workspace=conversation&session=session1"],
-                        ["/env list", "/settings/env?workspace=conversation&session=session1&envScope=session"],
+                        ["/env list", "/settings/env?workspace=conversation&session=session1&scope=session"],
                         ["/env --scope workspace list", "/settings/env?workspace=conversation&session=session1"],
+                        ["/env --scope service list", "/settings/env?workspace=conversation&session=session1&scope=service"],
                     ]) {
                         await page.evaluate(() => { window.lastNavigated = null; });
                         assert.equal(await command(cmd), true, cmd);

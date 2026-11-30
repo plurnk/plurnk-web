@@ -72,6 +72,68 @@ export function nextSequentialName(prefix, existingNames) {
 
 const SETTINGS_SECTION_PATTERN = /^[a-z0-9][a-z0-9-]{0,31}$/u;
 
+/** @typedef {"service" | "workspace" | "session"} SettingsScope */
+
+export const SERVICE_TREE_SECTIONS = Object.freeze([
+    "service",
+    "workspaces",
+    "sessions",
+    "models",
+    "mcp",
+    "skills",
+    "schedule",
+    "personas",
+    "members",
+    "env",
+]);
+const SERVICE_TREE_SECTION_SET = new Set(SERVICE_TREE_SECTIONS);
+export const SERVICE_SCOPE_SECTIONS = Object.freeze(["service", "models", "personas", "skills", "mcp", "env"]);
+export const WORKSPACE_SCOPE_SECTIONS = Object.freeze(["workspaces", "schedule", "personas", "skills", "mcp", "env", "members"]);
+export const SESSION_SCOPE_SECTIONS = Object.freeze(["sessions", "env"]);
+const MULTI_SCOPE_SECTION_SET = new Set(["personas", "skills", "mcp", "env"]);
+
+/**
+ * {§web-workspace-settings} Return whether a settings section belongs to the drillable `Service` hierarchy.
+ * @param {string} section
+ * @returns {boolean}
+ */
+export function isServiceTreeSection(section) {
+    return SERVICE_TREE_SECTION_SET.has(section);
+}
+
+/**
+ * {§web-workspace-settings} Return the ordered sub-tab section ids valid for a containment scope.
+ * @param {SettingsScope} scope
+ * @returns {readonly string[]}
+ */
+export function subtabsForScope(scope) {
+    if (scope === "service") return SERVICE_SCOPE_SECTIONS;
+    if (scope === "session") return SESSION_SCOPE_SECTIONS;
+    return WORKSPACE_SCOPE_SECTIONS;
+}
+
+/**
+ * {§web-workspace-settings} Resolve the active containment scope for a `Service` tree section (`null` for top-level single-layer tabs).
+ * @param {string} section
+ * @param {{
+ *   readonly workspace?: string | null,
+ *   readonly session?: string | null,
+ *   readonly scope?: string | null,
+ * }} [context]
+ * @returns {SettingsScope | null}
+ */
+export function resolveSettingsScope(section, { workspace = null, session = null, scope = null } = {}) {
+    if (!SERVICE_TREE_SECTION_SET.has(section)) return null;
+    if (section === "service" || section === "models") return "service";
+    if (section === "workspaces" || section === "schedule" || section === "members") return "workspace";
+    if (section === "sessions") return "session";
+    const hasWorkspace = workspace !== null && workspace !== "" && directoryPath({ kind: "workspace", workspace }) !== null;
+    const hasSession = hasWorkspace && session !== null && session !== "" && session.isWellFormed();
+    if (scope === "service") return "service";
+    if (section === "env" && scope === "session" && hasSession) return "session";
+    return hasWorkspace ? "workspace" : "service";
+}
+
 /**
  * {§web-workspace-settings} Build `/settings/<section>[?workspace=<workspace>[&session=<session>][&...]]`.
  * Returns `null` when `section` is invalid or a non-empty `workspace` has no representable directory address.
@@ -102,6 +164,60 @@ export function settingsPath(section, { workspace = null, session = null, extra 
     }
     const query = params.toString();
     return query ? `/settings/${section}?${query}` : `/settings/${section}`;
+}
+
+/**
+ * {§web-workspace-settings} Build a sub-tab href preserving the active containment scope and workspace/session context.
+ * @param {string} subtabSection
+ * @param {SettingsScope} activeScope
+ * @param {{ readonly workspace?: string | null, readonly session?: string | null }} [context]
+ * @returns {string | null}
+ */
+export function subtabHref(subtabSection, activeScope, { workspace = null, session = null } = {}) {
+    const hasWorkspace = workspace !== null && workspace !== "" && directoryPath({ kind: "workspace", workspace }) !== null;
+    const extra = activeScope === "service" && MULTI_SCOPE_SECTION_SET.has(subtabSection) && hasWorkspace
+        ? { scope: "service" }
+        : activeScope === "session" && subtabSection === "env"
+            ? { scope: "session" }
+            : undefined;
+    return settingsPath(subtabSection, {
+        workspace: hasWorkspace ? workspace : null,
+        session: hasWorkspace ? session : null,
+        extra,
+    });
+}
+
+/**
+ * {§web-workspace-settings} Build the destination href when focusing `service`, `workspace`, or `session` in the containment scope bar.
+ * @param {SettingsScope} targetScope
+ * @param {string} currentSection
+ * @param {{
+ *   readonly workspace?: string | null,
+ *   readonly session?: string | null,
+ *   readonly extra?: Readonly<Record<string, string | null | undefined>>,
+ * }} [context]
+ * @returns {string | null}
+ */
+export function scopeTargetHref(targetScope, currentSection, { workspace = null, session = null, extra = undefined } = {}) {
+    if (targetScope === "service") {
+        const dest = /** @type {readonly string[]} */ (SERVICE_SCOPE_SECTIONS).includes(currentSection) ? currentSection : "service";
+        const hasWorkspace = workspace !== null && workspace !== "" && directoryPath({ kind: "workspace", workspace }) !== null;
+        const mergedExtra = MULTI_SCOPE_SECTION_SET.has(dest) && hasWorkspace
+            ? { ...extra, scope: "service" }
+            : extra;
+        return settingsPath(dest, {
+            workspace: hasWorkspace ? workspace : null,
+            session: hasWorkspace ? session : null,
+            extra: mergedExtra,
+        });
+    }
+    if (targetScope === "workspace") {
+        const dest = /** @type {readonly string[]} */ (WORKSPACE_SCOPE_SECTIONS).includes(currentSection) ? currentSection : "workspaces";
+        return settingsPath(dest, { workspace, session, extra });
+    }
+    const dest = /** @type {readonly string[]} */ (SESSION_SCOPE_SECTIONS).includes(currentSection) ? currentSection : "sessions";
+    const mergedExtra = dest === "env" ? { ...extra, scope: "session" } : extra;
+    return settingsPath(dest, { workspace, session, extra: mergedExtra });
 }
 
 /**
