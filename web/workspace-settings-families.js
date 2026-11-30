@@ -4,7 +4,15 @@ import { attachModelCombobox } from "./combobox.js";
 import { createModelEffortSync } from "./effort-select.js";
 import { daemonPolicy } from "./endpoints.js";
 import { populateEnvPanel } from "./env-panel.js";
-import { createModelSearchCache, sessionConfigOption } from "./session-models.js";
+import {
+    createModelSearchCache,
+    flattenSelectOptions,
+    formatConfigOrigin,
+    listConfigEntries,
+    sessionConfigOption,
+    setWorkspaceConfig,
+    unsetWorkspaceConfig,
+} from "./session-models.js";
 import { isRecord } from "./session-translator.js";
 import {
     mountCandidatePager,
@@ -17,6 +25,7 @@ import {
 /** @typedef {"mcp" | "skills" | "personas" | "env"} DiscoverableFamily */
 /** @typedef {"service" | "workspace" | "session"} FamilyScope */
 /** @typedef {import("./workspace-records.js").WorkspaceSettingsContext} WorkspaceSettingsContext */
+/** @typedef {import("./session-models.js").ConfigEntryView} ConfigEntryView */
 /** @typedef {ReturnType<typeof import("./session-models.js").createModelSearchCache>} ModelSearchCache */
 
 const FAMILIES = /** @type {const} */ (["mcp", "skills", "schedule", "personas", "members"]);
@@ -26,11 +35,18 @@ const SHELL_VAR_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/u;
 const DEFAULT_FAMILY_SCOPES = /** @type {Readonly<Record<BrowsableFamily, readonly FamilyScope[]>>} */ ({
     mcp: ["service", "workspace"],
     skills: ["service", "workspace"],
-    personas: ["service", "workspace"],
+    personas: ["service", "workspace", "session"],
     env: ["service", "workspace", "session"],
     schedule: ["workspace"],
     members: ["workspace"],
 });
+const MEMBERS_POLICY_KEYS = /** @type {const} */ ([
+    { key: "PLURNK_SERVICE_GIT_ALLOWED", label: "Git integration", originSlot: "origin-git-allowed" },
+    { key: "PLURNK_SERVICE_GIT_AUTO", label: "Git tracked membership", originSlot: "origin-git-auto" },
+    { key: "PLURNK_SERVICE_FILE_CREATE_SCOPE", label: "File creation scope", originSlot: "origin-file-create" },
+    { key: "PLURNK_SERVICE_MEMBERS_MODEL_SCOPE", label: "Model membership scope", originSlot: "origin-members-model-scope" },
+    { key: "PLURNK_SERVICE_FILES_ITEMS", label: "Turn-0 file survey limit", originSlot: "origin-files-items" },
+]);
 const COLLECTION_LABELS = /** @type {Readonly<Record<BrowsableFamily, string>>} */ ({
     mcp: "MCP servers",
     skills: "skills",
@@ -377,13 +393,19 @@ export function mountFamilyAndEnvSections(article, {
     const collectionBars = new Map();
     /** @type {Map<DiscoverableFamily, ReturnType<typeof mountCandidatePager>>} */
     const candidatePagers = new Map();
+    let currentSessionPersona = "none";
+    /** @type {ReadonlyMap<string, ConfigEntryView> | null} */
+    let currentMembersPolicyEntries = null;
 
     /** @param {BrowsableFamily} family @returns {readonly FamilyScope[]} */
     function availableScopesFor(family) {
         const ctx = getContext();
-        const declared = daemonPolicy()?.familyScopes?.[family] ?? DEFAULT_FAMILY_SCOPES[family];
+        const policyScopes = daemonPolicy()?.familyScopes?.[family];
+        const declared = family === "personas" && Array.isArray(policyScopes) && !policyScopes.includes("session")
+            ? /** @type {readonly FamilyScope[]} */ ([...policyScopes, "session"])
+            : (policyScopes ?? DEFAULT_FAMILY_SCOPES[family]);
         return declared.filter((scope) => {
-            if (scope === "session") return ctx.sessionName !== null;
+            if (scope === "session") return ctx.sessionName !== null && ctx.workspaceId > 0;
             if (scope === "workspace") return ctx.workspaceId > 0 || !declared.includes("service");
             return true;
         });
@@ -524,7 +546,12 @@ export function mountFamilyAndEnvSections(article, {
                 ? (typeof item.problem.detail === "string" ? item.problem.detail
                     : typeof item.problem.title === "string" ? item.problem.title : "")
                 : "";
-            const statusText = problemDetail ? `${state}: ${problemDetail}` : state;
+            const isSelectedSessionPersona = family === "personas" && scope === "session" && alias === currentSessionPersona;
+            const statusText = isSelectedSessionPersona
+                ? "active (selected)"
+                : problemDetail
+                    ? `${state}: ${problemDetail}`
+                    : state;
             const def = isRecord(item.definition) ? item.definition : null;
             const supportsOAuth = family === "mcp" && (
                 state === "authorization-required"
@@ -533,7 +560,11 @@ export function mountFamilyAndEnvSections(article, {
             const rowState = state === "disabled" ? "disabled"
                 : (state === "unavailable" || state === "authorization-required") ? "retryable"
                 : "active";
-            const sessionUsable = family === "personas" && hasSession && state !== "disabled";
+            const sessionUsable = family === "personas"
+                && scope === "session"
+                && hasSession
+                && state !== "disabled"
+                && !isSelectedSessionPersona;
             const secretInfo = family === "mcp" ? mcpSecretsByServer.get(alias) : undefined;
             const localKeyCount = secretInfo?.keys.length ?? 0;
             const inheritedKeyCount = secretInfo?.inheritedKeys.length ?? 0;
@@ -547,7 +578,7 @@ export function mountFamilyAndEnvSections(article, {
                 "family-origin": origin,
                 "family-summary": formatFamilyDetails(family, item),
                 "family-status": statusText,
-                "family-removable": origin === scope ? "true" : "false",
+                "family-removable": scope !== "session" && origin === scope ? "true" : "false",
                 "family-state": rowState,
                 "family-auth": supportsOAuth ? "true" : "false",
                 "family-secrets-capable": family === "mcp" ? "true" : "false",
@@ -662,6 +693,75 @@ export function mountFamilyAndEnvSections(article, {
         the(panel, { "candidate-count": candidates.length });
     }
 
+    /** @param {unknown} sessionRes */
+    function renderSessionPersonaForm(sessionRes) {
+        const form = $(article, "form[data-session-persona-form]");
+        const select = form ? $(form, 'select[name="persona"]') : null;
+        if (!(form instanceof HTMLFormElement) || !(select instanceof HTMLSelectElement)) return;
+        if (resolvedScopeFor("personas") !== "session" || getContext().sessionName === null || !isRecord(sessionRes) || !Array.isArray(sessionRes.configOptions)) {
+            form.hidden = true;
+            return;
+        }
+        const personaOption = sessionRes.configOptions.find((entry) => isRecord(entry) && entry.configId === "persona");
+        const rawChoices = isRecord(personaOption) ? flattenSelectOptions(personaOption.options) : [];
+        const choices = rawChoices.length > 0
+            ? rawChoices.flatMap((entry) => {
+                if (typeof entry.value !== "string" || typeof entry.name !== "string") return [];
+                const desc = typeof entry.description === "string" && entry.description.length > 0 ? ` — ${entry.description}` : "";
+                return [{ value: entry.value, label: `${entry.name}${desc}` }];
+            })
+            : [{ value: "none", label: "None (default)" }];
+        const current = isRecord(personaOption) && typeof personaOption.currentValue === "string" && personaOption.currentValue
+            ? personaOption.currentValue
+            : "none";
+        $.cloneEach(select, "#setting-option", choices, (optEl, choice) => {
+            the(optEl, { "option-value": choice.value, "option-label": choice.label, "option-disabled": null });
+        });
+        currentSessionPersona = choices.some((c) => c.value === current) ? current : "none";
+        select.value = currentSessionPersona;
+        form.hidden = false;
+    }
+
+    /** @param {ReadonlyMap<string, ConfigEntryView> | null} entries */
+    function renderMembersPolicyForm(entries) {
+        currentMembersPolicyEntries = entries;
+        const form = $(article, "form[data-members-policy-form]");
+        if (!(form instanceof HTMLFormElement)) return;
+        if (entries === null) {
+            form.hidden = true;
+            return;
+        }
+        /** @type {Record<string, string>} */
+        const originUpdates = {};
+        for (const { key, originSlot } of MEMBERS_POLICY_KEYS) {
+            const entry = entries.get(key);
+            originUpdates[originSlot] = formatConfigOrigin(entry, "workspace");
+            const control = $(form, `[name="${key}"]`);
+            if (control instanceof HTMLSelectElement || control instanceof HTMLInputElement) {
+                if (entry?.value !== undefined && entry.value !== "") {
+                    control.value = entry.value;
+                }
+                control.disabled = entry ? !entry.editable : false;
+            }
+        }
+        const anyEditable = MEMBERS_POLICY_KEYS.some(({ key }) => entries.get(key)?.editable !== false);
+        const anyScopedOverride = MEMBERS_POLICY_KEYS.some(({ key }) => {
+            const entry = entries.get(key);
+            return entry?.origin === "workspace" && entry.editable;
+        });
+        const resetBtn = $(form, "[data-members-policy-reset]");
+        const saveBtn = $(form, "[data-members-policy-save]");
+        if (resetBtn instanceof HTMLButtonElement) {
+            resetBtn.hidden = !anyScopedOverride;
+            resetBtn.disabled = !anyScopedOverride;
+        }
+        if (saveBtn instanceof HTMLButtonElement) {
+            saveBtn.disabled = !anyEditable;
+        }
+        the(form, originUpdates);
+        form.hidden = false;
+    }
+
     /** @param {WorkspaceFamily} family */
     async function loadFamilySection(family) {
         syncScopeControls(family);
@@ -675,13 +775,26 @@ export function mountFamilyAndEnvSections(article, {
             for (let attempt = 0; attempt < 2; attempt += 1) {
                 const params = bar ? bar.getParams() : {};
                 const mcpScope = scope === "service" ? "service" : "workspace";
-                const [res] = await Promise.all([
-                    invoke(`${scope}.${family}.list`, params, { signal: req.signal }),
+                const listScope = family === "personas" && scope === "session" ? "workspace" : scope;
+                const [res, sessionRes, membersConfig] = await Promise.all([
+                    invoke(`${listScope}.${family}.list`, params, { signal: req.signal }),
+                    family === "personas" && scope === "session" && ctx.sessionName !== null
+                        ? invoke("session/options", {}, { requireSession: true, signal: req.signal })
+                        : Promise.resolve(null),
+                    family === "members" && ctx.workspaceId > 0
+                        ? listConfigEntries((kind, p = {}, sig) => invoke(kind, p, { signal: sig }), "workspace", req.signal)
+                        : Promise.resolve(null),
                     family === "mcp" ? loadMcpSecretsMap(mcpScope, req.signal) : Promise.resolve(),
                 ]);
                 if (req.signal.aborted || ctx.signal.aborted) return;
                 const applied = bar ? bar.applyResult(res) : { clamped: false };
                 if (applied.clamped && attempt === 0) continue;
+                if (family === "personas") {
+                    renderSessionPersonaForm(sessionRes);
+                }
+                if (family === "members") {
+                    renderMembersPolicyForm(membersConfig);
+                }
                 renderFamilyList(family, res);
                 return;
             }
@@ -796,6 +909,7 @@ export function mountFamilyAndEnvSections(article, {
                     "persona",
                     alias,
                 );
+                await loadFamilySection("personas");
                 return `Persona: ${currentValue || alias}.`;
             }
             if (operation === "oauth" && family === "mcp") {
@@ -1035,6 +1149,71 @@ export function mountFamilyAndEnvSections(article, {
 
     on(article, "input", '[data-env-set-form] input[name="alias"]', (_event, target) => {
         if (target instanceof HTMLInputElement) target.setCustomValidity("");
+    });
+
+    on(article, "submit", "[data-session-persona-form]", (event, form) => {
+        event.preventDefault();
+        if (!(form instanceof HTMLFormElement) || isBusy()) return;
+        const selectedPersona = String(new FormData(form).get("persona") ?? "none").trim() || "none";
+        void runMutation(async () => {
+            const { currentValue } = await sessionConfigOption(
+                (kind, params = {}) => invoke(kind, params, { requireSession: true }),
+                "persona",
+                selectedPersona,
+            );
+            await loadFamilySection("personas");
+            return `Persona: ${currentValue || selectedPersona}.`;
+        });
+    });
+
+    on(article, "submit", "[data-members-policy-form]", (event, form) => {
+        event.preventDefault();
+        if (!(form instanceof HTMLFormElement) || isBusy() || currentMembersPolicyEntries === null) return;
+        const data = new FormData(form);
+        const entries = currentMembersPolicyEntries;
+        void runMutation(async () => {
+            const callWs = (/** @type {string} */ kind, /** @type {Record<string, unknown>} */ params = {}) => invoke(kind, params);
+            /** @type {string[]} */
+            const summaries = [];
+            for (const { key, label } of MEMBERS_POLICY_KEYS) {
+                const entry = entries.get(key);
+                if (entry && !entry.editable) continue;
+                const rawVal = String(data.get(key) ?? "").trim();
+                const prevVal = entry?.value ?? "";
+                if (rawVal === "") {
+                    if (entry?.origin === "workspace") {
+                        await unsetWorkspaceConfig(callWs, key);
+                        summaries.push(`Reset ${label.toLowerCase()}`);
+                    }
+                    continue;
+                }
+                if (rawVal !== prevVal) {
+                    await setWorkspaceConfig(callWs, key, rawVal);
+                    summaries.push(`${label}: ${rawVal}`);
+                }
+            }
+            await loadFamilySection("members");
+            return summaries.length > 0 ? `${summaries.join(" · ")}.` : "File policy unchanged.";
+        });
+    });
+
+    on(article, "click", "[data-members-policy-reset]", () => {
+        if (isBusy() || currentMembersPolicyEntries === null) return;
+        const entries = currentMembersPolicyEntries;
+        void runMutation(async () => {
+            const callWs = (/** @type {string} */ kind, /** @type {Record<string, unknown>} */ params = {}) => invoke(kind, params);
+            /** @type {string[]} */
+            const resetLabels = [];
+            for (const { key, label } of MEMBERS_POLICY_KEYS) {
+                const entry = entries.get(key);
+                if (entry?.origin === "workspace" && entry.editable) {
+                    await unsetWorkspaceConfig(callWs, key);
+                    resetLabels.push(label.toLowerCase());
+                }
+            }
+            await loadFamilySection("members");
+            return resetLabels.length > 0 ? `Reset ${resetLabels.join(", ")}.` : "Nothing to reset.";
+        });
     });
 
     /**

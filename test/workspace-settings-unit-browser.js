@@ -92,6 +92,67 @@ export default async function verifyWorkspaceSettingsUnit(t) {
                     /** @type {Record<string, Record<string, string>>} */
                     const workspaceMcpSecrets = {};
                     let providerConfigured = false;
+                    const CONFIG_DEFAULTS = new Map([
+                        ["PLURNK_MODEL", "local"],
+                        ["PLURNK_PROVIDERS_EFFORT", ""],
+                        ["PLURNK_MODEL_CHILD", ""],
+                        ["PLURNK_SERVICE_PROPOSALS", "review"],
+                        ["PLURNK_SERVICE_MAX_TURNS", "-1"],
+                        ["PLURNK_SERVICE_MAX_COMMANDS", "-1"],
+                        ["PLURNK_SERVICE_GIT_ALLOWED", "1"],
+                        ["PLURNK_SERVICE_GIT_AUTO", "1"],
+                        ["PLURNK_SERVICE_FILE_CREATE_SCOPE", "root"],
+                        ["PLURNK_SERVICE_MEMBERS_MODEL_SCOPE", "root"],
+                        ["PLURNK_SERVICE_FILES_ITEMS", "-1"],
+                    ]);
+                    /** @type {Map<string, string>} */
+                    const serviceConfigStore = new Map();
+                    /** @type {Map<string, string>} */
+                    const workspaceConfigStore = new Map();
+                    /** @param {"service" | "workspace"} scope */
+                    const buildConfigEntries = (scope) => {
+                        const keys = new Set([
+                            ...CONFIG_DEFAULTS.keys(),
+                            ...serviceConfigStore.keys(),
+                            ...(scope === "workspace" ? workspaceConfigStore.keys() : []),
+                        ]);
+                        return [...keys].map((key) => {
+                            if (scope === "workspace" && workspaceConfigStore.has(key)) {
+                                const hasSvc = serviceConfigStore.has(key);
+                                return {
+                                    key,
+                                    value: workspaceConfigStore.get(key) ?? "",
+                                    secret: false,
+                                    origin: "workspace",
+                                    source: "workspace",
+                                    editable: true,
+                                    shadows: {
+                                        origin: hasSvc ? "service" : "default",
+                                        source: hasSvc ? "service" : ".env.defaults",
+                                        value: (hasSvc ? serviceConfigStore.get(key) : CONFIG_DEFAULTS.get(key)) ?? "",
+                                    },
+                                };
+                            }
+                            if (serviceConfigStore.has(key)) {
+                                return {
+                                    key,
+                                    value: serviceConfigStore.get(key) ?? "",
+                                    secret: key === "OPENROUTER_API_KEY",
+                                    origin: "service",
+                                    source: "service",
+                                    editable: true,
+                                };
+                            }
+                            return {
+                                key,
+                                value: CONFIG_DEFAULTS.get(key) ?? "",
+                                secret: false,
+                                origin: "default",
+                                source: ".env.defaults",
+                                editable: true,
+                            };
+                        });
+                    };
                     /** @type {any[]} */
                     let workspaceEnv = [
                         { alias: "WS_TOKEN", origin: "workspace", state: "active", provenance: { source: ".env" }, definition: { value: "ws-secret-value" } },
@@ -496,11 +557,23 @@ export default async function verifyWorkspaceSettingsUnit(t) {
                                         }],
                                     },
                                 };
+                            case "service.config.list":
+                                return { result: { entries: buildConfigEntries("service") } };
                             case "service.config.set":
+                                if (typeof params?.key === "string") serviceConfigStore.set(params.key, String(params?.value ?? ""));
                                 if (params?.key === "OPENROUTER_API_KEY") providerConfigured = true;
                                 return { result: { key: params?.key, status: "applied" } };
                             case "service.config.unset":
+                                if (typeof params?.key === "string") serviceConfigStore.delete(params.key);
                                 if (params?.key === "OPENROUTER_API_KEY") providerConfigured = false;
+                                return { result: { key: params?.key, status: "removed" } };
+                            case "workspace.config.list":
+                                return { result: { entries: buildConfigEntries("workspace") } };
+                            case "workspace.config.set":
+                                if (typeof params?.key === "string") workspaceConfigStore.set(params.key, String(params?.value ?? ""));
+                                return { result: { key: params?.key, status: "applied" } };
+                            case "workspace.config.unset":
+                                if (typeof params?.key === "string") workspaceConfigStore.delete(params.key);
                                 return { result: { key: params?.key, status: "removed" } };
                             case "service.mcp.list":
                                 return pageFamilyList("mcp", serviceMcpDefs, params);
@@ -871,6 +944,8 @@ export default async function verifyWorkspaceSettingsUnit(t) {
                                 }
                                 return { result: { alias: params.alias, status: params.status } };
                             }
+                            case "service.personas.list":
+                                return pageFamilyList("personas", [], params);
                             case "workspace.personas.list":
                                 return pageFamilyList("personas", personaDefs, params);
                             case "workspace.personas.replace": {
@@ -962,8 +1037,8 @@ export default async function verifyWorkspaceSettingsUnit(t) {
                         }
                     });
 
-                    // 1. Workspace-only mode on /settings/workspaces?workspace=conversation (sessionName = null): zero stacked settings modals, standardized Workspaces table + inline disclosure
-                    await page.goto(new URL("/settings/workspaces?workspace=conversation", fixture.url).href);
+                    // 1. Service & Workspace entity tabs (sessionName = null): zero stacked settings modals, service/workspace execution policy cascade, Workspaces on Service, Sessions on Workspace, and Workspace Models
+                    await page.goto(new URL("/settings/service?workspace=conversation", fixture.url).href);
                     const settingsArticle = page.locator("#workspace-settings");
                     await settingsArticle.waitFor({ state: "visible" });
                     await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null && document.querySelectorAll('#workspace-settings [data-workspaces-rows] tr').length === 2);
@@ -974,26 +1049,82 @@ export default async function verifyWorkspaceSettingsUnit(t) {
                         "top-level nav renders only Search, Service, and Help",
                     );
                     assert.equal(await settingsArticle.locator('[data-settings-nav] a[data-settings-section="service"]').getAttribute("aria-current"), "page");
-                    assert.equal(await settingsArticle.locator("[data-service-scope-bar]").getAttribute("data-active-scope"), "workspace");
-                    assert.equal(await settingsArticle.locator('[data-service-subnav] a[data-settings-section="workspaces"]').getAttribute("aria-current"), "page");
-                    assert.equal(await settingsArticle.locator("#workspace-rename").isVisible(), true);
-                    assert.equal(await settingsArticle.locator('button[form="workspace-archive"]').isVisible(), true);
+                    assert.equal(await settingsArticle.locator("[data-service-scope-bar]").getAttribute("data-active-scope"), "service");
+                    assert.equal(await settingsArticle.locator('[data-service-subnav] a[data-settings-section="service"]').getAttribute("aria-current"), "page");
+                    const svcPolicyForm = settingsArticle.locator("form[data-execution-policy-form][data-service-policy-form]");
+                    await svcPolicyForm.waitFor({ state: "visible" });
+                    await svcPolicyForm.locator('input[name="PLURNK_SERVICE_MAX_TURNS"]').fill("25");
+                    await svcPolicyForm.getByRole("button", { name: "Save defaults", exact: true }).click();
+                    await page.waitForFunction(() => (document.querySelector('#workspace-settings [data-text="ws-settings-message"]')?.textContent ?? "").includes("Max turns: 25"));
+                    assert.equal(serviceConfigStore.get("PLURNK_SERVICE_MAX_TURNS"), "25");
+
                     const wsDisclosure = settingsArticle.locator('details[data-family-disclosure="workspaces"]');
                     assert.equal(await wsDisclosure.isVisible(), true);
                     assert.equal(await wsDisclosure.evaluate((el) => /** @type {HTMLDetailsElement} */ (el).open), false);
 
-                    // Standardized Workspaces collection bar: Active/Archived/All state filter + search + row Archive/Unarchive
-                    const wsPanel = settingsArticle.locator('[data-settings-panel="workspaces"]');
-                    const wsStateSelect = wsPanel.locator('[data-collection-filter-form] select[name="state"]');
+                    // Standardized Workspaces collection bar on Service tab: Active/Archived/All state filter + search + row Archive/Unarchive
+                    const svcPanel = settingsArticle.locator('[data-settings-panel="service"]');
+                    const wsStateSelect = svcPanel.locator('[data-collection-filter-form] select[name="state"]');
                     await wsStateSelect.selectOption("archived");
                     await page.waitForFunction(() => document.querySelectorAll('#workspace-settings [data-workspaces-rows] tr').length === 1);
-                    assert.match(await wsPanel.locator("[data-workspaces-rows] tr").first().textContent(), /retired-ws/u);
-                    await wsPanel.locator("[data-workspaces-rows] tr").first().getByRole("button", { name: "Unarchive", exact: true }).click();
+                    assert.match(await svcPanel.locator("[data-workspaces-rows] tr").first().textContent(), /retired-ws/u);
+                    await svcPanel.locator("[data-workspaces-rows] tr").first().getByRole("button", { name: "Unarchive", exact: true }).click();
                     await page.waitForFunction(() => document.querySelectorAll('#workspace-settings [data-workspaces-rows] tr').length === 0);
                     await wsStateSelect.selectOption("active");
                     await page.waitForFunction(() => document.querySelectorAll('#workspace-settings [data-workspaces-rows] tr').length === 3);
-                    await wsPanel.locator("[data-workspaces-rows] tr", { hasText: "retired-ws" }).getByRole("button", { name: "Archive", exact: true }).click();
+                    await svcPanel.locator("[data-workspaces-rows] tr", { hasText: "retired-ws" }).getByRole("button", { name: "Archive", exact: true }).click();
                     await page.waitForFunction(() => document.querySelectorAll('#workspace-settings [data-workspaces-rows] tr').length === 2);
+
+                    // Drill into Workspace entity tab (/settings/workspaces?workspace=conversation): rename card, workspace execution policy override + reset, + New session, and Sessions collection table
+                    await settingsArticle.locator('[data-scope-link="workspace"]').click();
+                    await page.waitForURL((url) => new URL(url).pathname === "/settings/workspaces");
+                    await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null && document.querySelectorAll('#workspace-settings [data-sessions-rows] tr').length === 2);
+                    assert.equal(await settingsArticle.locator("[data-service-scope-bar]").getAttribute("data-active-scope"), "workspace");
+                    assert.deepEqual(
+                        await settingsArticle.locator("[data-service-subnav] a[data-settings-section]").evaluateAll((els) => els.map((el) => el.getAttribute("data-settings-section"))),
+                        ["workspaces", "models", "personas", "skills", "mcp", "env", "schedule", "members"],
+                    );
+                    assert.equal(await settingsArticle.locator('[data-service-subnav] a[data-settings-section="workspaces"]').getAttribute("aria-current"), "page");
+                    assert.equal(await settingsArticle.locator("#workspace-rename").isVisible(), true);
+                    assert.equal(await settingsArticle.locator('button[form="workspace-archive"]').isVisible(), true);
+                    const wsPolicyForm = settingsArticle.locator("form[data-execution-policy-form][data-workspace-policy-form]");
+                    await wsPolicyForm.waitFor({ state: "visible" });
+                    assert.equal(await wsPolicyForm.locator('input[name="PLURNK_SERVICE_MAX_TURNS"]').inputValue(), "25", "Workspace inherits Service max turns");
+                    assert.match(await wsPolicyForm.locator('[data-text="origin-max-turns"]').textContent(), /Inherited from Service \(25\)/u);
+                    await wsPolicyForm.locator('select[name="PLURNK_SERVICE_PROPOSALS"]').selectOption("accept");
+                    await wsPolicyForm.getByRole("button", { name: "Save workspace policy", exact: true }).click();
+                    await page.waitForFunction(() => (document.querySelector('#workspace-settings [data-text="ws-settings-message"]')?.textContent ?? "").includes("Approval policy: accept"));
+                    assert.equal(workspaceConfigStore.get("PLURNK_SERVICE_PROPOSALS"), "accept");
+                    await wsPolicyForm.getByRole("button", { name: "Reset to inherited", exact: true }).click();
+                    await page.waitForFunction(() => (document.querySelector('#workspace-settings [data-text="ws-settings-message"]')?.textContent ?? "").includes("Reset Approval policy"));
+                    assert.equal(workspaceConfigStore.has("PLURNK_SERVICE_PROPOSALS"), false);
+
+                    const wsPanel = settingsArticle.locator('[data-settings-panel="workspaces"]');
+                    const sessStateSelect = wsPanel.locator('[data-collection-filter-form] select[name="state"]');
+                    await sessStateSelect.selectOption("archived");
+                    await page.waitForFunction(() => document.querySelectorAll('#workspace-settings [data-sessions-rows] tr').length === 1);
+                    assert.match(await wsPanel.locator("[data-sessions-rows] tr").first().textContent(), /#old-sess/u);
+                    await wsPanel.locator("[data-sessions-rows] tr").first().getByRole("button", { name: "Unarchive", exact: true }).click();
+                    await page.waitForFunction(() => document.querySelectorAll('#workspace-settings [data-sessions-rows] tr').length === 0);
+                    await sessStateSelect.selectOption("active");
+                    await page.waitForFunction(() => document.querySelectorAll('#workspace-settings [data-sessions-rows] tr').length === 3);
+
+                    // Workspace › Models (/settings/models?workspace=conversation): workspace model defaults + 1-click "Use for workspace" + Reset to inherited
+                    await settingsArticle.getByRole("link", { name: "Models", exact: true }).click();
+                    await page.waitForURL((url) => new URL(url).pathname === "/settings/models");
+                    await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null && document.querySelectorAll('#workspace-settings [data-models-alias-rows] tr').length === 3);
+                    assert.equal(await settingsArticle.locator("[data-service-scope-bar]").getAttribute("data-active-scope"), "workspace");
+                    const wsModelsDefaultsForm = settingsArticle.locator("form[data-models-defaults-form]");
+                    await wsModelsDefaultsForm.waitFor({ state: "visible" });
+                    assert.equal(await settingsArticle.locator("form[data-models-session-form]").isVisible(), false, "Workspace › Models hides session model form");
+                    assert.equal(await settingsArticle.locator("details[data-providers-disclosure]").isVisible(), false, "Workspace › Models hides service-only API keys");
+                    assert.equal(await settingsArticle.locator('details[data-family-disclosure="model-alias"]').isVisible(), false, "Workspace › Models hides service-only + Add alias");
+                    await settingsArticle.locator("[data-models-alias-rows] tr", { hasText: "fast" }).getByRole("button", { name: "Use for workspace", exact: true }).click();
+                    await page.waitForFunction(() => (document.querySelector('#workspace-settings [data-text="ws-settings-message"]')?.textContent ?? "").includes("Workspace model: fast"));
+                    assert.equal(workspaceConfigStore.get("PLURNK_MODEL"), "fast");
+                    await wsModelsDefaultsForm.getByRole("button", { name: "Reset to inherited", exact: true }).click();
+                    await page.waitForFunction(() => (document.querySelector('#workspace-settings [data-text="ws-settings-message"]')?.textContent ?? "").includes("Reset default model"));
+                    assert.equal(workspaceConfigStore.has("PLURNK_MODEL"), false);
 
                     await settingsArticle.getByRole("link", { name: "MCP", exact: true }).click();
                     await page.waitForURL((url) => new URL(url).pathname === "/settings/mcp");
@@ -1253,11 +1384,23 @@ export default async function verifyWorkspaceSettingsUnit(t) {
                     await scheduleDisclosure.getByRole("button", { name: "Cancel", exact: true }).click();
                     await scheduleDisclosure.locator("> summary").click();
 
-                    // Files (/settings/members): single Add rules form with debounced inline live preview (x matches + first 10 paths) + batch add + row Remove ({ file })
+                    // Files (/settings/members): File & Git policy overrides + Reset to inherited + Add rules form with debounced inline live preview + row Remove ({ file })
                     await settingsArticle.getByRole("link", { name: "Files", exact: true }).click();
                     await page.waitForURL((url) => new URL(url).pathname === "/settings/members");
                     await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null);
                     const membersPanel = settingsArticle.locator('[data-settings-panel="members"]');
+                    const membersPolicyForm = membersPanel.locator("form[data-members-policy-form]");
+                    await membersPolicyForm.waitFor({ state: "visible" });
+                    await membersPolicyForm.locator('select[name="PLURNK_SERVICE_FILE_CREATE_SCOPE"]').selectOption("namespace");
+                    await membersPolicyForm.locator('input[name="PLURNK_SERVICE_FILES_ITEMS"]').fill("50");
+                    await membersPolicyForm.getByRole("button", { name: "Save file policy", exact: true }).click();
+                    await page.waitForFunction(() => (document.querySelector('#workspace-settings [data-text="ws-settings-message"]')?.textContent ?? "").includes("File creation scope: namespace"));
+                    assert.equal(workspaceConfigStore.get("PLURNK_SERVICE_FILE_CREATE_SCOPE"), "namespace");
+                    assert.equal(workspaceConfigStore.get("PLURNK_SERVICE_FILES_ITEMS"), "50");
+                    await membersPolicyForm.getByRole("button", { name: "Reset to inherited", exact: true }).click();
+                    await page.waitForFunction(() => (document.querySelector('#workspace-settings [data-text="ws-settings-message"]')?.textContent ?? "").includes("Reset file creation scope"));
+                    assert.equal(workspaceConfigStore.has("PLURNK_SERVICE_FILE_CREATE_SCOPE"), false);
+                    assert.equal(workspaceConfigStore.has("PLURNK_SERVICE_FILES_ITEMS"), false);
                     const membersDisclosure = membersPanel.locator('details[data-family-disclosure="members"]');
                     assert.equal(await membersDisclosure.locator("[data-family-discover-form]").count(), 0, "Members has no separate preview form");
                     await membersDisclosure.locator("> summary").click();
@@ -1397,7 +1540,7 @@ export default async function verifyWorkspaceSettingsUnit(t) {
                     await page.waitForURL((url) => new URL(url).pathname === "/settings/help" && new URL(url).hash === "#about");
                     await aboutPanel.waitFor({ state: "visible" });
 
-                    // 2. Session mode (sessionName = "user"): `/personas list` navigates directly to /settings/personas?workspace=conversation&session=user
+                    // 2. Session mode (sessionName = "user"): `/personas list` navigates directly to /settings/personas?workspace=conversation&session=user (Workspace scope)
                     await page.goto(fixture.url);
                     await page.waitForFunction(() => typeof window.runCommand === "function");
                     await page.evaluate(() => window.setSessionContext("user"));
@@ -1406,8 +1549,10 @@ export default async function verifyWorkspaceSettingsUnit(t) {
                     await settingsArticle.waitFor({ state: "visible" });
                     const personasPanel = settingsArticle.locator('[data-settings-panel="personas"]');
                     await personasPanel.waitFor({ state: "visible" });
+                    await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null);
                     assert.equal(await settingsArticle.getByRole("link", { name: "Personas", exact: true }).getAttribute("aria-current"), "page");
-                    assert.equal(await personasPanel.locator("[data-session-persona-form]").count(), 0, "session persona selector lives on /settings/sessions");
+                    assert.equal(await personasPanel.locator("form[data-session-persona-form]").isVisible(), false, "Workspace › Personas hides session persona form");
+                    assert.equal(await personasPanel.locator('[data-family-rows] button[data-persona-use-session]').isVisible(), false, "Workspace › Personas omits Use in session button");
                     const personasDisclosure = personasPanel.locator('details[data-family-disclosure="personas"]');
                     await personasDisclosure.locator("> summary").click();
                     const personaModelCombo = personasDisclosure.getByRole("combobox", { name: "Persona default model", exact: true });
@@ -1435,24 +1580,35 @@ export default async function verifyWorkspaceSettingsUnit(t) {
                     );
                     await personasDisclosure.locator("> summary").click();
 
-                    // Rejected session/options surfaces Problem detail & recovery in dedicated error callout when drilling into Session scope (#user) from Personas
+                    // Magic Breadcrumb on Personas: clicking #user flips scope IN PLACE to Session › Personas (/settings/personas?…&scope=session); rejected session/options surfaces Problem cleanly
                     failNextSessionOptions = true;
                     await settingsArticle.locator('[data-scope-link="session"]').click();
-                    await page.waitForURL((url) => new URL(url).pathname === "/settings/sessions");
+                    await page.waitForURL((url) => new URL(url).pathname === "/settings/personas" && new URL(url).searchParams.get("scope") === "session");
                     assert.deepEqual(
                         await settingsArticle.locator("[data-service-subnav] a[data-settings-section]").evaluateAll((els) => els.map((el) => el.getAttribute("data-settings-section"))),
-                        ["sessions", "env"],
-                        "Session scope projects only Overview and Environment sub-tabs",
+                        ["sessions", "models", "personas", "env"],
+                        "Session scope projects Session, Models, Personas, and Environment sub-tabs",
                     );
                     await page.waitForFunction(() => document.querySelector("#workspace-settings [data-text='ws-settings-message']")?.textContent === "Session options temporarily unavailable.");
                     assert.equal(await settingsArticle.locator("[data-settings-feedback]").getAttribute("data-feedback-level"), "error");
                     assert.equal(await settingsArticle.locator('[data-text="ws-settings-recovery"]').textContent(), "Retry opening the Session tab.");
 
-                    // Drill up to Workspace Overview via scope bar, then back into Session Overview (#user): hydrates via session/options with dynamic model-driven efforts, session Approval policy, and standardized Sessions table
+                    // Flip breadcrumb back to Workspace › Personas, then in place into Session › Personas: hides + Add persona and binds session persona via 1-click button & form
                     await settingsArticle.locator('[data-scope-link="workspace"]').click();
-                    await page.waitForURL((url) => new URL(url).pathname === "/settings/workspaces");
-                    assert.equal(await settingsArticle.locator('[data-settings-panel="workspaces"] [data-workspace-mode-form]').count(), 0, "Approval policy lives on /settings/sessions");
+                    await page.waitForURL((url) => new URL(url).pathname === "/settings/personas" && new URL(url).searchParams.get("scope") === null);
                     await settingsArticle.locator('[data-scope-link="session"]').click();
+                    await page.waitForURL((url) => new URL(url).pathname === "/settings/personas" && new URL(url).searchParams.get("scope") === "session");
+                    await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null);
+                    assert.equal(await personasDisclosure.isVisible(), false, "Session › Personas hides + Add persona definition disclosure");
+                    const sessionPersonaForm = personasPanel.locator("form[data-session-persona-form]");
+                    await sessionPersonaForm.waitFor({ state: "visible" });
+                    await personasPanel.locator("[data-family-rows] tr").first().getByRole("button", { name: "Use in session", exact: true }).click();
+                    await page.waitForFunction(() => (document.querySelector("#workspace-settings [data-text='ws-settings-message']")?.textContent ?? "").includes("Persona: auditor"));
+                    assert.equal(activeSessionPersona, "auditor");
+                    assert.match(await personasPanel.locator('[data-family-rows] tr [data-text="family-status"]').first().textContent(), /active \(selected\)/u);
+
+                    // Session entity tab (/settings/sessions): Title, Approval policy (mode), + New session, and session switcher without duplicated model/persona fields
+                    await settingsArticle.locator('[data-service-subnav] a[data-settings-section="sessions"]').click();
                     await page.waitForURL((url) => new URL(url).pathname === "/settings/sessions");
                     const sessionPanel = settingsArticle.locator('[data-settings-panel="sessions"]');
                     await sessionPanel.waitFor({ state: "visible" });
@@ -1465,40 +1621,70 @@ export default async function verifyWorkspaceSettingsUnit(t) {
 
                     const sessionConfigForm = sessionPanel.locator("[data-session-config-form]");
                     await sessionConfigForm.waitFor({ state: "visible" });
+                    assert.equal(await sessionConfigForm.locator('input[name="model"], select[name="persona"], input[name="childModel"]').count(), 0, "Session tab has zero duplicated model/persona controls");
+                    await sessionConfigForm.getByRole("combobox", { name: "Approval policy", exact: true }).selectOption("accept");
+                    await sessionConfigForm.getByRole("button", { name: "Apply to session", exact: true }).click();
+                    await page.waitForFunction(() => (document.querySelector("#workspace-settings [data-text='ws-settings-message']")?.textContent ?? "").includes("Approval policy: accept"));
+                    assert.equal(activeSessionMode, "accept");
+
+                    const sessCreateDisclosure = sessionPanel.locator('details[data-family-disclosure="sessions"]');
+                    assert.equal(await sessCreateDisclosure.evaluate((el) => /** @type {HTMLDetailsElement} */ (el).open), false);
+                    await sessCreateDisclosure.locator("> summary").click();
+                    assert.equal(await sessCreateDisclosure.evaluate((el) => /** @type {HTMLDetailsElement} */ (el).open), true);
+                    await sessCreateDisclosure.locator("> summary").click();
+
+                    // Switch target session via containment scope bar dropdown (#user -> #ops -> back to #user)
+                    await settingsArticle.locator("select[data-scope-session-select]").selectOption("ops");
+                    await page.waitForURL((url) => new URL(url).pathname === "/settings/sessions" && new URL(url).searchParams.get("session") === "ops");
+                    assert.equal(await settingsArticle.locator('[data-scope-link="session"] [data-text="scope-session-label"]').textContent(), "#ops");
+                    await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null);
+                    await settingsArticle.locator("select[data-scope-session-select]").selectOption("user");
+                    await page.waitForURL((url) => new URL(url).pathname === "/settings/sessions" && new URL(url).searchParams.get("session") === "user");
+                    await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null);
+
+                    // Session › Models (/settings/models?workspace=conversation&session=user): Active session model + dynamic Reasoning effort + Child session model + catalog/aliases!
+                    await settingsArticle.locator('[data-service-subnav] a[data-settings-section="models"]').click();
+                    await page.waitForURL((url) => new URL(url).pathname === "/settings/models");
+                    const modelsPanel = settingsArticle.locator('[data-settings-panel="models"]');
+                    await modelsPanel.waitFor({ state: "visible" });
+                    assert.equal(await settingsArticle.locator("[data-service-scope-bar]").getAttribute("data-active-scope"), "session");
+                    const modelsSessionForm = modelsPanel.locator("form[data-models-session-form]");
+                    await modelsSessionForm.waitFor({ state: "visible" });
+
                     await page.setViewportSize({ width: 1280, height: 740 });
-                    const sessionLayout = await page.evaluate(() => {
-                        const fs = document.querySelector('#workspace-settings [data-session-config-form] > fieldset')?.getBoundingClientRect();
-                        const btn = document.querySelector('#workspace-settings [data-session-config-form] footer > button')?.getBoundingClientRect();
-                        const modelInput = document.querySelector('#workspace-settings [data-session-config-form] input[name="model"]')?.getBoundingClientRect();
-                        const effortSel = document.querySelector('#workspace-settings [data-session-config-form] select[name="effort"]')?.getBoundingClientRect();
+                    const modelsLayout = await page.evaluate(() => {
+                        const modelInput = document.querySelector('#workspace-settings [data-models-session-form] input[name="model"]')?.getBoundingClientRect();
+                        const effortSel = document.querySelector('#workspace-settings [data-models-session-form] select[name="effort"]')?.getBoundingClientRect();
+                        const childInput = document.querySelector('#workspace-settings [data-models-session-form] input[name="childModel"]')?.getBoundingClientRect();
+                        const applyBtn = document.querySelector('#workspace-settings [data-models-session-form] button[data-models-apply]')?.getBoundingClientRect();
                         return {
-                            applyRightAligned: Boolean(fs && btn && Math.abs(fs.right - btn.right) <= 4),
                             fieldsAligned: Boolean(modelInput && effortSel && Math.abs(modelInput.top - effortSel.top) <= 2),
+                            inlineApply: Boolean(childInput && applyBtn && Math.abs(childInput.bottom - applyBtn.bottom) <= 4),
                             modelWiderThanEffort: Boolean(modelInput && effortSel && modelInput.width > effortSel.width * 1.5),
                         };
                     });
-                    assert.equal(sessionLayout.applyRightAligned, true, "Apply to session button aligns to the right edge of the form footer");
-                    assert.equal(sessionLayout.fieldsAligned, true, "Model input and Reasoning effort select align vertically on /settings/sessions");
-                    assert.equal(sessionLayout.modelWiderThanEffort, true, "Model field grows while Reasoning effort shrinks on /settings/sessions");
+                    assert.equal(modelsLayout.fieldsAligned, true, "Model input and Reasoning effort select align vertically on Session › Models");
+                    assert.equal(modelsLayout.inlineApply, true, "Apply button sits inline beside Child session model on desktop");
+                    assert.equal(modelsLayout.modelWiderThanEffort, true, "Model field grows while Reasoning effort shrinks on Session › Models");
                     await page.setViewportSize({ width: 320, height: 740 });
 
-                    const modelCombo = sessionConfigForm.getByRole("combobox", { name: "Active session model", exact: true });
-                    const spawnCombo = sessionConfigForm.getByRole("combobox", { name: "Child session model", exact: true });
-                    const effortSelect = sessionConfigForm.getByRole("combobox", { name: "Reasoning effort", exact: true });
+                    const modelCombo = modelsSessionForm.getByRole("combobox", { name: "Active session model", exact: true });
+                    const spawnCombo = modelsSessionForm.getByRole("combobox", { name: "Child session model", exact: true });
+                    const effortSelect = modelsSessionForm.getByRole("combobox", { name: "Reasoning effort", exact: true });
                     assert.deepEqual(
                         await effortSelect.locator("option").evaluateAll((opts) => opts.map((o) => o.getAttribute("value"))),
                         ["low", "high"],
                         "initial model populates exact supported efforts without fake placeholder",
                     );
 
-                    // Fresh session (status.model === null) persists default alias when clicking Apply to session
-                    await sessionConfigForm.getByRole("button", { name: "Apply to session", exact: true }).click();
+                    // Fresh session (status.model === null) persists default alias when clicking Apply
+                    await modelsSessionForm.getByRole("button", { name: "Apply", exact: true }).click();
                     await page.waitForFunction(() => (document.querySelector("#workspace-settings [data-text='ws-settings-message']")?.textContent ?? "").includes("fixture/small"));
-                    assert.equal(activeSessionModelPersisted, true, "fresh session Apply to session persists default alias instead of no-oping");
+                    assert.equal(activeSessionModelPersisted, true, "fresh session Apply persists default alias instead of no-oping");
 
                     // Combobox searches past alphabetical row 100 (120-model catalog) and dynamically resolves efforts for anthropic/claude-sonnet-4-5!
                     await modelCombo.click();
-                    const modelList = sessionConfigForm.locator('[data-model-combobox="model"] [data-combobox-list]');
+                    const modelList = modelsSessionForm.locator('[data-model-combobox="modelsSessionModel"] [data-combobox-list]');
                     await modelList.waitFor({ state: "visible" });
                     const initialFirstOption = await modelList.locator('[role="option"]').first().getAttribute("data-combobox-option");
                     assert.equal(initialFirstOption, "local", "declared aliases rank first before alibaba/* catalog entries");
@@ -1541,7 +1727,7 @@ export default async function verifyWorkspaceSettingsUnit(t) {
                     await fastOption.waitFor({ state: "visible" });
                     await fastOption.click();
                     await page.waitForFunction(() => {
-                        const sel = document.querySelector('#workspace-settings [data-session-config-form] select[name="effort"]');
+                        const sel = document.querySelector('#workspace-settings [data-models-session-form] select[name="effort"]');
                         return sel instanceof HTMLSelectElement && !sel.disabled && sel.options.length === 2 && sel.value === "high";
                     });
                     assert.deepEqual(
@@ -1554,7 +1740,7 @@ export default async function verifyWorkspaceSettingsUnit(t) {
 
                     // Child session model combobox finds models beyond row 100 (google/gemini-2.5-pro) as well as inherit & aliases
                     await spawnCombo.click();
-                    const spawnList = sessionConfigForm.locator('[data-model-combobox="childModel"] [data-combobox-list]');
+                    const spawnList = modelsSessionForm.locator('[data-model-combobox="modelsSessionChild"] [data-combobox-list]');
                     await spawnList.waitFor({ state: "visible" });
                     assert.equal(await spawnList.locator('[role="option"]').first().getAttribute("data-combobox-option"), "inherit");
                     await spawnCombo.fill("gemini");
@@ -1563,65 +1749,11 @@ export default async function verifyWorkspaceSettingsUnit(t) {
                     await geminiOption.click();
                     assert.equal(await spawnCombo.inputValue(), "google/gemini-2.5-pro");
 
-                    await sessionConfigForm.getByRole("combobox", { name: "Active session persona", exact: true }).selectOption("auditor");
-                    await sessionConfigForm.getByRole("combobox", { name: "Approval policy", exact: true }).selectOption("accept");
-                    await sessionConfigForm.getByRole("button", { name: "Apply to session", exact: true }).click();
-                    await page.waitForFunction(() => (document.querySelector("#workspace-settings [data-text='ws-settings-message']")?.textContent ?? "").includes("Approval policy: accept"));
+                    await modelsSessionForm.getByRole("button", { name: "Apply", exact: true }).click();
+                    await page.waitForFunction(() => (document.querySelector("#workspace-settings [data-text='ws-settings-message']")?.textContent ?? "").includes("Child model: google/gemini-2.5-pro"));
                     assert.equal(activeSessionModel, "fast");
                     assert.equal(activeSessionEffort, "medium");
                     assert.equal(activeSpawnModel, "google/gemini-2.5-pro");
-                    assert.equal(activeSessionPersona, "auditor");
-                    assert.equal(activeSessionMode, "accept");
-
-                    // Standardized Sessions inline disclosure + collection bar (Active/Archived/All + row Archive/Unarchive)
-                    const sessCreateDisclosure = sessionPanel.locator('details[data-family-disclosure="sessions"]');
-                    assert.equal(await sessCreateDisclosure.evaluate((el) => /** @type {HTMLDetailsElement} */ (el).open), false);
-                    await sessCreateDisclosure.locator("> summary").click();
-                    assert.equal(await sessCreateDisclosure.evaluate((el) => /** @type {HTMLDetailsElement} */ (el).open), true);
-                    await sessCreateDisclosure.locator("> summary").click();
-                    const sessStateSelect = sessionPanel.locator('[data-collection-filter-form] select[name="state"]');
-                    assert.equal(await sessionPanel.locator("[data-sessions-rows] tr").count(), 2);
-                    await sessStateSelect.selectOption("archived");
-                    await page.waitForFunction(() => document.querySelectorAll('#workspace-settings [data-sessions-rows] tr').length === 1);
-                    assert.match(await sessionPanel.locator("[data-sessions-rows] tr").first().textContent(), /#old-sess/u);
-                    await sessionPanel.locator("[data-sessions-rows] tr").first().getByRole("button", { name: "Unarchive", exact: true }).click();
-                    await page.waitForFunction(() => document.querySelectorAll('#workspace-settings [data-sessions-rows] tr').length === 0);
-                    await sessStateSelect.selectOption("active");
-                    await page.waitForFunction(() => document.querySelectorAll('#workspace-settings [data-sessions-rows] tr').length === 3);
-
-                    // Switch target session via containment scope bar dropdown (#user -> #ops -> back to #user)
-                    await settingsArticle.locator("select[data-scope-session-select]").selectOption("ops");
-                    await page.waitForURL((url) => new URL(url).pathname === "/settings/sessions" && new URL(url).searchParams.get("session") === "ops");
-                    assert.equal(await settingsArticle.locator('[data-scope-link="session"] [data-text="scope-session-label"]').textContent(), "#ops");
-                    await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null);
-                    await settingsArticle.locator("select[data-scope-session-select]").selectOption("user");
-                    await page.waitForURL((url) => new URL(url).pathname === "/settings/sessions" && new URL(url).searchParams.get("session") === "user");
-                    await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null);
-
-                    // Models tab via Session Overview cross-link: inline grow/shrink/apply form, stationary aliases table, comma-formatted context, pricing, min/max price filter, sort, and zero-shake debounced catalog search!
-                    await sessionConfigForm.locator("[data-session-models-link]").click();
-                    await page.waitForURL((url) => new URL(url).pathname === "/settings/models");
-                    const modelsPanel = settingsArticle.locator('[data-settings-panel="models"]');
-                    await modelsPanel.waitFor({ state: "visible" });
-                    const modelsSessionForm = modelsPanel.locator("form[data-models-session-form]");
-                    await modelsSessionForm.waitFor({ state: "visible" });
-                    assert.equal(await modelsSessionForm.getByRole("combobox", { name: "Active session model", exact: true }).inputValue(), "fast");
-
-                    await page.setViewportSize({ width: 1280, height: 740 });
-                    const modelsLayout = await page.evaluate(() => {
-                        const modelInput = document.querySelector('#workspace-settings [data-models-session-form] input[name="model"]')?.getBoundingClientRect();
-                        const effortSel = document.querySelector('#workspace-settings [data-models-session-form] select[name="effort"]')?.getBoundingClientRect();
-                        const applyBtn = document.querySelector('#workspace-settings [data-models-session-form] button[data-models-apply]')?.getBoundingClientRect();
-                        return {
-                            fieldsAligned: Boolean(modelInput && effortSel && Math.abs(modelInput.top - effortSel.top) <= 2),
-                            inlineApply: Boolean(modelInput && applyBtn && Math.abs(modelInput.bottom - applyBtn.bottom) <= 4),
-                            modelWiderThanEffort: Boolean(modelInput && effortSel && modelInput.width > effortSel.width * 1.5),
-                        };
-                    });
-                    assert.equal(modelsLayout.fieldsAligned, true, "Model input and Reasoning effort select align vertically on /settings/models");
-                    assert.equal(modelsLayout.inlineApply, true, "Apply button sits inline beside Model and Effort on desktop");
-                    assert.equal(modelsLayout.modelWiderThanEffort, true, "Model field grows while Reasoning effort shrinks on /settings/models");
-                    await page.setViewportSize({ width: 320, height: 740 });
 
                     await modelsSessionForm.getByRole("combobox", { name: "Reasoning effort", exact: true }).selectOption("high");
                     await modelsSessionForm.getByRole("button", { name: "Apply", exact: true }).click();
@@ -1768,7 +1900,10 @@ export default async function verifyWorkspaceSettingsUnit(t) {
                     await page.waitForFunction(() => (document.querySelector("#workspace-settings [data-text='ws-settings-message']")?.textContent ?? "").includes("fixture/small"));
                     assert.equal(activeSessionModel, "local");
 
-                    // Providers & API keys disclosure saves via service.config.set and clears via service.config.unset
+                    // Magic Breadcrumb on Models: clicking Service flips scope IN PLACE to Service › Models (/settings/models?…&scope=service)
+                    await settingsArticle.locator('[data-scope-link="service"]').click();
+                    await page.waitForURL((url) => new URL(url).pathname === "/settings/models" && new URL(url).searchParams.get("scope") === "service");
+                    await page.waitForFunction(() => document.querySelector('#workspace-settings [data-settings-panel="models"]')?.getAttribute("data-panel-scope") === "service" && document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null);
                     const providersDisc = modelsPanel.locator("details[data-providers-disclosure]");
                     assert.equal(await providersDisc.isVisible(), true);
                     await providersDisc.locator("> summary").click();
@@ -1781,23 +1916,16 @@ export default async function verifyWorkspaceSettingsUnit(t) {
                         { key: "OPENROUTER_API_KEY", value: "sk-or-unit-test-key" },
                     );
 
-                    // Service Overview (/settings/service) renders daemon version, project-folder posture, and workspaces directory
+                    // Service entity tab (/settings/service) renders daemon version, project-folder posture, and workspaces directory
                     await settingsArticle.locator('[data-service-subnav] a[data-settings-section="service"]').click();
                     await page.waitForURL((url) => new URL(url).pathname === "/settings/service");
                     await page.waitForFunction(() => document.querySelectorAll("#workspace-settings [data-workspaces-rows] tr").length === 2);
-                    assert.equal(await settingsArticle.locator('[data-text="service-overview-version"]').textContent(), "1.0.0");
+                    assert.equal(await settingsArticle.locator('[data-text="service-status-version"]').textContent(), "1.0.0");
                     assert.equal(await settingsArticle.locator('[data-text="service-project-policy"]').textContent(), "Unrestricted");
 
-                    // Drill back into Workspace scope for Personas 1-click Use in session
+                    // Switch to Workspace › Environment, then flip magic breadcrumb in place into Session › Environment (#user) and verify session listing scope
                     await settingsArticle.locator('[data-scope-link="workspace"]').click();
                     await page.waitForURL((url) => new URL(url).pathname === "/settings/workspaces");
-                    await settingsArticle.getByRole("link", { name: "Personas", exact: true }).click();
-                    await page.waitForURL((url) => new URL(url).pathname === "/settings/personas");
-                    await page.waitForFunction(() => document.querySelectorAll('#workspace-settings [data-settings-panel="personas"] [data-family-rows] tr').length >= 1);
-                    await settingsArticle.locator('[data-settings-panel="personas"] [data-family-rows] tr').first().getByRole("button", { name: "Use in session", exact: true }).click();
-                    await page.waitForFunction(() => (document.querySelector("#workspace-settings [data-text='ws-settings-message']")?.textContent ?? "").includes("Persona: auditor"));
-
-                    // Switch to Environment, then drill into Session scope (#user) via containment scope bar and verify session listing scope
                     await settingsArticle.getByRole("link", { name: "Environment", exact: true }).click();
                     await page.waitForURL((url) => new URL(url).pathname === "/settings/env");
                     await settingsArticle.locator('[data-scope-link="session"]').waitFor({ state: "visible" });
@@ -1832,13 +1960,16 @@ export default async function verifyWorkspaceSettingsUnit(t) {
                     assert.equal(await settingsArticle.locator('[data-text="ws-settings-message"]').textContent(), "This settings section is unavailable for this workspace.");
                     assert.equal(await settingsArticle.locator("[data-settings-feedback]").getAttribute("data-feedback-level"), "warning");
 
-                    // Inline + New workspace hides project folder controls under projectRoot="none"
-                    await settingsArticle.locator('[data-service-subnav] [data-settings-section="workspaces"]').click();
-                    await page.waitForURL((url) => new URL(url).pathname === "/settings/workspaces");
+                    // Inline + New workspace on Service tab hides project folder controls under projectRoot="none"
+                    await settingsArticle.locator('[data-scope-link="service"]').click();
+                    await page.waitForURL((url) => new URL(url).pathname === "/settings/service");
                     await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null);
                     await wsDisclosure.locator("> summary").click();
                     assert.equal(await wsDisclosure.locator("[data-project-folder-toggle]").isVisible(), false);
                     assert.equal(await wsDisclosure.locator("[data-project-folder-input]").isVisible(), false);
+                    await settingsArticle.locator('[data-scope-link="workspace"]').click();
+                    await page.waitForURL((url) => new URL(url).pathname === "/settings/workspaces");
+                    await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null);
 
                     // /settings/mcp disables stdio, defaults to streamable-http, and displays publicOnly note
                     await settingsArticle.getByRole("link", { name: "MCP", exact: true }).click();
@@ -1898,8 +2029,10 @@ export default async function verifyWorkspaceSettingsUnit(t) {
                     await personasDisc.locator('select[name="personaMode"]').selectOption("source");
                     assert.match(await personasDisc.locator('[data-policy-note="personas-source"]').textContent(), /inside this workspace's project folder/u);
 
-                    await settingsArticle.locator('[data-service-subnav] [data-settings-section="workspaces"]').click();
-                    await page.waitForURL((url) => new URL(url).pathname === "/settings/workspaces");
+                    await settingsArticle.locator('[data-scope-link="service"]').click();
+                    await page.waitForURL((url) => new URL(url).pathname === "/settings/personas" && new URL(url).searchParams.get("scope") === "service");
+                    await settingsArticle.locator('[data-service-subnav] [data-settings-section="service"]').click();
+                    await page.waitForURL((url) => new URL(url).pathname === "/settings/service");
                     await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null);
                     await wsDisclosure.locator("> summary").click();
                     await wsDisclosure.locator("[data-toggle-project-folder]").check();

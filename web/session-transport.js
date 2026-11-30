@@ -137,10 +137,14 @@ export function createAcpFetch(hooks) {
                         controller.enqueue(value);
                     } catch (err) {
                         notifyStreamEnd();
-                        controller.error(err);
+                        if (!fetchSignal.aborted) {
+                            try { controller.error(err); } catch { /* stream already settled */ }
+                        } else {
+                            try { controller.close(); } catch { /* stream already settled */ }
+                        }
                     }
                 },
-                cancel: (reason) => reader.cancel(reason),
+                cancel: (reason) => reader.cancel(reason).catch(() => {}),
             });
             return new Response(wrappedBody, {
                 status: initialResponse.status,

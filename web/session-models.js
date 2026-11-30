@@ -812,6 +812,101 @@ export function unsetServiceConfig(call, key) {
     return call("service.config.unset", { key });
 }
 
+/** @param {Action} call @param {string} key @param {string} value */
+export function setWorkspaceConfig(call, key, value) {
+    return call("workspace.config.set", { key, value });
+}
+
+/** @param {Action} call @param {string} key */
+export function unsetWorkspaceConfig(call, key) {
+    return call("workspace.config.unset", { key });
+}
+
+/**
+ * @typedef {{
+ *   readonly key: string,
+ *   readonly value: string,
+ *   readonly secret: boolean,
+ *   readonly origin: "default" | "host" | "service" | "workspace",
+ *   readonly source: string,
+ *   readonly editable: boolean,
+ *   readonly shadows?: { readonly origin: string, readonly source: string, readonly value: string },
+ * }} ConfigEntryView
+ */
+
+/**
+ * {§web-workspace-settings} List configuration entries for `service` or `workspace` scope.
+ * Returns `null` when the connected endpoint does not implement `*.config.list`.
+ * @param {Action} call
+ * @param {"service" | "workspace"} scope
+ * @param {AbortSignal} [signal]
+ * @returns {Promise<ReadonlyMap<string, ConfigEntryView> | null>}
+ */
+export async function listConfigEntries(call, scope, signal) {
+    let raw;
+    try {
+        raw = await call(`${scope}.config.list`, {}, signal);
+    } catch (error) {
+        const status = Reflect.get(Object(error), "status");
+        if (status === 404 || status === 400 || status === 501) return null;
+        throw error;
+    }
+    if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return null;
+    const rec = /** @type {Record<string, unknown>} */ (raw);
+    if (!Array.isArray(rec.entries)) return null;
+    /** @type {Map<string, ConfigEntryView>} */
+    const out = new Map();
+    for (const item of rec.entries) {
+        if (typeof item !== "object" || item === null || Array.isArray(item)) continue;
+        const e = /** @type {Record<string, unknown>} */ (item);
+        if (typeof e.key !== "string" || e.key.length === 0) continue;
+        const origin = e.origin === "host" || e.origin === "service" || e.origin === "workspace" ? e.origin : "default";
+        const rawShadows = typeof e.shadows === "object" && e.shadows !== null && !Array.isArray(e.shadows)
+            ? /** @type {Record<string, unknown>} */ (e.shadows)
+            : null;
+        const shadows = rawShadows && typeof rawShadows.origin === "string" && typeof rawShadows.value === "string"
+            ? {
+                origin: rawShadows.origin,
+                source: typeof rawShadows.source === "string" ? rawShadows.source : rawShadows.origin,
+                value: rawShadows.value,
+            }
+            : undefined;
+        out.set(e.key, {
+            key: e.key,
+            value: typeof e.value === "string" ? e.value : "",
+            secret: e.secret === true,
+            origin,
+            source: typeof e.source === "string" ? e.source : origin,
+            editable: e.editable !== false,
+            ...(shadows === undefined ? {} : { shadows }),
+        });
+    }
+    return out;
+}
+
+/**
+ * Format concise provenance note for a scoped configuration entry.
+ * @param {ConfigEntryView | undefined} entry
+ * @param {"service" | "workspace"} scope
+ * @returns {string}
+ */
+export function formatConfigOrigin(entry, scope) {
+    if (!entry) return "";
+    if (!entry.editable) {
+        return entry.origin === "host" ? "Locked by host" : `Read-only (${entry.origin})`;
+    }
+    if (entry.origin === scope) {
+        if (entry.shadows) {
+            const shadowedVal = entry.shadows.value || "unset";
+            return `Override (shadows ${entry.shadows.origin}: ${shadowedVal})`;
+        }
+        return scope === "workspace" ? "Workspace override" : "Service override";
+    }
+    if (entry.origin === "service") return `Inherited from Service (${entry.value || "unset"})`;
+    if (entry.origin === "host") return `Inherited from Host (${entry.value || "unset"})`;
+    return "Default";
+}
+
 /** @param {Action} call @param {"persona" | "child" | "mode"} configId @param {string} [selection] */
 export async function sessionConfigOption(call, configId, selection) {
     const response = /** @type {{configOptions?: Array<{configId?: string, currentValue?: unknown, options?: unknown}>}} */ (

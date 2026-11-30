@@ -1,9 +1,16 @@
 import { $, on, the } from "on_the_money";
 import { directoryPath, nextSequentialName } from "../src/directory-addresses.js";
-import { attachModelCombobox } from "./combobox.js";
-import { createModelEffortSync } from "./effort-select.js";
 import managementAction from "./management-action.js";
-import { createModelSearchCache, flattenSelectOptions, listModels, modelLabel, sessionConfigOption, sessionEffort, sessionModel } from "./session-models.js";
+import {
+    flattenSelectOptions,
+    formatConfigOrigin,
+    listConfigEntries,
+    sessionConfigOption,
+    setServiceConfig,
+    setWorkspaceConfig,
+    unsetServiceConfig,
+    unsetWorkspaceConfig,
+} from "./session-models.js";
 import { isUntouchedDraftSession, orderByReply } from "./session-selection.js";
 import { isRecord } from "./session-translator.js";
 import { COLLECTION_PAGE_SIZE, mountCollectionBar } from "./workspace-collection.js";
@@ -11,7 +18,7 @@ import { parseWorkspaceList, wireWorkspaceCreateForm } from "./workspace-records
 
 /** @typedef {import("./workspace-records.js").WorkspaceSettingsContext} WorkspaceSettingsContext */
 /** @typedef {import("./workspace-records.js").WorkspaceSummary} WorkspaceSummary */
-/** @typedef {ReturnType<typeof import("./session-models.js").createModelSearchCache>} ModelSearchCache */
+/** @typedef {import("./session-models.js").ConfigEntryView} ConfigEntryView */
 
 /**
  * @typedef {{
@@ -29,6 +36,12 @@ const ARCHIVE_STATE_OPTIONS = Object.freeze([
     { value: "active", label: "Active" },
     { value: "archived", label: "Archived" },
     { value: "all", label: "All" },
+]);
+
+const EXEC_POLICY_KEYS = /** @type {const} */ ([
+    { key: "PLURNK_SERVICE_PROPOSALS", label: "Approval policy", originSlot: "origin-proposals" },
+    { key: "PLURNK_SERVICE_MAX_TURNS", label: "Max turns", originSlot: "origin-max-turns" },
+    { key: "PLURNK_SERVICE_MAX_COMMANDS", label: "Max commands", originSlot: "origin-max-commands" },
 ]);
 
 /**
@@ -57,13 +70,12 @@ function paginateLocalCollection(items, bar) {
 
 /**
  * {§web-workspace-settings} {§web-workspace-creation} {§web-workspace-rename} {§web-workspace-archive} {§web-session-creation} {§web-session-archive}
- * Mount the standardized `workspaces` and `sessions` panels (inline creation disclosure, active-item card, and filterable/paginated table).
+ * Mount the `service`, `workspaces` (`Workspace`), and `sessions` (`Session`) entity panels.
  * @param {HTMLElement} article
  * @param {{
  *   readonly getContext: () => WorkspaceSettingsContext,
  *   readonly invoke: (kind: string, params?: Record<string, unknown>, opts?: { requireSession?: boolean }) => Promise<unknown>,
  *   readonly runMutation: (work: (signal: AbortSignal) => Promise<string>) => Promise<void>,
- *   readonly invokeModelSearch: (kind: string, params?: Record<string, unknown>, signal?: AbortSignal) => Promise<unknown>,
  *   readonly refreshSessionsSection: () => Promise<void>,
  *   readonly refreshWorkspacesSection: () => Promise<void>,
  *   readonly onWorkspacesLoaded?: (workspaces: readonly WorkspaceSummary[]) => void,
@@ -75,15 +87,14 @@ export function mountWorkspaceAndSessionSettings(article, {
     getContext,
     invoke,
     runMutation,
-    invokeModelSearch,
     refreshSessionsSection,
     refreshWorkspacesSection,
     onWorkspacesLoaded,
     onSessionsLoaded,
     openCreate = false,
 }) {
-    const modelSearchCache = createModelSearchCache(invokeModelSearch);
-    const wsPanel = $(article, '[data-settings-panel="workspaces"], [data-settings-panel="service"]');
+    const servicePanel = $(article, '[data-settings-panel="service"]');
+    const workspacePanel = $(article, '[data-settings-panel="workspaces"]');
     const sessionsPanel = $(article, '[data-settings-panel="sessions"]');
 
     /** @type {WorkspaceSummary[]} */
@@ -92,26 +103,20 @@ export function mountWorkspaceAndSessionSettings(article, {
     let cachedSessions = [];
     /** @type {Set<string>} */
     const knownSessionNames = new Set();
+    let currentSessionMode = "review";
+    /** @type {ReadonlyMap<string, ConfigEntryView> | null} */
+    let currentExecPolicyEntries = null;
 
-    /** @type {ReturnType<typeof attachModelCombobox> | null} */
-    let sessionModelCombobox = null;
-    /** @type {ReturnType<typeof attachModelCombobox> | null} */
-    let sessionSpawnCombobox = null;
-    /** @type {{ model: string, effort: string, childModel: string, persona: string, mode: string }} */
-    let currentSessionValues = { model: "", effort: "", childModel: "inherit", persona: "none", mode: "review" };
-    let lastSelectedComboboxModel = "";
-    let hasPersistedSessionModel = false;
-
-    const offWsCreate = wsPanel instanceof HTMLElement
-        ? wireWorkspaceCreateForm(wsPanel, {
+    const offWsCreate = servicePanel instanceof HTMLElement
+        ? wireWorkspaceCreateForm(servicePanel, {
             signal: getContext().signal,
             getKnownWorkspaceNames: () => cachedWorkspaces.map(({ name }) => name),
             runMutation,
         })
         : () => {};
 
-    const wsCollectionBar = wsPanel instanceof HTMLElement
-        ? mountCollectionBar(wsPanel, {
+    const wsCollectionBar = servicePanel instanceof HTMLElement
+        ? mountCollectionBar(servicePanel, {
             label: "workspaces",
             stateOptions: ARCHIVE_STATE_OPTIONS,
             initialState: "active",
@@ -120,8 +125,8 @@ export function mountWorkspaceAndSessionSettings(article, {
         })
         : null;
 
-    const sessCollectionBar = sessionsPanel instanceof HTMLElement
-        ? mountCollectionBar(sessionsPanel, {
+    const sessCollectionBar = workspacePanel instanceof HTMLElement
+        ? mountCollectionBar(workspacePanel, {
             label: "sessions",
             stateOptions: ARCHIVE_STATE_OPTIONS,
             initialState: "active",
@@ -130,64 +135,91 @@ export function mountWorkspaceAndSessionSettings(article, {
         })
         : null;
 
-    const effortSync = createModelEffortSync({
-        getSelect: () => {
-            const el = $(article, '[data-session-config-form] select[name="effort"]');
-            return el instanceof HTMLSelectElement ? el : null;
-        },
-        getCache: () => modelSearchCache,
-        getSelectedModel: () => sessionModelCombobox?.getValue() ?? "",
-        getSignal: () => getContext().signal,
-    });
-
-    const sessionModelBox = $(article, '[data-session-config-form] [data-model-combobox="model"]');
-    if (sessionModelBox instanceof HTMLElement) {
-        sessionModelCombobox = attachModelCombobox(sessionModelBox, {
-            getCache: () => modelSearchCache,
-            signal: getContext().signal,
-            onSelect: (selector, choice) => {
-                const effortField = $(article, '[data-session-config-form] select[name="effort"]');
-                if (effortField instanceof HTMLSelectElement) {
-                    const preferred = selector === lastSelectedComboboxModel ? effortField.value : "";
-                    lastSelectedComboboxModel = selector;
-                    effortSync.sync(selector, preferred, choice?.efforts, choice?.defaultEffort);
-                }
-            },
-        });
-    }
-
-    const sessionSpawnBox = $(article, '[data-session-config-form] [data-model-combobox="childModel"]');
-    if (sessionSpawnBox instanceof HTMLElement) {
-        sessionSpawnCombobox = attachModelCombobox(sessionSpawnBox, {
-            getCache: () => modelSearchCache,
-            includeInherit: true,
-            signal: getContext().signal,
-        });
-    }
-
     function focusCreateDisclosureIfRequested() {
         if (!openCreate) return;
-        if (wsPanel instanceof HTMLElement) {
-            const disclosure = $(wsPanel, 'details[data-family-disclosure="workspaces"]');
-            const input = $(wsPanel, 'form#workspace-create input[name="name"]');
+        if (servicePanel instanceof HTMLElement) {
+            const disclosure = $(servicePanel, 'details[data-family-disclosure="workspaces"]');
+            const input = $(servicePanel, 'form#workspace-create input[name="name"]');
             if (disclosure instanceof HTMLDetailsElement && !disclosure.hidden) {
                 disclosure.open = true;
                 if (input instanceof HTMLInputElement) input.focus();
             }
         }
-        if (sessionsPanel instanceof HTMLElement) {
-            const disclosure = $(sessionsPanel, 'details[data-family-disclosure="sessions"]');
-            const input = $(sessionsPanel, 'form#session-create input[name="name"]');
+        const addSessionHost = sessionsPanel ?? workspacePanel;
+        if (addSessionHost instanceof HTMLElement) {
+            const disclosure = $(addSessionHost, 'details[data-family-disclosure="sessions"]');
+            const input = $(addSessionHost, 'form#session-create input[name="name"]');
             if (disclosure instanceof HTMLDetailsElement && !disclosure.hidden) {
                 disclosure.open = true;
                 if (input instanceof HTMLInputElement) input.focus();
             }
         }
+    }
+
+    /**
+     * @param {"service" | "workspace"} scope
+     * @param {ReadonlyMap<string, ConfigEntryView> | null} entries
+     */
+    function renderExecPolicyForm(scope, entries) {
+        currentExecPolicyEntries = entries;
+        const form = $(article, "form[data-execution-policy-form]");
+        if (!(form instanceof HTMLFormElement)) return;
+        if (entries === null) {
+            form.hidden = true;
+            return;
+        }
+        const proposalsEl = $(form, 'select[name="PLURNK_SERVICE_PROPOSALS"]');
+        const maxTurnsEl = $(form, 'input[name="PLURNK_SERVICE_MAX_TURNS"]');
+        const maxCommandsEl = $(form, 'input[name="PLURNK_SERVICE_MAX_COMMANDS"]');
+        const resetBtn = $(form, "[data-exec-policy-reset]");
+        const saveBtn = $(form, "[data-exec-policy-save]");
+
+        const proposalsEntry = entries.get("PLURNK_SERVICE_PROPOSALS");
+        const maxTurnsEntry = entries.get("PLURNK_SERVICE_MAX_TURNS");
+        const maxCommandsEntry = entries.get("PLURNK_SERVICE_MAX_COMMANDS");
+
+        if (proposalsEl instanceof HTMLSelectElement) {
+            const val = proposalsEntry?.value || "review";
+            proposalsEl.value = ["review", "accept", "reject"].includes(val) ? val : "review";
+            proposalsEl.disabled = proposalsEntry ? !proposalsEntry.editable : false;
+        }
+        if (maxTurnsEl instanceof HTMLInputElement) {
+            maxTurnsEl.value = maxTurnsEntry?.value ?? "-1";
+            maxTurnsEl.disabled = maxTurnsEntry ? !maxTurnsEntry.editable : false;
+        }
+        if (maxCommandsEl instanceof HTMLInputElement) {
+            maxCommandsEl.value = maxCommandsEntry?.value ?? "-1";
+            maxCommandsEl.disabled = maxCommandsEntry ? !maxCommandsEntry.editable : false;
+        }
+
+        const anyEditable = EXEC_POLICY_KEYS.some(({ key }) => entries.get(key)?.editable !== false);
+        const anyScopedOverride = EXEC_POLICY_KEYS.some(({ key }) => {
+            const entry = entries.get(key);
+            return entry?.origin === scope && entry.editable;
+        });
+
+        if (resetBtn instanceof HTMLButtonElement) {
+            resetBtn.hidden = !anyScopedOverride;
+            resetBtn.disabled = !anyScopedOverride;
+        }
+        if (saveBtn instanceof HTMLButtonElement) {
+            saveBtn.disabled = !anyEditable;
+        }
+
+        the(form, {
+            "exec-policy-heading": scope === "workspace" ? "Workspace execution & approval policy" : "Execution & approval defaults",
+            "exec-policy-save-label": scope === "workspace" ? "Save workspace policy" : "Save defaults",
+            "exec-policy-reset-label": scope === "workspace" ? "Reset to inherited" : "Reset overrides",
+            "origin-proposals": formatConfigOrigin(proposalsEntry, scope),
+            "origin-max-turns": formatConfigOrigin(maxTurnsEntry, scope),
+            "origin-max-commands": formatConfigOrigin(maxCommandsEntry, scope),
+        });
+        form.hidden = false;
     }
 
     function renderWorkspacesTable() {
-        if (!(wsPanel instanceof HTMLElement) || !wsCollectionBar) return;
-        const tbody = $(wsPanel, "[data-workspaces-rows]");
+        if (!(servicePanel instanceof HTMLElement) || !wsCollectionBar) return;
+        const tbody = $(servicePanel, "[data-workspaces-rows]");
         if (!tbody) return;
         const ctx = getContext();
         const params = wsCollectionBar.getParams();
@@ -218,212 +250,31 @@ export function mountWorkspaceAndSessionSettings(article, {
                 "ws-row-current": ws.name === ctx.workspaceName ? "true" : "false",
             });
         });
-        the(wsPanel, { "collection-count": page.length });
+        the(servicePanel, { "collection-count": page.length });
     }
 
     /** @param {readonly WorkspaceSummary[]} [preloaded] */
-    async function loadWorkspacesSection(preloaded) {
-        if (!(wsPanel instanceof HTMLElement)) return;
+    async function loadServiceSection(preloaded) {
+        if (!(servicePanel instanceof HTMLElement)) return;
         const ctx = getContext();
-        const workspaces = preloaded !== undefined
-            ? [...preloaded]
-            : parseWorkspaceList(await managementAction("workspace.list", { includeArchived: true }, "", ctx.signal));
+        /** @type {(kind: string, params?: Record<string, unknown>, sig?: AbortSignal) => Promise<unknown>} */
+        const callDaemon = (kind, params = {}, sig = undefined) =>
+            managementAction(kind, params, "", sig ?? ctx.signal);
+        const [workspaces, configEntries] = await Promise.all([
+            preloaded !== undefined
+                ? Promise.resolve([...preloaded])
+                : managementAction("workspace.list", { includeArchived: true }, "", ctx.signal).then(parseWorkspaceList),
+            listConfigEntries(callDaemon, "service", ctx.signal),
+        ]);
         ctx.signal.throwIfAborted();
         cachedWorkspaces = workspaces;
         onWorkspacesLoaded?.(cachedWorkspaces);
-        const current = cachedWorkspaces.find(({ id, name }) =>
-            (ctx.workspaceId > 0 && id === ctx.workspaceId) || (ctx.workspaceName !== "" && name === ctx.workspaceName));
-        if (current) {
-            const wsArchived = current.archivedAt !== null;
-            if (wsArchived) article.dataset.workspaceArchived = "true";
-            else delete article.dataset.workspaceArchived;
-            const wsArchBtn = $(wsPanel, "[data-workspace-archive-btn]");
-            const wsUnarchBtn = $(wsPanel, "[data-workspace-unarchive-btn]");
-            if (wsArchBtn instanceof HTMLElement) wsArchBtn.hidden = wsArchived;
-            if (wsUnarchBtn instanceof HTMLElement) wsUnarchBtn.hidden = !wsArchived;
-        }
+        renderExecPolicyForm("service", configEntries);
         renderWorkspacesTable();
     }
 
-    function renderSessionsTable() {
-        if (!(sessionsPanel instanceof HTMLElement) || !sessCollectionBar) return;
-        const tbody = $(sessionsPanel, "[data-sessions-rows]");
-        if (!tbody) return;
-        const ctx = getContext();
-        const params = sessCollectionBar.getParams();
-        const stateFilter = typeof params.state === "string" ? params.state : "active";
-        const needle = typeof params.query === "string" ? params.query.trim().toLowerCase() : "";
-
-        const filtered = cachedSessions.filter((row) => {
-            if (stateFilter === "active" && row.archived) return false;
-            if (stateFilter === "archived" && !row.archived) return false;
-            if (!needle) return true;
-            const hay = `#${row.name}\n${row.name}\n${row.title ?? ""}\n${row.kind}\n${row.lifecycle}`.toLowerCase();
-            return hay.includes(needle);
-        });
-        const page = paginateLocalCollection(filtered, sessCollectionBar);
-        $.cloneEach(tbody, "#session-directory-row", page, (tr, row) => {
-            const label = row.title ? `${row.title} (#${row.name})` : `#${row.name}`;
-            const details = [
-                row.kind !== "root" ? row.kind : "",
-                row.parentName ? `parent: #${row.parentName}` : "",
-            ].filter(Boolean).join(" · ") || "root";
-            const sessPath = directoryPath({ kind: "session", workspace: ctx.workspaceName, session: row.name }) ?? "/";
-            the(tr, {
-                "sess-row-name": row.name,
-                "sess-row-label": label,
-                "sess-row-path": sessPath,
-                "sess-row-details": details,
-                "sess-row-state": row.archived ? "archived" : row.lifecycle,
-                "sess-row-archived": row.archived ? "true" : "false",
-                "sess-row-current": row.name === ctx.sessionName ? "true" : "false",
-                "session-kind": row.kind,
-            });
-        });
-        the(sessionsPanel, { "collection-count": page.length });
-    }
-
-    /**
-     * @param {unknown} sessionRes
-     * @param {readonly import("./session-models.js").ModelAliasEntry[]} aliases
-     * @param {readonly import("@plurnk/plurnk-contracts").ModelCatalogEntry[]} catalogItems
-     */
-    function renderSessionConfigControls(sessionRes, aliases, catalogItems) {
-        const form = $(article, "form[data-session-config-form]");
-        const effortSelect = form ? $(form, 'select[name="effort"]') : null;
-        const personaSelect = form ? $(form, 'select[name="persona"]') : null;
-        const modeSelect = form ? $(form, 'select[name="mode"]') : null;
-        if (!(form instanceof HTMLFormElement)
-            || !sessionModelCombobox
-            || !sessionSpawnCombobox
-            || !(effortSelect instanceof HTMLSelectElement)
-            || !(personaSelect instanceof HTMLSelectElement)
-            || !(modeSelect instanceof HTMLSelectElement)) {
-            return;
-        }
-        if (getContext().sessionName === null || !isRecord(sessionRes) || !Array.isArray(sessionRes.configOptions)) {
-            form.hidden = true;
-            return;
-        }
-        const modelOption = sessionRes.configOptions.find((entry) => isRecord(entry) && entry.configId === "model");
-        const thoughtOption = sessionRes.configOptions.find((entry) => isRecord(entry) && entry.configId === "thought_level");
-        const childOption = sessionRes.configOptions.find((entry) => isRecord(entry) && entry.configId === "child");
-        const personaOption = sessionRes.configOptions.find((entry) => isRecord(entry) && entry.configId === "persona");
-        const modeOption = sessionRes.configOptions.find((entry) => isRecord(entry) && entry.configId === "mode");
-
-        modelSearchCache.recordAliases(aliases);
-        modelSearchCache.recordCatalogItems(catalogItems);
-
-        const thoughtSupported = isRecord(thoughtOption)
-            ? flattenSelectOptions(thoughtOption.options).flatMap((entry) => typeof entry.value === "string" && entry.value ? [entry.value] : [])
-            : [];
-        const currentModel = isRecord(modelOption) && typeof modelOption.currentValue === "string" && modelOption.currentValue && modelOption.currentValue !== "none"
-            ? modelOption.currentValue
-            : "";
-        if (currentModel && thoughtSupported.length > 0) {
-            modelSearchCache.seedEfforts(currentModel, thoughtSupported);
-        }
-
-        const plurnkMeta = isRecord(sessionRes._meta) && isRecord(sessionRes._meta.plurnk) ? sessionRes._meta.plurnk : null;
-        const metaStatus = isRecord(plurnkMeta?.status) ? plurnkMeta.status : null;
-        hasPersistedSessionModel = metaStatus !== null && Object.hasOwn(metaStatus, "model")
-            ? metaStatus.model !== null
-            : Boolean(currentModel);
-
-        const resolvedModel = currentModel || (aliases.find((a) => a.active)?.alias ?? aliases[0]?.alias ?? "");
-        lastSelectedComboboxModel = resolvedModel;
-        sessionModelCombobox.setValue(resolvedModel);
-
-        const currentEffort = isRecord(thoughtOption) && typeof thoughtOption.currentValue === "string" ? thoughtOption.currentValue : "";
-        const resolvedEffort = effortSync.sync(resolvedModel, currentEffort);
-
-        const currentChild = isRecord(childOption) && typeof childOption.currentValue === "string" && childOption.currentValue
-            ? childOption.currentValue
-            : "inherit";
-        sessionSpawnCombobox.setValue(currentChild);
-
-        const rawPersonaOptions = isRecord(personaOption) ? flattenSelectOptions(personaOption.options) : [];
-        const personaChoices = rawPersonaOptions.length > 0
-            ? rawPersonaOptions.flatMap((entry) => {
-                if (typeof entry.value !== "string" || typeof entry.name !== "string") return [];
-                const desc = typeof entry.description === "string" && entry.description.length > 0 ? ` — ${entry.description}` : "";
-                return [{ value: entry.value, label: `${entry.name}${desc}` }];
-            })
-            : [{ value: "none", label: "None (default)" }];
-        const currentPersona = isRecord(personaOption) && typeof personaOption.currentValue === "string" && personaOption.currentValue
-            ? personaOption.currentValue
-            : "none";
-        $.cloneEach(personaSelect, "#setting-option", personaChoices, (optEl, choice) => {
-            the(optEl, { "option-value": choice.value, "option-label": choice.label, "option-disabled": null });
-        });
-        personaSelect.value = personaChoices.some((c) => c.value === currentPersona) ? currentPersona : "none";
-
-        const fallbackModes = [
-            { value: "review", label: "Ask before external mutations (review)" },
-            { value: "accept", label: "Auto-approve all operations (accept)" },
-            { value: "reject", label: "Deny gated operations (reject)" },
-        ];
-        const rawModeOptions = isRecord(modeOption) ? flattenSelectOptions(modeOption.options) : [];
-        const modeChoices = rawModeOptions.length > 0
-            ? rawModeOptions.flatMap((entry) =>
-                typeof entry.value === "string" && typeof entry.name === "string"
-                    ? [{ value: entry.value, label: `${entry.name} (${entry.value})` }]
-                    : [])
-            : fallbackModes;
-        $.cloneEach(modeSelect, "#setting-option", modeChoices, (optEl, choice) => {
-            the(optEl, { "option-value": choice.value, "option-label": choice.label, "option-disabled": null });
-        });
-        const currentMode = isRecord(modeOption) && typeof modeOption.currentValue === "string" && modeOption.currentValue
-            ? modeOption.currentValue
-            : "review";
-        const resolvedMode = modeChoices.some((c) => c.value === currentMode) ? currentMode : (modeChoices[0]?.value ?? "review");
-        modeSelect.value = resolvedMode;
-
-        currentSessionValues = {
-            model: resolvedModel,
-            effort: resolvedEffort,
-            childModel: currentChild,
-            persona: personaSelect.value,
-            mode: resolvedMode,
-        };
-        form.hidden = false;
-    }
-
-    async function hydrateSessionConfig() {
-        const ctx = getContext();
-        if (ctx.sessionName === null) {
-            renderSessionConfigControls(null, [], []);
-            return;
-        }
-        const callSession = (/** @type {string} */ kind, /** @type {Record<string, unknown>} */ params = {}) =>
-            managementAction(kind, params, `${ctx.workspaceId}#${ctx.sessionName}`, ctx.signal, {
-                workspaceId: ctx.workspaceId,
-            });
-        const [{ aliases, catalog }, sessionRes] = await Promise.all([
-            listModels(callSession),
-            callSession("session/options"),
-        ]);
-        ctx.signal.throwIfAborted();
-        renderSessionConfigControls(sessionRes, aliases, catalog.items);
-    }
-
-    async function loadSessionsSection() {
-        if (!(sessionsPanel instanceof HTMLElement)) return;
-        const ctx = getContext();
-        if (ctx.workspaceId <= 0) {
-            cachedSessions = [];
-            renderSessionsTable();
-            renderSessionConfigControls(null, [], []);
-            return;
-        }
-        const [sessionsRes] = await Promise.all([
-            managementAction("workspace.sessions", {
-                workspaceId: ctx.workspaceId,
-                includeArchived: true,
-            }, "", ctx.signal, { workspaceId: ctx.workspaceId }),
-            ctx.sessionName !== null ? hydrateSessionConfig() : Promise.resolve(),
-        ]);
-        ctx.signal.throwIfAborted();
+    /** @param {unknown} sessionsRes */
+    function ingestSessionsList(sessionsRes) {
         const rawRows = isRecord(sessionsRes) && Array.isArray(sessionsRes.sessions) ? sessionsRes.sessions : [];
         /** @type {Map<number, Record<string, unknown>>} */
         const rowById = new Map();
@@ -456,6 +307,142 @@ export function mountWorkspaceAndSessionSettings(article, {
         }
         cachedSessions = nextSessions.toSorted((a, b) => b.id - a.id);
         onSessionsLoaded?.(cachedSessions);
+    }
+
+    function renderSessionsTable() {
+        if (!(workspacePanel instanceof HTMLElement) || !sessCollectionBar) return;
+        const tbody = $(workspacePanel, "[data-sessions-rows]");
+        if (!tbody) return;
+        const ctx = getContext();
+        const params = sessCollectionBar.getParams();
+        const stateFilter = typeof params.state === "string" ? params.state : "active";
+        const needle = typeof params.query === "string" ? params.query.trim().toLowerCase() : "";
+
+        const filtered = cachedSessions.filter((row) => {
+            if (stateFilter === "active" && row.archived) return false;
+            if (stateFilter === "archived" && !row.archived) return false;
+            if (!needle) return true;
+            const hay = `#${row.name}\n${row.name}\n${row.title ?? ""}\n${row.kind}\n${row.lifecycle}`.toLowerCase();
+            return hay.includes(needle);
+        });
+        const page = paginateLocalCollection(filtered, sessCollectionBar);
+        $.cloneEach(tbody, "#session-directory-row", page, (tr, row) => {
+            const label = row.title ? `${row.title} (#${row.name})` : `#${row.name}`;
+            const details = [
+                row.kind !== "root" ? row.kind : "",
+                row.parentName ? `parent: #${row.parentName}` : "",
+            ].filter(Boolean).join(" · ") || "root";
+            const sessPath = directoryPath({ kind: "session", workspace: ctx.workspaceName, session: row.name }) ?? "/";
+            the(tr, {
+                "sess-row-name": row.name,
+                "sess-row-label": label,
+                "sess-row-path": sessPath,
+                "sess-row-details": details,
+                "sess-row-state": row.archived ? "archived" : row.lifecycle,
+                "sess-row-archived": row.archived ? "true" : "false",
+                "sess-row-current": row.name === ctx.sessionName ? "true" : "false",
+                "session-kind": row.kind,
+            });
+        });
+        the(workspacePanel, { "collection-count": page.length });
+    }
+
+    async function loadWorkspaceSection() {
+        if (!(workspacePanel instanceof HTMLElement)) return;
+        const ctx = getContext();
+        if (ctx.workspaceId <= 0) {
+            cachedSessions = [];
+            renderExecPolicyForm("workspace", null);
+            renderSessionsTable();
+            return;
+        }
+        /** @type {(kind: string, params?: Record<string, unknown>, sig?: AbortSignal) => Promise<unknown>} */
+        const callWorkspace = (kind, params = {}, sig = undefined) =>
+            managementAction(kind, params, "", sig ?? ctx.signal, { workspaceId: ctx.workspaceId });
+        const [workspacesRes, sessionsRes, configEntries] = await Promise.all([
+            managementAction("workspace.list", { includeArchived: true }, "", ctx.signal).catch(() => null),
+            managementAction("workspace.sessions", {
+                workspaceId: ctx.workspaceId,
+                includeArchived: true,
+            }, "", ctx.signal, { workspaceId: ctx.workspaceId }),
+            listConfigEntries(callWorkspace, "workspace", ctx.signal),
+        ]);
+        ctx.signal.throwIfAborted();
+        if (workspacesRes !== null) {
+            cachedWorkspaces = parseWorkspaceList(workspacesRes);
+            onWorkspacesLoaded?.(cachedWorkspaces);
+            const current = cachedWorkspaces.find(({ id, name }) =>
+                (ctx.workspaceId > 0 && id === ctx.workspaceId) || (ctx.workspaceName !== "" && name === ctx.workspaceName));
+            if (current) {
+                const wsArchived = current.archivedAt !== null;
+                if (wsArchived) article.dataset.workspaceArchived = "true";
+                else delete article.dataset.workspaceArchived;
+                const wsArchBtn = $(workspacePanel, "[data-workspace-archive-btn]");
+                const wsUnarchBtn = $(workspacePanel, "[data-workspace-unarchive-btn]");
+                if (wsArchBtn instanceof HTMLElement) wsArchBtn.hidden = wsArchived;
+                if (wsUnarchBtn instanceof HTMLElement) wsUnarchBtn.hidden = !wsArchived;
+            }
+        }
+        ingestSessionsList(sessionsRes);
+        renderExecPolicyForm("workspace", configEntries);
+        renderSessionsTable();
+    }
+
+    /** @param {unknown} sessionRes */
+    function renderSessionConfigControls(sessionRes) {
+        const form = $(article, "form[data-session-config-form]");
+        const modeSelect = form ? $(form, 'select[name="mode"]') : null;
+        if (!(form instanceof HTMLFormElement) || !(modeSelect instanceof HTMLSelectElement)) {
+            return;
+        }
+        if (getContext().sessionName === null || !isRecord(sessionRes) || !Array.isArray(sessionRes.configOptions)) {
+            form.hidden = true;
+            return;
+        }
+        const modeOption = sessionRes.configOptions.find((entry) => isRecord(entry) && entry.configId === "mode");
+        const fallbackModes = [
+            { value: "review", label: "Ask before external mutations (review)" },
+            { value: "accept", label: "Auto-approve all operations (accept)" },
+            { value: "reject", label: "Deny gated operations (reject)" },
+        ];
+        const rawModeOptions = isRecord(modeOption) ? flattenSelectOptions(modeOption.options) : [];
+        const modeChoices = rawModeOptions.length > 0
+            ? rawModeOptions.flatMap((entry) =>
+                typeof entry.value === "string" && typeof entry.name === "string"
+                    ? [{ value: entry.value, label: `${entry.name} (${entry.value})` }]
+                    : [])
+            : fallbackModes;
+        $.cloneEach(modeSelect, "#setting-option", modeChoices, (optEl, choice) => {
+            the(optEl, { "option-value": choice.value, "option-label": choice.label, "option-disabled": null });
+        });
+        const currentMode = isRecord(modeOption) && typeof modeOption.currentValue === "string" && modeOption.currentValue
+            ? modeOption.currentValue
+            : "review";
+        const resolvedMode = modeChoices.some((c) => c.value === currentMode) ? currentMode : (modeChoices[0]?.value ?? "review");
+        modeSelect.value = resolvedMode;
+        currentSessionMode = resolvedMode;
+        form.hidden = false;
+    }
+
+    async function loadSessionSection() {
+        if (!(sessionsPanel instanceof HTMLElement)) return;
+        const ctx = getContext();
+        if (ctx.workspaceId <= 0) {
+            cachedSessions = [];
+            renderSessionConfigControls(null);
+            return;
+        }
+        const [sessionsRes, sessionRes] = await Promise.all([
+            managementAction("workspace.sessions", {
+                workspaceId: ctx.workspaceId,
+                includeArchived: true,
+            }, "", ctx.signal, { workspaceId: ctx.workspaceId }),
+            ctx.sessionName !== null
+                ? managementAction("session/options", {}, `${ctx.workspaceId}#${ctx.sessionName}`, ctx.signal, { workspaceId: ctx.workspaceId })
+                : Promise.resolve(null),
+        ]);
+        ctx.signal.throwIfAborted();
+        ingestSessionsList(sessionsRes);
         const activeRow = ctx.sessionName !== null ? cachedSessions.find(({ name }) => name === ctx.sessionName) : null;
         if (activeRow) {
             const sessArchBtn = $(sessionsPanel, "[data-session-archive-btn]");
@@ -463,8 +450,66 @@ export function mountWorkspaceAndSessionSettings(article, {
             if (sessArchBtn instanceof HTMLElement) sessArchBtn.hidden = activeRow.archived;
             if (sessUnarchBtn instanceof HTMLElement) sessUnarchBtn.hidden = !activeRow.archived;
         }
-        renderSessionsTable();
+        renderSessionConfigControls(sessionRes);
     }
+
+    on(article, "submit", "form[data-execution-policy-form]", (event, form) => {
+        event.preventDefault();
+        if (!(form instanceof HTMLFormElement) || currentExecPolicyEntries === null) return;
+        const isWorkspaceScope = form.hasAttribute("data-workspace-policy-form");
+        const scope = isWorkspaceScope ? "workspace" : "service";
+        const data = new FormData(form);
+        const entries = currentExecPolicyEntries;
+        void runMutation(async () => {
+            const callTarget = (/** @type {string} */ kind, /** @type {Record<string, unknown>} */ params = {}) => invoke(kind, params);
+            const setFn = scope === "workspace" ? setWorkspaceConfig : setServiceConfig;
+            const unsetFn = scope === "workspace" ? unsetWorkspaceConfig : unsetServiceConfig;
+            /** @type {string[]} */
+            const summaries = [];
+            for (const { key, label } of EXEC_POLICY_KEYS) {
+                const entry = entries.get(key);
+                if (entry && !entry.editable) continue;
+                const rawVal = String(data.get(key) ?? "").trim();
+                const prevVal = entry?.value ?? "";
+                if (rawVal === "") {
+                    if (entry?.origin === scope) {
+                        await unsetFn(callTarget, key);
+                        summaries.push(`Reset ${label}`);
+                    }
+                    continue;
+                }
+                if (rawVal !== prevVal) {
+                    await setFn(callTarget, key, rawVal);
+                    summaries.push(`${label}: ${rawVal}`);
+                }
+            }
+            if (scope === "workspace") await refreshWorkspacesSection();
+            else await refreshWorkspacesSection();
+            return summaries.length > 0 ? `${summaries.join(" · ")}.` : "Policy unchanged.";
+        });
+    });
+
+    on(article, "click", "[data-exec-policy-reset]", (_event, btn) => {
+        const form = btn.closest("form[data-execution-policy-form]");
+        if (!(form instanceof HTMLFormElement) || currentExecPolicyEntries === null) return;
+        const scope = form.hasAttribute("data-workspace-policy-form") ? "workspace" : "service";
+        const entries = currentExecPolicyEntries;
+        void runMutation(async () => {
+            const callTarget = (/** @type {string} */ kind, /** @type {Record<string, unknown>} */ params = {}) => invoke(kind, params);
+            const unsetFn = scope === "workspace" ? unsetWorkspaceConfig : unsetServiceConfig;
+            /** @type {string[]} */
+            const resetLabels = [];
+            for (const { key, label } of EXEC_POLICY_KEYS) {
+                const entry = entries.get(key);
+                if (entry?.origin === scope && entry.editable) {
+                    await unsetFn(callTarget, key);
+                    resetLabels.push(label);
+                }
+            }
+            await refreshWorkspacesSection();
+            return resetLabels.length > 0 ? `Reset ${resetLabels.join(", ")}.` : "Nothing to reset.";
+        });
+    });
 
     on(article, "submit", "form#workspace-rename", (event, form) => {
         event.preventDefault();
@@ -704,7 +749,7 @@ export function mountWorkspaceAndSessionSettings(article, {
                 mutSignal,
                 { workspaceId: ctx.workspaceId },
             );
-            await refreshSessionsSection();
+            await refreshWorkspacesSection();
             return `#${targetSession}  ${operation === "archive" ? "archived" : "unarchived"}`;
         });
     });
@@ -741,46 +786,17 @@ export function mountWorkspaceAndSessionSettings(article, {
     on(article, "submit", "[data-session-config-form]", (event, form) => {
         event.preventDefault();
         if (!(form instanceof HTMLFormElement)) return;
-        sessionModelCombobox?.close();
-        sessionSpawnCombobox?.close();
-        const data = new FormData(form);
-        const selectedModel = String(data.get("model") ?? "").trim();
-        const selectedEffort = String(data.get("effort") ?? "").trim();
-        const selectedChild = String(data.get("childModel") ?? "inherit").trim() || "inherit";
-        const selectedPersona = String(data.get("persona") ?? "none").trim() || "none";
-        const selectedMode = String(data.get("mode") ?? "review").trim() || "review";
+        const selectedMode = String(new FormData(form).get("mode") ?? "review").trim() || "review";
         void runMutation(async () => {
             const callSession = (/** @type {string} */ kind, /** @type {Record<string, unknown>} */ params = {}) =>
                 invoke(kind, params, { requireSession: true });
-            /** @type {string[]} */
-            const summaries = [];
-            const modelChanged = Boolean(
-                selectedModel
-                && selectedModel !== "none"
-                && (selectedModel !== currentSessionValues.model || !hasPersistedSessionModel),
-            );
-            const effortChanged = Boolean(selectedEffort && selectedEffort !== currentSessionValues.effort);
-            if (modelChanged) {
-                const route = await sessionModel(callSession, selectedModel, selectedEffort || undefined);
-                summaries.push(`Model: ${modelLabel(route)}${route?.effort ? ` (${route.effort})` : ""}`);
-            } else if (effortChanged) {
-                const effRes = await sessionEffort(callSession, selectedEffort);
-                summaries.push(`Effort: ${effRes.effort ?? selectedEffort}`);
-            }
-            if (selectedChild !== currentSessionValues.childModel) {
-                const { currentValue } = await sessionConfigOption(callSession, "child", selectedChild);
-                summaries.push(`Child model: ${currentValue || selectedChild}`);
-            }
-            if (selectedPersona !== currentSessionValues.persona) {
-                const { currentValue } = await sessionConfigOption(callSession, "persona", selectedPersona);
-                summaries.push(`Persona: ${currentValue || selectedPersona}`);
-            }
-            if (selectedMode !== currentSessionValues.mode) {
+            if (selectedMode !== currentSessionMode) {
                 const { currentValue } = await sessionConfigOption(callSession, "mode", selectedMode);
-                summaries.push(`Approval policy: ${currentValue || selectedMode}`);
+                await refreshSessionsSection();
+                return `Approval policy: ${currentValue || selectedMode}.`;
             }
             await refreshSessionsSection();
-            return summaries.length > 0 ? `${summaries.join(" · ")}.` : "Session settings saved.";
+            return `Approval policy: ${currentSessionMode}.`;
         });
     });
 
@@ -788,16 +804,13 @@ export function mountWorkspaceAndSessionSettings(article, {
 
     return {
         renderSessionConfigControls,
-        hydrateSessionConfig,
-        loadWorkspacesSection,
-        loadSessionsSection,
+        loadServiceSection,
+        loadWorkspaceSection,
+        loadSessionSection,
         dispose() {
             offWsCreate();
             wsCollectionBar?.dispose();
             sessCollectionBar?.dispose();
-            effortSync.dispose();
-            sessionModelCombobox?.dispose();
-            sessionSpawnCombobox?.dispose();
         },
     };
 }

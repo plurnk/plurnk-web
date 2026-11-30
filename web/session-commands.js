@@ -283,7 +283,7 @@ export default function sessionCommands(main, actions) {
             }
             if (name === "persona") {
                 if (!args[0]) {
-                    navigateToSettings("sessions");
+                    navigateToSettings("personas", { scope: "session" });
                     return true;
                 }
                 const { currentValue, supported } = await sessionConfigOption(call, "persona", args[0]);
@@ -292,7 +292,7 @@ export default function sessionCommands(main, actions) {
             }
             if (name === "child") {
                 if (!args[0]) {
-                    navigateToSettings("sessions");
+                    navigateToSettings("models");
                     return true;
                 }
                 const { currentValue } = await sessionConfigOption(call, "child", args[0]);

@@ -2,54 +2,100 @@
 <template id="session-config-controls">
     <form data-session-config-form hidden>
         <fieldset data-bind="disabled:ws-settings-busy">
-            <div data-field-row="model-effort">
-                <div data-field data-model-field>
-                    <div data-field-header>
-                        <label for="session-config-model-input" data-i18n="model-label">Model</label>
-                        <a href="/settings/models" data-session-models-link data-bind="href:session-models-path" data-i18n="ws-settings-browse-models">Models →</a>
-                    </div>
-                    <div data-model-combobox="model">
-                        <input id="session-config-model-input" type="text" name="model" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="session-config-model-listbox" aria-label="Active session model" placeholder="Search alias or provider/model…" autocomplete="off" spellcheck="false">
-                        <ul id="session-config-model-listbox" role="listbox" aria-label="Active session model choices" data-combobox-list hidden></ul>
-                    </div>
-                </div>
-                <div data-field>
-                    <label for="session-config-effort-select" data-i18n="ws-settings-persona-effort-label">Reasoning effort</label>
-                    <select id="session-config-effort-select" name="effort" aria-label="Reasoning effort"></select>
-                </div>
-            </div>
-            <div data-field-row="session-extras">
-                <div data-field data-model-field>
-                    <label for="session-config-child-model-input" data-i18n="child-session-model">Child session model</label>
-                    <div data-model-combobox="childModel">
-                        <input id="session-config-child-model-input" type="text" name="childModel" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="session-config-child-model-listbox" aria-label="Child session model" placeholder="inherit, alias, or provider/model…" autocomplete="off" spellcheck="false">
-                        <ul id="session-config-child-model-listbox" role="listbox" aria-label="Child session model choices" data-combobox-list hidden></ul>
-                    </div>
-                </div>
-                <div data-field>
-                    <div data-field-header>
-                        <label for="session-config-persona-select" data-i18n="persona-label">Persona</label>
-                        <a href="/settings/personas" data-session-personas-link data-bind="href:session-personas-path" data-i18n="ws-settings-manage-personas">Personas →</a>
-                    </div>
-                    <select id="session-config-persona-select" name="persona" aria-label="Active session persona"></select>
-                </div>
+            <div data-field-row="session-mode-apply">
                 <div data-field>
                     <label for="session-config-mode-select" data-i18n="approval-policy">Approval policy</label>
                     <select id="session-config-mode-select" name="mode" aria-label="Approval policy"></select>
                 </div>
+                <button type="submit" data-session-mode-apply data-i18n="ws-settings-apply-persona">Apply to session</button>
             </div>
-            <footer>
-                <button type="submit" data-i18n="ws-settings-apply-persona">Apply to session</button>
+        </fieldset>
+    </form>
+</template>
+<template id="execution-policy-controls">
+    <form data-execution-policy-form hidden>
+        <fieldset data-bind="disabled:ws-settings-busy">
+            <h3 data-text="exec-policy-heading">Execution &amp; approval defaults</h3>
+            <div data-field-row="policy-triple">
+                <div data-field>
+                    <div data-field-header>
+                        <label for="exec-policy-proposals" data-i18n="approval-policy">Approval policy</label>
+                        <small data-text="origin-proposals"></small>
+                    </div>
+                    <select id="exec-policy-proposals" name="PLURNK_SERVICE_PROPOSALS" aria-label="Default approval policy">
+                        <option value="review" data-i18n="policy-review">Ask before external mutations (review)</option>
+                        <option value="accept" data-i18n="policy-accept">Auto-approve all operations (accept)</option>
+                        <option value="reject" data-i18n="policy-reject">Deny gated operations (reject)</option>
+                    </select>
+                </div>
+                <div data-field>
+                    <div data-field-header>
+                        <label for="exec-policy-max-turns" data-i18n="ws-settings-max-turns">Max turns</label>
+                        <small data-text="origin-max-turns"></small>
+                    </div>
+                    <input id="exec-policy-max-turns" type="number" name="PLURNK_SERVICE_MAX_TURNS" min="-1" step="1" aria-label="Max turns" placeholder="-1 (unlimited)">
+                </div>
+                <div data-field>
+                    <div data-field-header>
+                        <label for="exec-policy-max-commands" data-i18n="ws-settings-max-commands">Max commands</label>
+                        <small data-text="origin-max-commands"></small>
+                    </div>
+                    <input id="exec-policy-max-commands" type="number" name="PLURNK_SERVICE_MAX_COMMANDS" min="-1" step="1" aria-label="Max commands per turn" placeholder="-1 (unlimited)">
+                </div>
+            </div>
+            <footer data-config-form-footer>
+                <button type="button" data-exec-policy-reset hidden data-text="exec-policy-reset-label">Reset overrides</button>
+                <button type="submit" data-exec-policy-save data-text="exec-policy-save-label">Save defaults</button>
             </footer>
         </fieldset>
     </form>
 </template>
 <template id="workspace-settings-subsystems">
     <div data-settings-panels>
-        <section data-settings-panel="models" aria-label="Models" data-alias-count="0" data-catalog-count="0">
+        <section data-settings-panel="models" aria-label="Models" data-alias-count="0" data-catalog-count="0" data-panel-scope="service">
             <header data-panel-toolbar>
                 <h2><span aria-hidden="true" data-panel-glyph>🎲</span> <span data-i18n="ws-settings-tab-models">Models</span></h2>
             </header>
+            <form data-models-defaults-form hidden>
+                <fieldset data-bind="disabled:ws-settings-busy">
+                    <h3 data-text="models-defaults-heading">Service model defaults</h3>
+                    <div data-field-row="model-effort">
+                        <div data-field data-model-field>
+                            <div data-field-header>
+                                <label for="models-default-model-input" data-i18n="model-label">Default model</label>
+                                <small data-text="origin-default-model"></small>
+                            </div>
+                            <div data-model-combobox="modelsDefaultModel">
+                                <input id="models-default-model-input" type="text" name="model" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="models-default-model-listbox" aria-label="Default model" placeholder="Unset or search alias / provider/model…" autocomplete="off" spellcheck="false">
+                                <ul id="models-default-model-listbox" role="listbox" aria-label="Default model choices" data-combobox-list hidden></ul>
+                            </div>
+                        </div>
+                        <div data-field>
+                            <div data-field-header>
+                                <label for="models-default-effort-select" data-i18n="ws-settings-persona-effort-label">Reasoning effort</label>
+                                <small data-text="origin-default-effort"></small>
+                            </div>
+                            <select id="models-default-effort-select" name="effort" aria-label="Default reasoning effort"></select>
+                        </div>
+                    </div>
+                    <div data-field-row="models-child-apply">
+                        <div data-field data-model-field>
+                            <div data-field-header>
+                                <label for="models-default-child-input" data-i18n="child-session-model">Child session model</label>
+                                <small data-text="origin-default-child"></small>
+                            </div>
+                            <div data-model-combobox="modelsDefaultChild">
+                                <input id="models-default-child-input" type="text" name="childModel" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="models-default-child-listbox" aria-label="Default child session model" placeholder="Unset (inherit) or search alias / provider/model…" autocomplete="off" spellcheck="false">
+                                <ul id="models-default-child-listbox" role="listbox" aria-label="Default child session model choices" data-combobox-list hidden></ul>
+                            </div>
+                        </div>
+                        <div data-models-defaults-actions>
+                            <button type="button" data-models-defaults-reset hidden data-text="models-defaults-reset-label">Reset overrides</button>
+                            <button type="submit" data-models-defaults-save data-text="models-defaults-save-label">Save defaults</button>
+                        </div>
+                    </div>
+                </fieldset>
+            </form>
             <form data-models-session-form hidden>
                 <fieldset data-bind="disabled:ws-settings-busy">
                     <div data-field data-model-field>
@@ -62,6 +108,13 @@
                     <div data-field>
                         <label for="models-session-effort-select" data-i18n="ws-settings-persona-effort-label">Reasoning effort</label>
                         <select id="models-session-effort-select" name="effort" aria-label="Reasoning effort"></select>
+                    </div>
+                    <div data-field data-model-field>
+                        <label for="models-session-child-input" data-i18n="child-session-model">Child session model</label>
+                        <div data-model-combobox="modelsSessionChild">
+                            <input id="models-session-child-input" type="text" name="childModel" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="models-session-child-listbox" aria-label="Child session model" placeholder="inherit, alias, or provider/model…" autocomplete="off" spellcheck="false">
+                            <ul id="models-session-child-listbox" role="listbox" aria-label="Child session model choices" data-combobox-list hidden></ul>
+                        </div>
                     </div>
                     <button type="submit" data-models-apply data-i18n="apply">Apply</button>
                 </fieldset>
@@ -279,6 +332,17 @@
             <header data-panel-toolbar>
                 <h2><span aria-hidden="true" data-panel-glyph>🎭</span> <span data-i18n="ws-settings-tab-personas">Personas</span></h2>
             </header>
+            <form data-session-persona-form hidden>
+                <fieldset data-bind="disabled:ws-settings-busy">
+                    <div data-field-row="persona-session-apply">
+                        <div data-field>
+                            <label for="personas-session-select" data-i18n="persona-label">Active session persona</label>
+                            <select id="personas-session-select" name="persona" aria-label="Active session persona"></select>
+                        </div>
+                        <button type="submit" data-personas-apply data-i18n="apply">Apply</button>
+                    </div>
+                </fieldset>
+            </form>
             <details data-family-disclosure="personas">
                 <summary data-i18n="ws-settings-add-persona">+ Add persona</summary>
                 <form data-family-discover-form data-family="personas">
@@ -345,6 +409,66 @@
             <header data-panel-toolbar>
                 <h2><span aria-hidden="true" data-panel-glyph>📎</span> <span data-i18n="ws-settings-tab-files">Files</span></h2>
             </header>
+            <form data-members-policy-form hidden>
+                <fieldset data-bind="disabled:ws-settings-busy">
+                    <h3 data-i18n="ws-settings-files-policy-heading">File &amp; Git policy</h3>
+                    <div data-field-row="members-policy-grid">
+                        <div data-field>
+                            <div data-field-header>
+                                <label for="members-git-allowed" data-i18n="ws-settings-git-allowed">Git integration</label>
+                                <small data-text="origin-git-allowed"></small>
+                            </div>
+                            <select id="members-git-allowed" name="PLURNK_SERVICE_GIT_ALLOWED" aria-label="Git integration">
+                                <option value="1" data-i18n="ws-settings-git-allowed-yes">Permitted (1)</option>
+                                <option value="0" data-i18n="ws-settings-git-allowed-no">Denied (0)</option>
+                            </select>
+                        </div>
+                        <div data-field>
+                            <div data-field-header>
+                                <label for="members-git-auto" data-i18n="ws-settings-git-auto">Git tracked membership</label>
+                                <small data-text="origin-git-auto"></small>
+                            </div>
+                            <select id="members-git-auto" name="PLURNK_SERVICE_GIT_AUTO" aria-label="Git tracked membership">
+                                <option value="1" data-i18n="ws-settings-git-auto-yes">Include repository files (1)</option>
+                                <option value="0" data-i18n="ws-settings-git-auto-no">Explicit rules only (0)</option>
+                            </select>
+                        </div>
+                        <div data-field>
+                            <div data-field-header>
+                                <label for="members-file-create" data-i18n="ws-settings-file-create-scope">File creation scope</label>
+                                <small data-text="origin-file-create"></small>
+                            </div>
+                            <select id="members-file-create" name="PLURNK_SERVICE_FILE_CREATE_SCOPE" aria-label="File creation scope">
+                                <option value="none">none</option>
+                                <option value="root">root</option>
+                                <option value="namespace">namespace</option>
+                            </select>
+                        </div>
+                        <div data-field>
+                            <div data-field-header>
+                                <label for="members-model-scope" data-i18n="ws-settings-members-model-scope">Model membership scope</label>
+                                <small data-text="origin-members-model-scope"></small>
+                            </div>
+                            <select id="members-model-scope" name="PLURNK_SERVICE_MEMBERS_MODEL_SCOPE" aria-label="Model membership scope">
+                                <option value="none">none</option>
+                                <option value="root">root</option>
+                                <option value="namespace">namespace</option>
+                            </select>
+                        </div>
+                        <div data-field>
+                            <div data-field-header>
+                                <label for="members-files-items" data-i18n="ws-settings-files-items">Turn-0 file survey limit</label>
+                                <small data-text="origin-files-items"></small>
+                            </div>
+                            <input id="members-files-items" type="number" name="PLURNK_SERVICE_FILES_ITEMS" min="-1" step="1" aria-label="Turn-0 file survey limit" placeholder="-1 (whole survey)">
+                        </div>
+                    </div>
+                    <footer data-config-form-footer>
+                        <button type="button" data-members-policy-reset hidden data-i18n="ws-settings-reset-inherited">Reset to inherited</button>
+                        <button type="submit" data-members-policy-save data-i18n="ws-settings-save-file-policy">Save file policy</button>
+                    </footer>
+                </fieldset>
+            </form>
             <details data-family-disclosure="members">
                 <summary data-i18n="ws-settings-add-members">+ Add rules</summary>
                 <form data-members-save-form>
@@ -428,7 +552,7 @@
     </form>
 </template>
 <template id="workspace-model-alias-row">
-    <tr data-model-session-usable="false" data-alias-default="false">
+    <tr data-model-session-usable="false" data-alias-default="false" data-alias-removable="false">
         <th scope="row"><code data-text="alias-name">alias</code></th>
         <td><code data-text="alias-route">provider/model</code></td>
         <td data-text="alias-effort">Unspecified</td>
@@ -437,8 +561,8 @@
             <form data-model-alias-row-form>
                 <fieldset data-bind="disabled:ws-settings-busy">
                     <input type="hidden" name="alias" data-bind="value:alias-name">
-                    <button type="submit" name="operation" value="select" data-model-use-session data-i18n="ws-settings-use-in-session">Use in session</button>
-                    <button type="submit" name="operation" value="default" data-model-set-default data-i18n="ws-settings-set-default">Set default</button>
+                    <button type="submit" name="operation" value="primary" data-model-use-session data-text="alias-primary-label">Use in session</button>
+                    <button type="submit" name="operation" value="child" data-model-alias-child data-text="alias-child-label">Use as child</button>
                     <button type="submit" name="operation" value="remove" data-model-remove-alias data-i18n="ws-settings-remove">Remove</button>
                 </fieldset>
             </form>

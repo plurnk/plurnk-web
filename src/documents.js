@@ -28,8 +28,8 @@ export { BUG_REPORT_URL };
 export const BUILTIN_SECTION_META = Object.freeze({
     search: { label: "Search", glyph: "🔍", i18n: "search" },
     service: { label: "Service", glyph: "🐹", i18n: "ws-settings-tab-service" },
-    workspaces: { label: "Workspaces", glyph: "🗂️", i18n: "workspaces" },
-    sessions: { label: "Sessions", glyph: "💬", i18n: "sessions" },
+    workspaces: { label: "Workspace", glyph: "🗂️", i18n: "ws-settings-tab-workspace" },
+    sessions: { label: "Session", glyph: "💬", i18n: "ws-settings-tab-session" },
     models: { label: "Models", glyph: "🎲", i18n: "ws-settings-tab-models" },
     mcp: { label: "MCP", glyph: "🔌", i18n: "ws-settings-tab-mcp" },
     skills: { label: "Skills", glyph: "📚", i18n: "ws-settings-tab-skills" },
@@ -375,33 +375,52 @@ export default class Documents {
     }
 
     /**
-     * {§web-workspace-settings} {§web-workspace-creation} Render the Service Overview panel (`/settings/service`).
+     * {§web-session-creation} Render the shared `+ New session` disclosure.
+     * @param {string} workspaceName
+     * @param {boolean} openCreate
+     * @param {boolean} [hidden]
+     */
+    #sessionCreateDisclosure(workspaceName, openCreate, hidden = false) {
+        return `<details data-family-disclosure="sessions" data-settings-add-session${openCreate ? " open" : ""}${hidden ? " hidden" : ""}>`
+            + '<summary data-i18n="ws-settings-add-session">+ New session</summary>'
+            + '<form id="session-create" data-session-create-form>'
+            + '<fieldset data-bind="disabled:ws-settings-busy">'
+            + `<input type="hidden" name="workspace" value="${escapeHtml(workspaceName)}" data-bind="value:workspace-name">`
+            + '<input type="text" name="name" value="" placeholder="Session name (optional)" aria-label="Session name" autocomplete="off" spellcheck="false">'
+            + '<input type="text" name="title" value="" placeholder="Session title (optional)" aria-label="Session title" autocomplete="off">'
+            + '<footer><button type="submit" data-i18n="create-session">Create session</button></footer>'
+            + "</fieldset></form></details>";
+    }
+
+    /**
+     * {§web-workspace-settings} {§web-workspace-creation} Render the `Service` panel (`/settings/service`).
      * @param {boolean} openCreate
      */
     #servicePanel(openCreate) {
         const { createDisclosure, collection } = this.#workspaceDirectoryMarkup(openCreate, true);
         const statusFacts = '<dl data-service-facts aria-label="Service status">'
-            + '<dt data-service-version-term hidden>@plurnk/plurnk-service</dt><dd data-service-version-value hidden><code data-text="service-overview-version"></code></dd>'
+            + '<dt data-service-version-term hidden>@plurnk/plurnk-service</dt><dd data-service-version-value hidden><code data-text="service-status-version"></code></dd>'
             + `<dt>@plurnk/plurnk-web</dt><dd><code>${escapeHtml(WEB_VERSION)}</code></dd>`
             + '<dt data-i18n="ws-settings-project-folders">Project folders</dt><dd data-text="service-project-policy">Unrestricted</dd>'
             + "</dl>";
         return '<section id="service" data-settings-panel="service" aria-label="Service" data-collection-count="0">'
             + '<header data-panel-toolbar><h2><span aria-hidden="true" data-panel-glyph>🐹</span> <span data-i18n="ws-settings-tab-service">Service</span></h2></header>'
             + statusFacts
+            + '<div data-service-policy-outlet></div>'
             + createDisclosure
             + collection
             + "</section>";
     }
 
     /**
-     * {§web-workspace-settings} {§web-workspace-creation} {§web-workspace-rename} {§web-workspace-archive}
-     * Render the Workspaces Overview panel (`/settings/workspaces`).
+     * {§web-workspace-settings} {§web-workspace-rename} {§web-workspace-archive} {§web-session-creation} {§web-session-archive}
+     * Render the `Workspace` panel (`/settings/workspaces`).
      * @param {string} workspaceName
      * @param {string} sessionName
      * @param {boolean} openCreate
      */
     #workspacesPanel(workspaceName, sessionName, openCreate) {
-        const { createDisclosure, collection } = this.#workspaceDirectoryMarkup(openCreate, false);
+        const createSessionDisclosure = this.#sessionCreateDisclosure(workspaceName, openCreate, !workspaceName);
         const activeCard = `<section data-active-workspace-card aria-label="Current workspace"${workspaceName ? "" : " hidden"}>`
             + '<h3 data-i18n="current-workspace">Current workspace</h3>'
             + '<p data-settings-folder hidden><span role="img" aria-label="Project folder">🗂️</span> <code data-text="project-label"></code></p>'
@@ -418,31 +437,38 @@ export default class Documents {
             + `<input type="hidden" name="workspace" value="${escapeHtml(workspaceName)}" data-bind="value:workspace-name">`
             + "</form>"
             + "</section>";
-        return '<section id="workspaces" data-settings-panel="workspaces" aria-label="Workspaces" data-collection-count="0">'
-            + '<header data-panel-toolbar><h2><span aria-hidden="true" data-panel-glyph>🗂️</span> <span data-i18n="workspaces">Workspaces</span></h2></header>'
-            + createDisclosure
+        const sessionsCollection = `<div data-workspace-sessions-section${workspaceName ? "" : " hidden"}>`
+            + '<h3 data-i18n="sessions">Sessions</h3>'
+            + '<div data-collection-bar-outlet></div>'
+            + '<p data-sessions-empty data-i18n="no-sessions">No matching sessions.</p>'
+            + '<figure data-sessions-table-wrap>'
+            + '<table><thead><tr>'
+            + '<th scope="col" data-i18n="ws-settings-col-session">Session</th>'
+            + '<th scope="col" data-i18n="ws-settings-col-details">Details</th>'
+            + '<th scope="col" data-i18n="ws-settings-col-state">State</th>'
+            + '<th scope="col" data-i18n="ws-settings-col-actions">Actions</th>'
+            + '</tr></thead><tbody data-sessions-rows></tbody></table></figure>'
+            + "</div>";
+        const noWorkspaceNote = `<p data-no-active-workspace data-i18n="no-active-workspace"${workspaceName ? " hidden" : ""}>Select or create a workspace in <a href="/settings/service">Service</a> to manage workspace settings.</p>`;
+        return '<section id="workspaces" data-settings-panel="workspaces" aria-label="Workspace" data-collection-count="0">'
+            + '<header data-panel-toolbar><h2><span aria-hidden="true" data-panel-glyph data-text="panel-workspace-glyph">🗂️</span> <span data-i18n="ws-settings-tab-workspace">Workspace</span></h2></header>'
+            + noWorkspaceNote
             + activeCard
-            + collection
+            + '<div data-workspace-policy-outlet></div>'
+            + createSessionDisclosure
+            + sessionsCollection
             + "</section>";
     }
 
     /**
      * {§web-workspace-settings} {§web-session-creation} {§web-session-archive}
-     * Render the Sessions Overview panel (`/settings/sessions`).
+     * Render the `Session` panel (`/settings/sessions`).
      * @param {string} workspaceName
      * @param {string} sessionName
      * @param {boolean} openCreate
      */
     #sessionsPanel(workspaceName, sessionName, openCreate) {
-        const createDisclosure = `<details data-family-disclosure="sessions" data-settings-add-session${openCreate ? " open" : ""}>`
-            + '<summary data-i18n="ws-settings-add-session">+ New session</summary>'
-            + '<form id="session-create" data-session-create-form>'
-            + '<fieldset data-bind="disabled:ws-settings-busy">'
-            + `<input type="hidden" name="workspace" value="${escapeHtml(workspaceName)}" data-bind="value:workspace-name">`
-            + '<input type="text" name="name" value="" placeholder="Session name (optional)" aria-label="Session name" autocomplete="off" spellcheck="false">'
-            + '<input type="text" name="title" value="" placeholder="Session title (optional)" aria-label="Session title" autocomplete="off">'
-            + '<footer><button type="submit" data-i18n="create-session">Create session</button></footer>'
-            + "</fieldset></form></details>";
+        const createDisclosure = this.#sessionCreateDisclosure(workspaceName, openCreate, false);
         const activeCard = '<section data-active-session-card aria-label="Current session">'
             + `<h3 data-session-panel-heading><span data-i18n="current-session">Current session</span><span data-session-heading-handle${sessionName ? "" : " hidden"}> · <code data-text="session-heading-code">#${escapeHtml(sessionName)}</code></span></h3>`
             + '<p data-session-parent-line hidden><span data-i18n="parent-session">Parent:</span> <span data-session-parent-slot></span></p>'
@@ -463,20 +489,10 @@ export default class Documents {
             + `<p data-no-active-session data-i18n="no-active-session"${sessionName ? " hidden" : ""}>Open or create a session to configure session settings.</p>`
             + '<div data-session-config-outlet></div>'
             + "</section>";
-        const collection = '<div data-collection-bar-outlet></div>'
-            + '<p data-sessions-empty data-i18n="no-sessions">No matching sessions.</p>'
-            + '<figure data-sessions-table-wrap>'
-            + '<table><thead><tr>'
-            + '<th scope="col" data-i18n="ws-settings-col-session">Session</th>'
-            + '<th scope="col" data-i18n="ws-settings-col-details">Details</th>'
-            + '<th scope="col" data-i18n="ws-settings-col-state">State</th>'
-            + '<th scope="col" data-i18n="ws-settings-col-actions">Actions</th>'
-            + '</tr></thead><tbody data-sessions-rows></tbody></table></figure>';
-        return '<section id="sessions" data-settings-panel="sessions" aria-label="Sessions" data-collection-count="0">'
-            + '<header data-panel-toolbar><h2><span aria-hidden="true" data-panel-glyph>💬</span> <span data-i18n="sessions">Sessions</span></h2></header>'
+        return '<section id="sessions" data-settings-panel="sessions" aria-label="Session">'
+            + '<header data-panel-toolbar><h2><span aria-hidden="true" data-panel-glyph>💬</span> <span data-i18n="ws-settings-tab-session">Session</span></h2></header>'
             + createDisclosure
             + activeCard
-            + collection
             + "</section>";
     }
 
@@ -544,10 +560,9 @@ export default class Documents {
             + "</nav>";
 
         const subtabItems = subtabsForScope(activeScope).map((id) => {
-            const isOverview = id === "service" || id === "workspaces" || id === "sessions";
             const meta = BUILTIN_SECTION_META[id];
-            const label = isOverview ? "Overview" : meta.label;
-            const i18nKey = isOverview ? "overview" : meta.i18n;
+            const label = meta.label;
+            const i18nKey = meta.i18n;
             const glyphSlot = id === "workspaces"
                 ? '<span aria-hidden="true" data-tab-glyph data-text="subtab-workspace-glyph">☁️</span>'
                 : `<span aria-hidden="true" data-tab-glyph>${escapeHtml(meta.glyph)}</span>`;

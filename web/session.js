@@ -566,8 +566,8 @@ export default function observeSession(element, { main: suppliedMain = $("#main"
             connectedWithGrant = false;
             clearSendingTimer();
             reconnect.stop();
-            delivery?.controller.abort();
             agent.close();
+            delivery?.controller.abort();
             connection("signed-out", "Sign-in ended");
             the(connectionNotice, "connection-detail", "Sign-in was cleared. Sign in to connect to this session again.");
             availability();
@@ -579,9 +579,9 @@ export default function observeSession(element, { main: suppliedMain = $("#main"
         slate.pause();
         transcript.pause();
         resources.abort();
-        delivery?.controller.abort();
         cancellation?.abort();
         agent.close();
+        delivery?.controller.abort();
         connection("closed", "Not connected.");
     });
     const offPageShow = on.target(window, "pageshow", (event) => {
@@ -630,9 +630,9 @@ export default function observeSession(element, { main: suppliedMain = $("#main"
             slate.pause();
             transcript.pause();
             resources.abort();
-            delivery?.controller.abort();
             cancellation?.abort();
             agent.close();
+            delivery?.controller.abort();
         },
     };
 }

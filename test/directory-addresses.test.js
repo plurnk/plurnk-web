@@ -150,7 +150,14 @@ test("{§web-workspace-creation} {§web-session-creation} {§web-workspace-setti
     assert.equal(resolveSettingsScope("search", { workspace: "work", session: "s1" }), null);
     assert.equal(resolveSettingsScope("help", { workspace: "work", session: "s1" }), null);
     assert.equal(resolveSettingsScope("service", { workspace: "work", session: "s1" }), "service");
-    assert.equal(resolveSettingsScope("models", { workspace: "work", session: "s1" }), "service");
+    assert.equal(resolveSettingsScope("models", {}), "service");
+    assert.equal(resolveSettingsScope("models", { workspace: "work" }), "workspace");
+    assert.equal(resolveSettingsScope("models", { workspace: "work", session: "s1" }), "session");
+    assert.equal(resolveSettingsScope("models", { workspace: "work", session: "s1", scope: "workspace" }), "workspace");
+    assert.equal(resolveSettingsScope("models", { workspace: "work", session: "s1", scope: "service" }), "service");
+    assert.equal(resolveSettingsScope("personas", { workspace: "work", session: "s1" }), "workspace");
+    assert.equal(resolveSettingsScope("personas", { workspace: "work", session: "s1", scope: "session" }), "session");
+    assert.equal(resolveSettingsScope("personas", { workspace: "work", scope: "session" }), "workspace");
     assert.equal(resolveSettingsScope("workspaces", { workspace: "work", session: "s1" }), "workspace");
     assert.equal(resolveSettingsScope("schedule", { workspace: "work", session: "s1" }), "workspace");
     assert.equal(resolveSettingsScope("members", { workspace: "work", session: "s1" }), "workspace");
@@ -162,18 +169,28 @@ test("{§web-workspace-creation} {§web-session-creation} {§web-workspace-setti
     assert.equal(resolveSettingsScope("env", { workspace: "work", scope: "session" }), "workspace");
 
     assert.deepEqual(subtabsForScope("service"), ["service", "models", "personas", "skills", "mcp", "env"]);
-    assert.deepEqual(subtabsForScope("workspace"), ["workspaces", "schedule", "personas", "skills", "mcp", "env", "members"]);
-    assert.deepEqual(subtabsForScope("session"), ["sessions", "env"]);
+    assert.deepEqual(subtabsForScope("workspace"), ["workspaces", "models", "personas", "skills", "mcp", "env", "schedule", "members"]);
+    assert.deepEqual(subtabsForScope("session"), ["sessions", "models", "personas", "env"]);
 
+    assert.equal(subtabHref("models", "service", { workspace: "work", session: "s1" }), "/settings/models?workspace=work&session=s1&scope=service");
+    assert.equal(subtabHref("models", "workspace", { workspace: "work", session: "s1" }), "/settings/models?workspace=work&session=s1&scope=workspace");
+    assert.equal(subtabHref("models", "workspace", { workspace: "work" }), "/settings/models?workspace=work");
+    assert.equal(subtabHref("models", "session", { workspace: "work", session: "s1" }), "/settings/models?workspace=work&session=s1");
+    assert.equal(subtabHref("personas", "session", { workspace: "work", session: "s1" }), "/settings/personas?workspace=work&session=s1&scope=session");
     assert.equal(subtabHref("mcp", "service", { workspace: "work", session: "s1" }), "/settings/mcp?workspace=work&session=s1&scope=service");
     assert.equal(subtabHref("mcp", "workspace", { workspace: "work", session: "s1" }), "/settings/mcp?workspace=work&session=s1");
     assert.equal(subtabHref("env", "session", { workspace: "work", session: "s1" }), "/settings/env?workspace=work&session=s1&scope=session");
 
     assert.equal(scopeTargetHref("service", "mcp", { workspace: "work", session: "s1" }), "/settings/mcp?workspace=work&session=s1&scope=service");
+    assert.equal(scopeTargetHref("service", "models", { workspace: "work", session: "s1" }), "/settings/models?workspace=work&session=s1&scope=service");
     assert.equal(scopeTargetHref("service", "schedule", { workspace: "work", session: "s1" }), "/settings/service?workspace=work&session=s1");
     assert.equal(scopeTargetHref("workspace", "mcp", { workspace: "work", session: "s1" }), "/settings/mcp?workspace=work&session=s1");
-    assert.equal(scopeTargetHref("workspace", "models", { workspace: "work", session: "s1" }), "/settings/workspaces?workspace=work&session=s1");
+    assert.equal(scopeTargetHref("workspace", "models", { workspace: "work", session: "s1" }), "/settings/models?workspace=work&session=s1&scope=workspace");
+    assert.equal(scopeTargetHref("workspace", "personas", { workspace: "work", session: "s1" }), "/settings/personas?workspace=work&session=s1");
+    assert.equal(scopeTargetHref("workspace", "sessions", { workspace: "work", session: "s1" }), "/settings/workspaces?workspace=work&session=s1");
     assert.equal(scopeTargetHref("session", "mcp", { workspace: "work", session: "s1" }), "/settings/sessions?workspace=work&session=s1");
+    assert.equal(scopeTargetHref("session", "models", { workspace: "work", session: "s1" }), "/settings/models?workspace=work&session=s1");
+    assert.equal(scopeTargetHref("session", "personas", { workspace: "work", session: "s1" }), "/settings/personas?workspace=work&session=s1&scope=session");
     assert.equal(scopeTargetHref("session", "env", { workspace: "work", session: "s1" }), "/settings/env?workspace=work&session=s1&scope=session");
 });
 
