@@ -53,7 +53,7 @@ export function parseWorkspaceList(raw) {
 }
 
 /**
- * {§web-workspace-creation} Wire the inline `form#workspace-create` inside `/settings/workspaces` to create workspaces and a starter `session1` over `/acp`.
+ * {§web-workspace-creation} Wire `form#workspace-create` inside `/settings/workspaces?new=1` to create workspaces and a starter `session1` over `/acp`.
  * @param {HTMLElement} container
  * @param {{
  *   readonly signal: AbortSignal,

@@ -139,7 +139,7 @@ test("{§web-session-identity} {§web-workspace-folder} folder labels are compar
         workspacePath: "/~/~/project",
         sessionPath: "/~/~/project#session1",
         searchSettingsPath: "/settings/search?workspace=%7E%2Fproject&session=session1",
-        workspaceSettingsPath: "/settings/workspaces?workspace=%7E%2Fproject&session=session1",
+        workspaceSettingsPath: "/settings/workspaces?workspace=%7E%2Fproject",
         sessionSettingsPath: "/settings/sessions?workspace=%7E%2Fproject&session=session1",
         modelsSettingsPath: "/settings/models?workspace=%7E%2Fproject&session=session1",
         projectLabel: "",

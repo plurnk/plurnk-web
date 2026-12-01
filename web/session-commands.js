@@ -126,10 +126,15 @@ export default function sessionCommands(main, actions) {
     /**
      * @param {string} section
      * @param {Readonly<Record<string, string | null | undefined>>} [extra]
+     * @param {"service" | "workspace" | "session"} [targetScope]
      */
-    const navigateToSettings = (section, extra = undefined) => {
+    const navigateToSettings = (section, extra = undefined, targetScope = "session") => {
         const { workspaceName, sessionName } = readIdentity();
-        const targetPath = settingsPath(section, { workspace: workspaceName, session: sessionName, extra });
+        const targetPath = targetScope === "service"
+            ? settingsPath(section, { extra })
+            : targetScope === "workspace"
+                ? settingsPath(section, { workspace: workspaceName, extra })
+                : settingsPath(section, { workspace: workspaceName, session: sessionName, extra });
         if (!targetPath) throw new Error(`Invalid settings address: ${section}.`);
         if (actions.navigate) {
             actions.navigate(targetPath);
@@ -229,13 +234,10 @@ export default function sessionCommands(main, actions) {
                 const { parseFamilyCommand } = await import("@plurnk/plurnk-contracts");
                 const parsed = parseFamilyCommand(name, args);
                 if (parsed.sub === "list") {
-                    const scopePrefix = /** @type {string | undefined} */ (parsed.scopePrefix);
-                    const extra = scopePrefix === "service"
-                        ? { scope: "service" }
-                        : name === "env" && scopePrefix === "session"
-                            ? { scope: "session" }
-                            : undefined;
-                    navigateToSettings(name, extra);
+                    const scopePrefix = parsed.scopePrefix === "service" || parsed.scopePrefix === "session"
+                        ? parsed.scopePrefix
+                        : "workspace";
+                    navigateToSettings(name, undefined, scopePrefix);
                     return true;
                 }
                 let params = parsed.params;
@@ -283,7 +285,7 @@ export default function sessionCommands(main, actions) {
             }
             if (name === "persona") {
                 if (!args[0]) {
-                    navigateToSettings("personas", { scope: "session" });
+                    navigateToSettings("personas", undefined, "session");
                     return true;
                 }
                 const { currentValue, supported } = await sessionConfigOption(call, "persona", args[0]);
@@ -301,7 +303,7 @@ export default function sessionCommands(main, actions) {
             }
             if (name === "mode") {
                 if (!args[0]) {
-                    navigateToSettings("sessions");
+                    navigateToSettings("env", undefined, "session");
                     return true;
                 }
                 const { currentValue } = await sessionConfigOption(call, "mode", args[0]);
@@ -332,8 +334,12 @@ export default function sessionCommands(main, actions) {
                 showStatus(`Rolled back to ${to} (${restored} restored, ${skipped} skipped).`);
                 return true;
             }
-            if (name === "workspaces" || (name === "workspace" && !rest)) {
-                navigateToSettings("workspaces");
+            if (name === "workspaces") {
+                navigateToSettings("service", undefined, "service");
+                return true;
+            }
+            if (name === "workspace" && !rest) {
+                navigateToSettings("workspaces", undefined, "workspace");
                 return true;
             }
             if (name === "workspace") {
@@ -352,8 +358,12 @@ export default function sessionCommands(main, actions) {
                 if (targetPath) actions.navigate?.(targetPath);
                 return true;
             }
-            if (name === "sessions" || (name === "session" && !args[0])) {
-                navigateToSettings("sessions");
+            if (name === "sessions") {
+                navigateToSettings("workspaces", undefined, "workspace");
+                return true;
+            }
+            if (name === "session" && !args[0]) {
+                navigateToSettings("sessions", undefined, "session");
                 return true;
             }
             if (name === "session") {

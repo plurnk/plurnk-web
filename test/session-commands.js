@@ -225,7 +225,8 @@ export default async function verifySessionCommands({ t, withDaemon }) {
             await envPanel.waitFor({ state: "visible" });
             await page.waitForFunction(() => document.querySelector('#workspace-settings [data-settings-panel="env"] tr[data-env-alias="MY_VAR"]') !== null);
             const myVarRow = envPanel.locator('tbody tr[data-env-alias="MY_VAR"]');
-            assert.equal(await myVarRow.locator('[data-text="env-origin"]').textContent(), "session");
+            assert.equal(await envPanel.locator('section[data-env-scope-group="session"] tr[data-env-alias="MY_VAR"]').count(), 1);
+            assert.equal(await myVarRow.getAttribute("data-env-origin"), "session");
             assert.equal(await myVarRow.locator('[data-text="env-status"]').textContent(), "active");
             assert.doesNotMatch(await envPanel.textContent(), /top-secret-hello/u);
             await myVarRow.getByRole("button", { name: "Disable", exact: true }).click();

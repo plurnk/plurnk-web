@@ -1,5 +1,6 @@
 import { $, $$, on, the } from "on_the_money";
 import { EFFORTS } from "@plurnk/plurnk-contracts";
+import { resolveSettingsScope } from "../src/directory-addresses.js";
 import { attachModelCombobox } from "./combobox.js";
 import { createModelEffortSync } from "./effort-select.js";
 import { daemonPolicy } from "./endpoints.js";
@@ -7,10 +8,14 @@ import { populateEnvPanel } from "./env-panel.js";
 import {
     createModelSearchCache,
     flattenSelectOptions,
-    formatConfigOrigin,
     listConfigEntries,
+    listModelProviders,
     sessionConfigOption,
+    setServiceConfig,
+    setSessionConfig,
     setWorkspaceConfig,
+    unsetServiceConfig,
+    unsetSessionConfig,
     unsetWorkspaceConfig,
 } from "./session-models.js";
 import { isRecord } from "./session-translator.js";
@@ -30,7 +35,6 @@ import {
 
 const FAMILIES = /** @type {const} */ (["mcp", "skills", "schedule", "personas", "members"]);
 const DISCOVERABLE_FAMILIES = /** @type {const} */ (["mcp", "skills", "personas", "env"]);
-const MULTI_SCOPE_FAMILIES = new Set(["mcp", "skills", "personas", "env"]);
 const SHELL_VAR_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/u;
 const DEFAULT_FAMILY_SCOPES = /** @type {Readonly<Record<BrowsableFamily, readonly FamilyScope[]>>} */ ({
     mcp: ["service", "workspace"],
@@ -40,20 +44,12 @@ const DEFAULT_FAMILY_SCOPES = /** @type {Readonly<Record<BrowsableFamily, readon
     schedule: ["workspace"],
     members: ["workspace"],
 });
-const MEMBERS_POLICY_KEYS = /** @type {const} */ ([
-    { key: "PLURNK_SERVICE_GIT_ALLOWED", label: "Git integration", originSlot: "origin-git-allowed" },
-    { key: "PLURNK_SERVICE_GIT_AUTO", label: "Git tracked membership", originSlot: "origin-git-auto" },
-    { key: "PLURNK_SERVICE_FILE_CREATE_SCOPE", label: "File creation scope", originSlot: "origin-file-create" },
-    { key: "PLURNK_SERVICE_MEMBERS_MODEL_SCOPE", label: "Model membership scope", originSlot: "origin-members-model-scope" },
-    { key: "PLURNK_SERVICE_FILES_ITEMS", label: "Turn-0 file survey limit", originSlot: "origin-files-items" },
-]);
-const COLLECTION_LABELS = /** @type {Readonly<Record<BrowsableFamily, string>>} */ ({
+const COLLECTION_LABELS = /** @type {Readonly<Record<WorkspaceFamily, string>>} */ ({
     mcp: "MCP servers",
     skills: "skills",
     schedule: "schedules",
     personas: "personas",
     members: "member rules",
-    env: "environment variables",
 });
 
 /** @param {unknown} value @returns {value is WorkspaceFamily} */
@@ -354,10 +350,8 @@ function collapseEnclosingDisclosure(form) {
  *   readonly invokeModelSearch: (kind: string, params?: Record<string, unknown>, signal?: AbortSignal) => Promise<unknown>,
  *   readonly envPanel: Element | null,
  *   readonly activeFamily?: string,
- *   readonly initialScope?: FamilyScope,
  *   readonly onRenderScheduleList: (res: unknown) => void,
  *   readonly onRefreshSection: (section: WorkspaceFamily) => Promise<void>,
- *   readonly onRefreshEnv: () => Promise<void>,
  * }} host
  */
 export function mountFamilyAndEnvSections(article, {
@@ -369,16 +363,12 @@ export function mountFamilyAndEnvSections(article, {
     invokeModelSearch,
     envPanel,
     activeFamily,
-    initialScope,
     onRenderScheduleList,
     onRefreshSection,
-    onRefreshEnv,
 }) {
     const modelSearchCache = createModelSearchCache(invokeModelSearch);
     /** @type {BrowsableFamily} */
     const boundFamily = activeFamily === "env" || isWorkspaceFamily(activeFamily) ? activeFamily : "env";
-    /** @type {FamilyScope} */
-    let activeScope = initialScope ?? (getContext().workspaceId <= 0 && MULTI_SCOPE_FAMILIES.has(boundFamily) ? "service" : "workspace");
     /** @type {"service" | "workspace"} */
     let mcpOAuthScope = "workspace";
     /** @type {{ alias: string, scope: "service" | "workspace" } | null} */
@@ -389,13 +379,22 @@ export function mountFamilyAndEnvSections(article, {
     const candidateData = new WeakMap();
     /** @type {Map<BrowsableFamily, AbortController>} */
     const listLookups = new Map();
-    /** @type {Map<BrowsableFamily, ReturnType<typeof mountCollectionBar>>} */
+    /** @type {Map<WorkspaceFamily, ReturnType<typeof mountCollectionBar>>} */
     const collectionBars = new Map();
     /** @type {Map<DiscoverableFamily, ReturnType<typeof mountCandidatePager>>} */
     const candidatePagers = new Map();
     let currentSessionPersona = "none";
+    /** @type {unknown} */
+    let lastEnvRes = null;
     /** @type {ReadonlyMap<string, ConfigEntryView> | null} */
-    let currentMembersPolicyEntries = null;
+    let lastEnvConfigEntries = null;
+    /** @type {ReadonlySet<string>} */
+    let lastEditableConfigKeys = new Set();
+    /** @type {ReadonlySet<string>} */
+    let lastProviderCredentialKeys = new Set();
+    let envFilterQuery = "";
+    /** @type {import("./env-panel.js").EnvEditTarget | null} */
+    let editingEnvTarget = null;
 
     /** @param {BrowsableFamily} family @returns {readonly FamilyScope[]} */
     function availableScopesFor(family) {
@@ -413,35 +412,21 @@ export function mountFamilyAndEnvSections(article, {
 
     /** @param {BrowsableFamily} family @returns {FamilyScope} */
     function resolvedScopeFor(family) {
+        const ctx = getContext();
+        const depthScope = resolveSettingsScope(family, {
+            workspace: ctx.workspaceName || null,
+            session: ctx.sessionName,
+        }) ?? "workspace";
         const allowed = availableScopesFor(family);
-        if (allowed.includes(activeScope)) return activeScope;
+        if (allowed.includes(depthScope)) return depthScope;
         if (allowed.includes("workspace")) return "workspace";
         return allowed[0] ?? "workspace";
-    }
-
-    /** @param {BrowsableFamily} family */
-    function syncScopeControls(family = boundFamily) {
-        const allowed = availableScopesFor(family);
-        const scope = resolvedScopeFor(family);
-        if (family === boundFamily) activeScope = scope;
-        if (family === "env" && envPanel) {
-            const setSelect = $(article, 'form[data-env-set-form] select[name="scope"]');
-            if (setSelect instanceof HTMLSelectElement) {
-                for (const opt of setSelect.options) {
-                    const permitted = allowed.includes(/** @type {FamilyScope} */ (opt.value));
-                    opt.hidden = !permitted;
-                    opt.disabled = !permitted;
-                }
-                setSelect.value = scope;
-            }
-        }
     }
 
     const mcpSaveForm = $(article, "form[data-mcp-save-form]");
     if (mcpSaveForm) resetMcpSecretRows(mcpSaveForm);
     const mcpSecretsSetForm = $(article, "form[data-mcp-secrets-set-form]");
     if (mcpSecretsSetForm) resetMcpSecretRows(mcpSecretsSetForm);
-    syncScopeControls(boundFamily);
 
     /** @type {ReturnType<typeof attachModelCombobox> | null} */
     let personaModelCombobox = null;
@@ -481,14 +466,13 @@ export function mountFamilyAndEnvSections(article, {
         })
         : null;
 
-    for (const family of [...FAMILIES, /** @type {const} */ ("env")]) {
+    for (const family of FAMILIES) {
         const panel = $(article, `[data-settings-panel="${family}"]`);
         if (panel instanceof HTMLElement) {
             collectionBars.set(family, mountCollectionBar(panel, {
                 label: COLLECTION_LABELS[family],
                 onChange: () => {
-                    if (family === "env") void onRefreshEnv();
-                    else void onRefreshSection(family);
+                    void onRefreshSection(family);
                 },
                 signal: getContext().signal,
             }));
@@ -722,49 +706,8 @@ export function mountFamilyAndEnvSections(article, {
         form.hidden = false;
     }
 
-    /** @param {ReadonlyMap<string, ConfigEntryView> | null} entries */
-    function renderMembersPolicyForm(entries) {
-        currentMembersPolicyEntries = entries;
-        const form = $(article, "form[data-members-policy-form]");
-        if (!(form instanceof HTMLFormElement)) return;
-        if (entries === null) {
-            form.hidden = true;
-            return;
-        }
-        /** @type {Record<string, string>} */
-        const originUpdates = {};
-        for (const { key, originSlot } of MEMBERS_POLICY_KEYS) {
-            const entry = entries.get(key);
-            originUpdates[originSlot] = formatConfigOrigin(entry, "workspace");
-            const control = $(form, `[name="${key}"]`);
-            if (control instanceof HTMLSelectElement || control instanceof HTMLInputElement) {
-                if (entry?.value !== undefined && entry.value !== "") {
-                    control.value = entry.value;
-                }
-                control.disabled = entry ? !entry.editable : false;
-            }
-        }
-        const anyEditable = MEMBERS_POLICY_KEYS.some(({ key }) => entries.get(key)?.editable !== false);
-        const anyScopedOverride = MEMBERS_POLICY_KEYS.some(({ key }) => {
-            const entry = entries.get(key);
-            return entry?.origin === "workspace" && entry.editable;
-        });
-        const resetBtn = $(form, "[data-members-policy-reset]");
-        const saveBtn = $(form, "[data-members-policy-save]");
-        if (resetBtn instanceof HTMLButtonElement) {
-            resetBtn.hidden = !anyScopedOverride;
-            resetBtn.disabled = !anyScopedOverride;
-        }
-        if (saveBtn instanceof HTMLButtonElement) {
-            saveBtn.disabled = !anyEditable;
-        }
-        the(form, originUpdates);
-        form.hidden = false;
-    }
-
     /** @param {WorkspaceFamily} family */
     async function loadFamilySection(family) {
-        syncScopeControls(family);
         const scope = resolvedScopeFor(family);
         const ctx = getContext();
         listLookups.get(family)?.abort();
@@ -776,13 +719,10 @@ export function mountFamilyAndEnvSections(article, {
                 const params = bar ? bar.getParams() : {};
                 const mcpScope = scope === "service" ? "service" : "workspace";
                 const listScope = family === "personas" && scope === "session" ? "workspace" : scope;
-                const [res, sessionRes, membersConfig] = await Promise.all([
+                const [res, sessionRes] = await Promise.all([
                     invoke(`${listScope}.${family}.list`, params, { signal: req.signal }),
                     family === "personas" && scope === "session" && ctx.sessionName !== null
                         ? invoke("session/options", {}, { requireSession: true, signal: req.signal })
-                        : Promise.resolve(null),
-                    family === "members" && ctx.workspaceId > 0
-                        ? listConfigEntries((kind, p = {}, sig) => invoke(kind, p, { signal: sig }), "workspace", req.signal)
                         : Promise.resolve(null),
                     family === "mcp" ? loadMcpSecretsMap(mcpScope, req.signal) : Promise.resolve(),
                 ]);
@@ -791,9 +731,6 @@ export function mountFamilyAndEnvSections(article, {
                 if (applied.clamped && attempt === 0) continue;
                 if (family === "personas") {
                     renderSessionPersonaForm(sessionRes);
-                }
-                if (family === "members") {
-                    renderMembersPolicyForm(membersConfig);
                 }
                 renderFamilyList(family, res);
                 return;
@@ -804,29 +741,114 @@ export function mountFamilyAndEnvSections(article, {
         }
     }
 
+    /** @param {boolean} [focusEditor] */
+    function rerenderEnvPanel(focusEditor = false) {
+        if (!envPanel) return;
+        const scope = resolvedScopeFor("env");
+        populateEnvPanel(envPanel, lastEnvRes, scope, {
+            configEntries: lastEnvConfigEntries,
+            filterQuery: envFilterQuery,
+            editingTarget: editingEnvTarget,
+        });
+        if (focusEditor && editingEnvTarget !== null) {
+            for (const tr of $$(envPanel, 'tr[data-env-editing="true"]')) {
+                if (!(tr instanceof HTMLElement)) continue;
+                const control = tr.dataset.envInputMode === "enum"
+                    ? $(tr, "select[data-env-inline-select]")
+                    : $(tr, "input[data-env-inline-input]");
+                if (control instanceof HTMLElement) control.focus();
+                break;
+            }
+        }
+    }
+
     async function loadEnvSection() {
-        syncScopeControls("env");
         const scope = resolvedScopeFor("env");
         const ctx = getContext();
         listLookups.get("env")?.abort();
         const req = new AbortController();
         listLookups.set("env", req);
-        const bar = collectionBars.get("env");
         try {
-            for (let attempt = 0; attempt < 2; attempt += 1) {
-                const params = bar ? bar.getParams() : {};
-                const res = await invoke(`${scope}.env.list`, params, {
+            /** @type {import("./session-models.js").Action} */
+            const callCfg = (kind, params = {}, sig = req.signal) =>
+                invoke(kind, params, { signal: sig });
+            /** @type {import("./session-models.js").Action} */
+            const callSessionCfg = (kind, params = {}, sig = req.signal) =>
+                invoke(kind, params, { requireSession: true, signal: sig });
+
+            const [res, svcCfg, wsCfg, sessCfg, providers] = await Promise.all([
+                invoke(`${scope}.env.list`, { limit: 100 }, {
                     requireSession: scope === "session",
                     signal: req.signal,
-                });
-                if (req.signal.aborted || ctx.signal.aborted) return;
-                const applied = bar ? bar.applyResult(res) : { clamped: false };
-                if (applied.clamped && attempt === 0) continue;
-                if (envPanel) populateEnvPanel(envPanel, res, scope);
-                const envSectionEl = $(article, '[data-settings-panel="env"]');
-                if (envSectionEl instanceof HTMLElement) envSectionEl.dataset.panelScope = scope;
-                return;
+                }),
+                listConfigEntries(callCfg, "service", req.signal),
+                scope !== "service" && ctx.workspaceId > 0
+                    ? listConfigEntries(callCfg, "workspace", req.signal)
+                    : Promise.resolve(null),
+                scope === "session" && ctx.sessionName !== null && ctx.workspaceId > 0
+                    ? listConfigEntries(callSessionCfg, "session", req.signal)
+                    : Promise.resolve(null),
+                scope === "service"
+                    ? listModelProviders(callCfg, req.signal).catch(() => null)
+                    : Promise.resolve(null),
+            ]);
+            if (req.signal.aborted || ctx.signal.aborted) return;
+
+            /** @type {Map<string, ConfigEntryView> | null} */
+            let mergedCfg = null;
+            /** @type {Set<string>} */
+            const editableKeys = new Set();
+
+            if (scope === "service") {
+                if (svcCfg !== null) {
+                    mergedCfg = new Map(svcCfg);
+                    for (const entry of svcCfg.values()) {
+                        if (entry.editable) editableKeys.add(entry.key);
+                    }
+                }
+            } else if (scope === "workspace") {
+                if (svcCfg !== null || wsCfg !== null) {
+                    mergedCfg = new Map();
+                    for (const [key, entry] of svcCfg ?? []) {
+                        mergedCfg.set(key, { ...entry, editable: false });
+                    }
+                    for (const [key, entry] of wsCfg ?? []) {
+                        mergedCfg.set(key, entry);
+                        if (entry.editable) editableKeys.add(key);
+                    }
+                }
+            } else if (svcCfg !== null || wsCfg !== null || sessCfg !== null) {
+                mergedCfg = new Map();
+                for (const [key, entry] of svcCfg ?? []) {
+                    mergedCfg.set(key, { ...entry, editable: false });
+                }
+                for (const [key, entry] of wsCfg ?? []) {
+                    mergedCfg.set(key, { ...entry, editable: false });
+                }
+                for (const [key, entry] of sessCfg ?? []) {
+                    mergedCfg.set(key, entry);
+                    if (entry.editable) editableKeys.add(key);
+                }
             }
+
+            /** @type {Set<string>} */
+            const credKeys = new Set();
+            if (Array.isArray(providers)) {
+                for (const provider of providers) {
+                    for (const ck of provider.credentialKeys) {
+                        if (ck.editable) credKeys.add(ck.key);
+                    }
+                    if (provider.baseUrlKey?.editable) credKeys.add(provider.baseUrlKey.key);
+                }
+            }
+
+            lastEnvRes = res;
+            lastEnvConfigEntries = mergedCfg;
+            lastEditableConfigKeys = editableKeys;
+            lastProviderCredentialKeys = credKeys;
+            rerenderEnvPanel(false);
+            const envSectionEl = $(article, '[data-settings-panel="env"]');
+            if (envSectionEl instanceof HTMLElement) envSectionEl.dataset.panelScope = scope;
         } catch (error) {
             if (req.signal.aborted && !ctx.signal.aborted) return;
             throw error;
@@ -1094,23 +1116,101 @@ export function mountFamilyAndEnvSections(article, {
         });
     }
 
+    on(article, "input", "input[data-env-filter]", (_event, input) => {
+        if (!(input instanceof HTMLInputElement)) return;
+        envFilterQuery = input.value;
+        rerenderEnvPanel(false);
+    });
+
+    on(article, "click", "[data-env-inline-cancel]", () => {
+        editingEnvTarget = null;
+        rerenderEnvPanel(false);
+    });
+
     on(article, "submit", "[data-env-row-form]", (event, form) => {
         event.preventDefault();
         if (!(form instanceof HTMLFormElement) || !envPanel) return;
         const submitter = event instanceof SubmitEvent && event.submitter instanceof HTMLButtonElement ? event.submitter : null;
         const operation = submitter?.value ?? "";
-        if (operation !== "enable" && operation !== "disable" && operation !== "remove") return;
         const data = new FormData(form);
         const alias = String(data.get("alias") ?? "").trim();
+        const kind = data.get("kind") === "config" ? "config" : "subprocess";
         if (!alias) return;
+
+        if (operation === "override" || operation === "edit") {
+            editingEnvTarget = { alias, kind };
+            rerenderEnvPanel(true);
+            return;
+        }
+
         const listScope = resolvedScopeFor("env");
+        if (operation === "reset" && kind === "config") {
+            void runMutation(async () => {
+                const callTarget = (/** @type {string} */ action, /** @type {Record<string, unknown>} */ params = {}) =>
+                    invoke(action, params, { requireSession: listScope === "session" });
+                const unsetFn = listScope === "session"
+                    ? unsetSessionConfig
+                    : listScope === "workspace"
+                        ? unsetWorkspaceConfig
+                        : unsetServiceConfig;
+                await unsetFn(callTarget, alias);
+                if (editingEnvTarget?.alias === alias && editingEnvTarget.kind === "config") {
+                    editingEnvTarget = null;
+                }
+                await loadEnvSection();
+                return `${alias}  reset`;
+            });
+            return;
+        }
+
+        if (operation !== "enable" && operation !== "disable" && operation !== "remove") return;
         void runMutation(async () => {
             await invoke(`${listScope}.env.${operation}`, { alias }, {
                 requireSession: listScope === "session",
             });
+            if (editingEnvTarget?.alias === alias && editingEnvTarget.kind === "subprocess") {
+                editingEnvTarget = null;
+            }
             await loadEnvSection();
             const verbLabel = operation === "remove" ? "unset" : `${operation}d`;
             return `${alias}  ${verbLabel}`;
+        });
+    });
+
+    on(article, "submit", "[data-env-inline-form]", (event, form) => {
+        event.preventDefault();
+        if (!(form instanceof HTMLFormElement) || !envPanel || isBusy()) return;
+        const tr = form.closest("tr");
+        const data = new FormData(form);
+        const alias = String(data.get("alias") ?? "").trim();
+        const kind = data.get("kind") === "config" ? "config" : "subprocess";
+        if (!alias) return;
+        const isEnum = tr instanceof HTMLElement && tr.dataset.envInputMode === "enum";
+        const value = isEnum
+            ? String(data.get("enumValue") ?? "").trim()
+            : String(data.get("value") ?? "");
+        const targetScope = resolvedScopeFor("env");
+        void runMutation(async () => {
+            if (kind === "config") {
+                const callTarget = (/** @type {string} */ action, /** @type {Record<string, unknown>} */ params = {}) =>
+                    invoke(action, params, { requireSession: targetScope === "session" });
+                const setFn = targetScope === "session"
+                    ? setSessionConfig
+                    : targetScope === "workspace"
+                        ? setWorkspaceConfig
+                        : setServiceConfig;
+                await setFn(callTarget, alias, value.trim());
+                editingEnvTarget = null;
+                await loadEnvSection();
+                const isSecret = lastEnvConfigEntries?.get(alias)?.secret === true;
+                return isSecret ? `${alias}  saved` : `${alias}: ${value.trim()}.`;
+            }
+            await invoke(`${targetScope}.env.replace`, { alias, value }, {
+                requireSession: targetScope === "session",
+            });
+            editingEnvTarget = null;
+            await loadEnvSection();
+            return `${alias}  active`;
         });
     });
 
@@ -1119,7 +1219,6 @@ export function mountFamilyAndEnvSections(article, {
         if (!(form instanceof HTMLFormElement) || !envPanel) return;
         const aliasInput = $(form, 'input[name="alias"]');
         const valueInput = $(form, 'input[name="value"]');
-        const scopeSelect = $(form, 'select[name="scope"]');
         if (!(aliasInput instanceof HTMLInputElement) || !(valueInput instanceof HTMLInputElement)) return;
         const alias = aliasInput.value.trim();
         if (!alias) {
@@ -1128,27 +1227,47 @@ export function mountFamilyAndEnvSections(article, {
             return;
         }
         const value = valueInput.value;
-        const selected = scopeSelect instanceof HTMLSelectElement ? scopeSelect.value : resolvedScopeFor("env");
-        const allowed = availableScopesFor("env");
-        /** @type {FamilyScope} */
-        const targetScope = (selected === "service" || selected === "workspace" || selected === "session") && allowed.includes(selected)
-            ? selected
-            : resolvedScopeFor("env");
+        const targetScope = resolvedScopeFor("env");
+        const isConfigWrite = alias.startsWith("PLURNK_")
+            || lastEditableConfigKeys.has(alias)
+            || (targetScope === "service" && (alias === "TZ" || alias === "OPENAI_BASE_URL" || lastProviderCredentialKeys.has(alias)));
         void runMutation(async () => {
-            await invoke(`${targetScope}.env.replace`, { alias, value }, {
-                requireSession: targetScope === "session",
-            });
-            if (targetScope !== activeScope) activeScope = targetScope;
+            if (isConfigWrite) {
+                const callTarget = (/** @type {string} */ action, /** @type {Record<string, unknown>} */ params = {}) =>
+                    invoke(action, params, { requireSession: targetScope === "session" });
+                const setFn = targetScope === "session"
+                    ? setSessionConfig
+                    : targetScope === "workspace"
+                        ? setWorkspaceConfig
+                        : setServiceConfig;
+                await setFn(callTarget, alias, value.trim());
+            } else {
+                await invoke(`${targetScope}.env.replace`, { alias, value }, {
+                    requireSession: targetScope === "session",
+                });
+            }
             await loadEnvSection();
             aliasInput.value = "";
             valueInput.value = "";
+            valueInput.type = "password";
             collapseEnclosingDisclosure(form);
             return `${alias}  active`;
         });
     });
 
     on(article, "input", '[data-env-set-form] input[name="alias"]', (_event, target) => {
-        if (target instanceof HTMLInputElement) target.setCustomValidity("");
+        if (!(target instanceof HTMLInputElement)) return;
+        target.setCustomValidity("");
+        const form = target.closest("form[data-env-set-form]");
+        const valueInput = form ? $(form, 'input[name="value"]') : null;
+        if (valueInput instanceof HTMLInputElement) {
+            const trimmed = target.value.trim();
+            const knownEntry = lastEnvConfigEntries?.get(trimmed);
+            const nonSecret = knownEntry !== undefined
+                ? !knownEntry.secret
+                : (trimmed.startsWith("PLURNK_") && !trimmed.includes("_SECRET") && !trimmed.endsWith("_BEARER"));
+            valueInput.type = nonSecret ? "text" : "password";
+        }
     });
 
     on(article, "submit", "[data-session-persona-form]", (event, form) => {
@@ -1163,56 +1282,6 @@ export function mountFamilyAndEnvSections(article, {
             );
             await loadFamilySection("personas");
             return `Persona: ${currentValue || selectedPersona}.`;
-        });
-    });
-
-    on(article, "submit", "[data-members-policy-form]", (event, form) => {
-        event.preventDefault();
-        if (!(form instanceof HTMLFormElement) || isBusy() || currentMembersPolicyEntries === null) return;
-        const data = new FormData(form);
-        const entries = currentMembersPolicyEntries;
-        void runMutation(async () => {
-            const callWs = (/** @type {string} */ kind, /** @type {Record<string, unknown>} */ params = {}) => invoke(kind, params);
-            /** @type {string[]} */
-            const summaries = [];
-            for (const { key, label } of MEMBERS_POLICY_KEYS) {
-                const entry = entries.get(key);
-                if (entry && !entry.editable) continue;
-                const rawVal = String(data.get(key) ?? "").trim();
-                const prevVal = entry?.value ?? "";
-                if (rawVal === "") {
-                    if (entry?.origin === "workspace") {
-                        await unsetWorkspaceConfig(callWs, key);
-                        summaries.push(`Reset ${label.toLowerCase()}`);
-                    }
-                    continue;
-                }
-                if (rawVal !== prevVal) {
-                    await setWorkspaceConfig(callWs, key, rawVal);
-                    summaries.push(`${label}: ${rawVal}`);
-                }
-            }
-            await loadFamilySection("members");
-            return summaries.length > 0 ? `${summaries.join(" · ")}.` : "File policy unchanged.";
-        });
-    });
-
-    on(article, "click", "[data-members-policy-reset]", () => {
-        if (isBusy() || currentMembersPolicyEntries === null) return;
-        const entries = currentMembersPolicyEntries;
-        void runMutation(async () => {
-            const callWs = (/** @type {string} */ kind, /** @type {Record<string, unknown>} */ params = {}) => invoke(kind, params);
-            /** @type {string[]} */
-            const resetLabels = [];
-            for (const { key, label } of MEMBERS_POLICY_KEYS) {
-                const entry = entries.get(key);
-                if (entry?.origin === "workspace" && entry.editable) {
-                    await unsetWorkspaceConfig(callWs, key);
-                    resetLabels.push(label.toLowerCase());
-                }
-            }
-            await loadFamilySection("members");
-            return resetLabels.length > 0 ? `Reset ${resetLabels.join(", ")}.` : "Nothing to reset.";
         });
     });
 
@@ -1367,7 +1436,6 @@ export function mountFamilyAndEnvSections(article, {
                     : "";
             }
         }
-        syncScopeControls(boundFamily);
     }
 
     return {

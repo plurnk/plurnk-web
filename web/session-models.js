@@ -822,12 +822,22 @@ export function unsetWorkspaceConfig(call, key) {
     return call("workspace.config.unset", { key });
 }
 
+/** @param {Action} call @param {string} key @param {string} value */
+export function setSessionConfig(call, key, value) {
+    return call("session.config.set", { key, value });
+}
+
+/** @param {Action} call @param {string} key */
+export function unsetSessionConfig(call, key) {
+    return call("session.config.unset", { key });
+}
+
 /**
  * @typedef {{
  *   readonly key: string,
  *   readonly value: string,
  *   readonly secret: boolean,
- *   readonly origin: "default" | "host" | "service" | "workspace",
+ *   readonly origin: "default" | "host" | "service" | "workspace" | "session",
  *   readonly source: string,
  *   readonly editable: boolean,
  *   readonly shadows?: { readonly origin: string, readonly source: string, readonly value: string },
@@ -835,10 +845,10 @@ export function unsetWorkspaceConfig(call, key) {
  */
 
 /**
- * {§web-workspace-settings} List configuration entries for `service` or `workspace` scope.
+ * {§web-workspace-settings} List configuration entries for `service`, `workspace`, or `session` scope.
  * Returns `null` when the connected endpoint does not implement `*.config.list`.
  * @param {Action} call
- * @param {"service" | "workspace"} scope
+ * @param {"service" | "workspace" | "session"} scope
  * @param {AbortSignal} [signal]
  * @returns {Promise<ReadonlyMap<string, ConfigEntryView> | null>}
  */
@@ -860,7 +870,9 @@ export async function listConfigEntries(call, scope, signal) {
         if (typeof item !== "object" || item === null || Array.isArray(item)) continue;
         const e = /** @type {Record<string, unknown>} */ (item);
         if (typeof e.key !== "string" || e.key.length === 0) continue;
-        const origin = e.origin === "host" || e.origin === "service" || e.origin === "workspace" ? e.origin : "default";
+        const origin = e.origin === "host" || e.origin === "service" || e.origin === "workspace" || e.origin === "session"
+            ? e.origin
+            : "default";
         const rawShadows = typeof e.shadows === "object" && e.shadows !== null && !Array.isArray(e.shadows)
             ? /** @type {Record<string, unknown>} */ (e.shadows)
             : null;
@@ -887,7 +899,7 @@ export async function listConfigEntries(call, scope, signal) {
 /**
  * Format concise provenance note for a scoped configuration entry.
  * @param {ConfigEntryView | undefined} entry
- * @param {"service" | "workspace"} scope
+ * @param {"service" | "workspace" | "session"} scope
  * @returns {string}
  */
 export function formatConfigOrigin(entry, scope) {
@@ -900,8 +912,10 @@ export function formatConfigOrigin(entry, scope) {
             const shadowedVal = entry.shadows.value || "unset";
             return `Override (shadows ${entry.shadows.origin}: ${shadowedVal})`;
         }
+        if (scope === "session") return "Session override";
         return scope === "workspace" ? "Workspace override" : "Service override";
     }
+    if (entry.origin === "workspace") return `Inherited from Workspace (${entry.value || "unset"})`;
     if (entry.origin === "service") return `Inherited from Service (${entry.value || "unset"})`;
     if (entry.origin === "host") return `Inherited from Host (${entry.value || "unset"})`;
     return "Default";

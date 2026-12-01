@@ -1,55 +1,4 @@
-<!-- {§web-workspace-settings} Dedicated settings page templates for session policy, models, MCP, skills, schedules, personas, members, env, and help. -->
-<template id="session-config-controls">
-    <form data-session-config-form hidden>
-        <fieldset data-bind="disabled:ws-settings-busy">
-            <div data-field-row="session-mode-apply">
-                <div data-field>
-                    <label for="session-config-mode-select" data-i18n="approval-policy">Approval policy</label>
-                    <select id="session-config-mode-select" name="mode" aria-label="Approval policy"></select>
-                </div>
-                <button type="submit" data-session-mode-apply data-i18n="ws-settings-apply-persona">Apply to session</button>
-            </div>
-        </fieldset>
-    </form>
-</template>
-<template id="execution-policy-controls">
-    <form data-execution-policy-form hidden>
-        <fieldset data-bind="disabled:ws-settings-busy">
-            <h3 data-text="exec-policy-heading">Execution &amp; approval defaults</h3>
-            <div data-field-row="policy-triple">
-                <div data-field>
-                    <div data-field-header>
-                        <label for="exec-policy-proposals" data-i18n="approval-policy">Approval policy</label>
-                        <small data-text="origin-proposals"></small>
-                    </div>
-                    <select id="exec-policy-proposals" name="PLURNK_SERVICE_PROPOSALS" aria-label="Default approval policy">
-                        <option value="review" data-i18n="policy-review">Ask before external mutations (review)</option>
-                        <option value="accept" data-i18n="policy-accept">Auto-approve all operations (accept)</option>
-                        <option value="reject" data-i18n="policy-reject">Deny gated operations (reject)</option>
-                    </select>
-                </div>
-                <div data-field>
-                    <div data-field-header>
-                        <label for="exec-policy-max-turns" data-i18n="ws-settings-max-turns">Max turns</label>
-                        <small data-text="origin-max-turns"></small>
-                    </div>
-                    <input id="exec-policy-max-turns" type="number" name="PLURNK_SERVICE_MAX_TURNS" min="-1" step="1" aria-label="Max turns" placeholder="-1 (unlimited)">
-                </div>
-                <div data-field>
-                    <div data-field-header>
-                        <label for="exec-policy-max-commands" data-i18n="ws-settings-max-commands">Max commands</label>
-                        <small data-text="origin-max-commands"></small>
-                    </div>
-                    <input id="exec-policy-max-commands" type="number" name="PLURNK_SERVICE_MAX_COMMANDS" min="-1" step="1" aria-label="Max commands per turn" placeholder="-1 (unlimited)">
-                </div>
-            </div>
-            <footer data-config-form-footer>
-                <button type="button" data-exec-policy-reset hidden data-text="exec-policy-reset-label">Reset overrides</button>
-                <button type="submit" data-exec-policy-save data-text="exec-policy-save-label">Save defaults</button>
-            </footer>
-        </fieldset>
-    </form>
-</template>
+<!-- {§web-workspace-settings} Dedicated settings page templates for models, MCP, skills, schedules, personas, members, env, and help. -->
 <template id="workspace-settings-subsystems">
     <div data-settings-panels>
         <section data-settings-panel="models" aria-label="Models" data-alias-count="0" data-catalog-count="0" data-panel-scope="service">
@@ -123,6 +72,7 @@
                 <summary><span aria-hidden="true">🔑</span> <span data-i18n="ws-settings-providers-heading">Providers &amp; API keys</span> <small data-text="providers-ready-summary"></small></summary>
                 <div data-providers-list></div>
             </details>
+            <h3 data-models-aliases-heading data-i18n="model-aliases">Model aliases</h3>
             <details data-family-disclosure="model-alias">
                 <summary data-i18n="ws-settings-add-alias">+ Add alias</summary>
                 <form data-model-alias-save-form>
@@ -409,66 +359,6 @@
             <header data-panel-toolbar>
                 <h2><span aria-hidden="true" data-panel-glyph>📎</span> <span data-i18n="ws-settings-tab-files">Files</span></h2>
             </header>
-            <form data-members-policy-form hidden>
-                <fieldset data-bind="disabled:ws-settings-busy">
-                    <h3 data-i18n="ws-settings-files-policy-heading">File &amp; Git policy</h3>
-                    <div data-field-row="members-policy-grid">
-                        <div data-field>
-                            <div data-field-header>
-                                <label for="members-git-allowed" data-i18n="ws-settings-git-allowed">Git integration</label>
-                                <small data-text="origin-git-allowed"></small>
-                            </div>
-                            <select id="members-git-allowed" name="PLURNK_SERVICE_GIT_ALLOWED" aria-label="Git integration">
-                                <option value="1" data-i18n="ws-settings-git-allowed-yes">Permitted (1)</option>
-                                <option value="0" data-i18n="ws-settings-git-allowed-no">Denied (0)</option>
-                            </select>
-                        </div>
-                        <div data-field>
-                            <div data-field-header>
-                                <label for="members-git-auto" data-i18n="ws-settings-git-auto">Git tracked membership</label>
-                                <small data-text="origin-git-auto"></small>
-                            </div>
-                            <select id="members-git-auto" name="PLURNK_SERVICE_GIT_AUTO" aria-label="Git tracked membership">
-                                <option value="1" data-i18n="ws-settings-git-auto-yes">Include repository files (1)</option>
-                                <option value="0" data-i18n="ws-settings-git-auto-no">Explicit rules only (0)</option>
-                            </select>
-                        </div>
-                        <div data-field>
-                            <div data-field-header>
-                                <label for="members-file-create" data-i18n="ws-settings-file-create-scope">File creation scope</label>
-                                <small data-text="origin-file-create"></small>
-                            </div>
-                            <select id="members-file-create" name="PLURNK_SERVICE_FILE_CREATE_SCOPE" aria-label="File creation scope">
-                                <option value="none">none</option>
-                                <option value="root">root</option>
-                                <option value="namespace">namespace</option>
-                            </select>
-                        </div>
-                        <div data-field>
-                            <div data-field-header>
-                                <label for="members-model-scope" data-i18n="ws-settings-members-model-scope">Model membership scope</label>
-                                <small data-text="origin-members-model-scope"></small>
-                            </div>
-                            <select id="members-model-scope" name="PLURNK_SERVICE_MEMBERS_MODEL_SCOPE" aria-label="Model membership scope">
-                                <option value="none">none</option>
-                                <option value="root">root</option>
-                                <option value="namespace">namespace</option>
-                            </select>
-                        </div>
-                        <div data-field>
-                            <div data-field-header>
-                                <label for="members-files-items" data-i18n="ws-settings-files-items">Turn-0 file survey limit</label>
-                                <small data-text="origin-files-items"></small>
-                            </div>
-                            <input id="members-files-items" type="number" name="PLURNK_SERVICE_FILES_ITEMS" min="-1" step="1" aria-label="Turn-0 file survey limit" placeholder="-1 (whole survey)">
-                        </div>
-                    </div>
-                    <footer data-config-form-footer>
-                        <button type="button" data-members-policy-reset hidden data-i18n="ws-settings-reset-inherited">Reset to inherited</button>
-                        <button type="submit" data-members-policy-save data-i18n="ws-settings-save-file-policy">Save file policy</button>
-                    </footer>
-                </fieldset>
-            </form>
             <details data-family-disclosure="members">
                 <summary data-i18n="ws-settings-add-members">+ Add rules</summary>
                 <form data-members-save-form>
@@ -515,8 +405,8 @@
                 <div data-candidate-pager-outlet></div>
                 <div data-ws-env-form-outlet></div>
             </details>
-            <div data-collection-bar-outlet></div>
-            <p data-env-empty data-i18n="ws-settings-env-empty">No environment variables configured.</p>
+            <input type="search" data-env-filter aria-label="Filter environment variables" placeholder="Filter environment variables…" autocomplete="off" spellcheck="false">
+            <p data-env-empty data-i18n="ws-settings-env-empty">No matching environment variables.</p>
             <div data-ws-env-outlet></div>
         </section>
         <section data-settings-panel="help" aria-label="Help">
