@@ -235,7 +235,7 @@ export function workspaceIdentity({ name, projectLabel }, session) {
         workspacePath,
         sessionPath,
         searchSettingsPath: settingsPath("search", { workspace: name, session }) ?? "/settings/search",
-        workspaceSettingsPath: settingsPath("workspaces", { workspace: name, session }) ?? "/settings/workspaces",
+        workspaceSettingsPath: settingsPath("workspaces", { workspace: name }) ?? "/settings/workspaces",
         sessionSettingsPath: settingsPath("sessions", { workspace: name, session }) ?? "/settings/sessions",
         modelsSettingsPath: settingsPath("models", { workspace: name, session }) ?? "/settings/models",
         projectLabel: namedFolder ? projectLabel : "",

@@ -40,9 +40,9 @@ export function buildPreseededSessionDocument(documents, template, {
     const encodedSess = encodeURIComponent(sessionName);
     const sessionPath = `/~/${encodedWs}#${encodedSess}`;
     const searchSettingsHref = `/settings/search?workspace=${encodedWs}&amp;session=${encodedSess}`;
-    const wsSettingsHref = `/settings/workspaces?workspace=${encodedWs}&amp;session=${encodedSess}`;
+    const wsSettingsHref = `/settings/workspaces?workspace=${encodedWs}`;
     const sessionSettingsHref = `/settings/sessions?workspace=${encodedWs}&amp;session=${encodedSess}`;
-    const newSessionHref = `/settings/sessions?workspace=${encodedWs}&amp;session=${encodedSess}&amp;new=1`;
+    const newSessionHref = `/settings/sessions?workspace=${encodedWs}&amp;new=1`;
     const modelsSettingsHref = `/settings/models?workspace=${encodedWs}&amp;session=${encodedSess}`;
 
     const sessionMain = readTemplateInner(template, "workspace-session-main")
@@ -286,20 +286,22 @@ export default async function conversationFixture(entryURL = new URL("./conversa
             }
             const wsName = parsed.searchParams.get("workspace") ?? "";
             const sessName = parsed.searchParams.get("session");
-            const scopeParam = parsed.searchParams.get("scope") ?? undefined;
+            const openCreate = parsed.searchParams.get("new") === "1";
             const validSession = !sessName || sessName === "session1" || sessName === "user" || sessName === "ops";
-            const validWorkspace = wsName === "conversation" || wsName === "sandbox" || (wsName === "" && (rawSec === "service" || rawSec === "models" || rawSec === "help" || rawSec === "search" || scopeParam === "service"));
+            const serviceSections = new Set(["service", "models", "personas", "skills", "mcp", "env", "help", "search"]);
+            const validWorkspace = wsName === "conversation"
+                || wsName === "sandbox"
+                || (wsName === "" && (serviceSections.has(rawSec) || (rawSec === "workspaces" && openCreate)));
             if (!validWorkspace || !validSession) {
                 response.writeHead(404, { ...privateHeaders, "content-type": "text/plain" });
                 response.end("Not found");
                 return;
             }
-            const wsIdAttr = wsName === "sandbox" ? ' data-workspace-id="8"' : wsName === "conversation" ? ' data-workspace-id="7"' : ' data-workspace-id="7"';
+            const wsIdAttr = wsName === "sandbox" ? ' data-workspace-id="8"' : wsName === "conversation" ? ' data-workspace-id="7"' : "";
             const body = documents.settings(rawSec, {
                 workspace: wsName,
                 session: sessName,
-                scope: scopeParam,
-                openCreate: parsed.searchParams.get("new") === "1",
+                openCreate,
             })
                 .toString()
                 .replace('<main id="main" data-page="settings"', `<main id="main" data-page="settings"${wsIdAttr}`);

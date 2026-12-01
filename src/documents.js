@@ -345,23 +345,12 @@ export default class Documents {
     }
 
     /**
-     * {§web-workspace-creation} Render the shared `+ New workspace` disclosure and workspaces directory collection.
-     * @param {boolean} openCreate
-     * @param {boolean} includeHeading
+     * {§web-workspace-settings} Render the `Service` panel (`/settings/service`).
      */
-    #workspaceDirectoryMarkup(openCreate, includeHeading) {
-        const projectControls = '<label data-project-folder-toggle><input type="checkbox" name="useProjectFolder" value="1" data-toggle-project-folder> <span data-i18n="project-folder">Project folder</span></label>'
-            + '<input type="text" name="projectRoot" value="" placeholder="/path/to/project" aria-label="Project path" data-project-folder-input>'
-            + '<small data-project-folder-note hidden></small>';
-        const createDisclosure = `<details data-family-disclosure="workspaces"${openCreate ? " open" : ""}>`
-            + '<summary data-i18n="ws-settings-add-workspace">+ New workspace</summary>'
-            + '<form id="workspace-create" data-workspace-create-form>'
-            + '<fieldset data-bind="disabled:ws-settings-busy">'
-            + '<input type="text" name="name" value="" placeholder="Workspace name (optional)" aria-label="Workspace name" autocomplete="off" spellcheck="false">'
-            + projectControls
-            + '<footer><button type="submit" data-i18n="create-workspace">Create workspace</button></footer>'
-            + "</fieldset></form></details>";
-        const collection = (includeHeading ? '<h3 data-i18n="workspaces">Workspaces</h3>' : "")
+    #servicePanel() {
+        return '<section id="service" data-settings-panel="service" aria-label="Service" data-collection-count="0">'
+            + '<header data-panel-toolbar><h2><span aria-hidden="true" data-panel-glyph>🐹</span> <span data-i18n="ws-settings-tab-service">Service</span></h2></header>'
+            + '<h3 data-i18n="workspaces">Workspaces</h3>'
             + '<div data-collection-bar-outlet></div>'
             + '<p data-workspaces-empty data-i18n="no-workspaces">No matching workspaces.</p>'
             + '<figure data-workspaces-table-wrap>'
@@ -370,57 +359,32 @@ export default class Documents {
             + '<th scope="col" data-i18n="ws-settings-col-folder">Folder</th>'
             + '<th scope="col" data-i18n="ws-settings-col-state">State</th>'
             + '<th scope="col" data-i18n="ws-settings-col-actions">Actions</th>'
-            + '</tr></thead><tbody data-workspaces-rows></tbody></table></figure>';
-        return { createDisclosure, collection };
-    }
-
-    /**
-     * {§web-session-creation} Render the shared `+ New session` disclosure.
-     * @param {string} workspaceName
-     * @param {boolean} openCreate
-     * @param {boolean} [hidden]
-     */
-    #sessionCreateDisclosure(workspaceName, openCreate, hidden = false) {
-        return `<details data-family-disclosure="sessions" data-settings-add-session${openCreate ? " open" : ""}${hidden ? " hidden" : ""}>`
-            + '<summary data-i18n="ws-settings-add-session">+ New session</summary>'
-            + '<form id="session-create" data-session-create-form>'
-            + '<fieldset data-bind="disabled:ws-settings-busy">'
-            + `<input type="hidden" name="workspace" value="${escapeHtml(workspaceName)}" data-bind="value:workspace-name">`
-            + '<input type="text" name="name" value="" placeholder="Session name (optional)" aria-label="Session name" autocomplete="off" spellcheck="false">'
-            + '<input type="text" name="title" value="" placeholder="Session title (optional)" aria-label="Session title" autocomplete="off">'
-            + '<footer><button type="submit" data-i18n="create-session">Create session</button></footer>'
-            + "</fieldset></form></details>";
-    }
-
-    /**
-     * {§web-workspace-settings} {§web-workspace-creation} Render the `Service` panel (`/settings/service`).
-     * @param {boolean} openCreate
-     */
-    #servicePanel(openCreate) {
-        const { createDisclosure, collection } = this.#workspaceDirectoryMarkup(openCreate, true);
-        const statusFacts = '<dl data-service-facts aria-label="Service status">'
-            + '<dt data-service-version-term hidden>@plurnk/plurnk-service</dt><dd data-service-version-value hidden><code data-text="service-status-version"></code></dd>'
-            + `<dt>@plurnk/plurnk-web</dt><dd><code>${escapeHtml(WEB_VERSION)}</code></dd>`
-            + '<dt data-i18n="ws-settings-project-folders">Project folders</dt><dd data-text="service-project-policy">Unrestricted</dd>'
-            + "</dl>";
-        return '<section id="service" data-settings-panel="service" aria-label="Service" data-collection-count="0">'
-            + '<header data-panel-toolbar><h2><span aria-hidden="true" data-panel-glyph>🐹</span> <span data-i18n="ws-settings-tab-service">Service</span></h2></header>'
-            + statusFacts
-            + '<div data-service-policy-outlet></div>'
-            + createDisclosure
-            + collection
+            + '</tr></thead><tbody data-workspaces-rows></tbody></table></figure>'
             + "</section>";
     }
 
     /**
-     * {§web-workspace-settings} {§web-workspace-rename} {§web-workspace-archive} {§web-session-creation} {§web-session-archive}
-     * Render the `Workspace` panel (`/settings/workspaces`).
+     * {§web-workspace-settings} {§web-workspace-creation} {§web-workspace-rename} {§web-workspace-archive} {§web-session-archive}
+     * Render the `Workspace` panel (`/settings/workspaces`) or standalone `New workspace` view (`?new=1`).
      * @param {string} workspaceName
      * @param {string} sessionName
      * @param {boolean} openCreate
      */
     #workspacesPanel(workspaceName, sessionName, openCreate) {
-        const createSessionDisclosure = this.#sessionCreateDisclosure(workspaceName, openCreate, !workspaceName);
+        if (openCreate) {
+            const projectControls = '<label data-project-folder-toggle><input type="checkbox" name="useProjectFolder" value="1" data-toggle-project-folder> <span data-i18n="project-folder">Project folder</span></label>'
+                + '<input type="text" name="projectRoot" value="" placeholder="/path/to/project" aria-label="Project path" data-project-folder-input>'
+                + '<small data-project-folder-note hidden></small>';
+            return '<section id="workspaces" data-settings-panel="workspaces" data-standalone-create="workspace" aria-label="New workspace">'
+                + '<header data-panel-toolbar><h2><span aria-hidden="true" data-panel-glyph>+</span> <span data-i18n="ws-settings-add-workspace">New workspace</span></h2></header>'
+                + '<form id="workspace-create" data-workspace-create-form>'
+                + '<fieldset data-bind="disabled:ws-settings-busy">'
+                + '<input type="text" name="name" value="" placeholder="Workspace name (optional)" aria-label="Workspace name" autocomplete="off" spellcheck="false">'
+                + projectControls
+                + '<footer><a href="/settings/service" data-create-cancel data-i18n="cancel">Cancel</a><button type="submit" data-i18n="create-workspace">Create workspace</button></footer>'
+                + "</fieldset></form>"
+                + "</section>";
+        }
         const activeCard = `<section data-active-workspace-card aria-label="Current workspace"${workspaceName ? "" : " hidden"}>`
             + '<h3 data-i18n="current-workspace">Current workspace</h3>'
             + '<p data-settings-folder hidden><span role="img" aria-label="Project folder">🗂️</span> <code data-text="project-label"></code></p>'
@@ -454,21 +418,31 @@ export default class Documents {
             + '<header data-panel-toolbar><h2><span aria-hidden="true" data-panel-glyph data-text="panel-workspace-glyph">🗂️</span> <span data-i18n="ws-settings-tab-workspace">Workspace</span></h2></header>'
             + noWorkspaceNote
             + activeCard
-            + '<div data-workspace-policy-outlet></div>'
-            + createSessionDisclosure
             + sessionsCollection
             + "</section>";
     }
 
     /**
      * {§web-workspace-settings} {§web-session-creation} {§web-session-archive}
-     * Render the `Session` panel (`/settings/sessions`).
+     * Render the `Session` panel (`/settings/sessions`) or standalone `New session` view (`?new=1`).
      * @param {string} workspaceName
      * @param {string} sessionName
      * @param {boolean} openCreate
      */
     #sessionsPanel(workspaceName, sessionName, openCreate) {
-        const createDisclosure = this.#sessionCreateDisclosure(workspaceName, openCreate, false);
+        if (openCreate) {
+            const cancelHref = settingsPath("workspaces", { workspace: workspaceName || null }) ?? "/settings/service";
+            return '<section id="sessions" data-settings-panel="sessions" data-standalone-create="session" aria-label="New session">'
+                + '<header data-panel-toolbar><h2><span aria-hidden="true" data-panel-glyph>+</span> <span data-i18n="ws-settings-add-session">New session</span></h2></header>'
+                + '<form id="session-create" data-session-create-form>'
+                + '<fieldset data-bind="disabled:ws-settings-busy">'
+                + `<input type="hidden" name="workspace" value="${escapeHtml(workspaceName)}" data-bind="value:workspace-name">`
+                + '<input type="text" name="name" value="" placeholder="Session name (optional)" aria-label="Session name" autocomplete="off" spellcheck="false">'
+                + '<input type="text" name="title" value="" placeholder="Session title (optional)" aria-label="Session title" autocomplete="off">'
+                + `<footer><a href="${escapeHtml(cancelHref)}" data-create-cancel data-i18n="cancel">Cancel</a><button type="submit" data-i18n="create-session">Create session</button></footer>`
+                + "</fieldset></form>"
+                + "</section>";
+        }
         const activeCard = '<section data-active-session-card aria-label="Current session">'
             + `<h3 data-session-panel-heading><span data-i18n="current-session">Current session</span><span data-session-heading-handle${sessionName ? "" : " hidden"}> · <code data-text="session-heading-code">#${escapeHtml(sessionName)}</code></span></h3>`
             + '<p data-session-parent-line hidden><span data-i18n="parent-session">Parent:</span> <span data-session-parent-slot></span></p>'
@@ -487,11 +461,9 @@ export default class Documents {
             + `<input type="hidden" name="session" value="${escapeHtml(sessionName)}" data-bind="value:active-session-name">`
             + "</form>"
             + `<p data-no-active-session data-i18n="no-active-session"${sessionName ? " hidden" : ""}>Open or create a session to configure session settings.</p>`
-            + '<div data-session-config-outlet></div>'
             + "</section>";
         return '<section id="sessions" data-settings-panel="sessions" aria-label="Session">'
             + '<header data-panel-toolbar><h2><span aria-hidden="true" data-panel-glyph>💬</span> <span data-i18n="ws-settings-tab-session">Session</span></h2></header>'
-            + createDisclosure
             + activeCard
             + "</section>";
     }
@@ -520,44 +492,64 @@ export default class Documents {
      * @param {import("./directory-addresses.js").SettingsScope} activeScope
      * @param {string} workspaceName
      * @param {string} sessionName
+     * @param {boolean} openCreate
      */
-    #serviceScopeChrome(section, activeScope, workspaceName, sessionName) {
-        const hasRepresentableWs = workspaceName !== "" && directoryPath({ kind: "workspace", workspace: workspaceName }) !== null;
+    #serviceScopeChrome(section, activeScope, workspaceName, sessionName, openCreate) {
+        const creatingWorkspace = section === "workspaces" && openCreate;
+        const creatingSession = section === "sessions" && openCreate;
+        const standaloneCreate = creatingWorkspace || creatingSession;
+
+        const hasRepresentableWs = !creatingWorkspace && activeScope !== "service"
+            && workspaceName !== "" && directoryPath({ kind: "workspace", workspace: workspaceName }) !== null;
         const wsParam = hasRepresentableWs ? workspaceName : null;
-        const sessParam = hasRepresentableWs && sessionName !== "" && sessionName.isWellFormed() ? sessionName : null;
+        const sessParam = !creatingSession && activeScope === "session"
+            && hasRepresentableWs && sessionName !== "" && sessionName.isWellFormed()
+            ? sessionName
+            : null;
         const ctx = { workspace: wsParam, session: sessParam };
 
-        const serviceHref = scopeTargetHref("service", section, ctx) ?? "/settings/service";
-        const workspaceHref = (wsParam !== null ? scopeTargetHref("workspace", section, ctx) : null) ?? "/settings/workspaces";
+        const serviceHref = scopeTargetHref("service", standaloneCreate ? "service" : section, ctx) ?? "/settings/service";
+        const workspaceHref = (wsParam !== null ? scopeTargetHref("workspace", creatingSession ? "workspaces" : section, ctx) : null) ?? "/settings/workspaces";
         const sessionHref = (wsParam !== null && sessParam !== null ? scopeTargetHref("session", section, ctx) : null)
             ?? settingsPath("sessions", { workspace: wsParam })
             ?? "/settings/sessions";
 
-        const serviceCurrent = activeScope === "service" ? ' aria-current="true"' : "";
-        const wsCurrent = activeScope === "workspace" ? ' aria-current="true"' : "";
-        const sessCurrent = activeScope === "session" ? ' aria-current="true"' : "";
+        const serviceCurrent = activeScope === "service" && !standaloneCreate ? ' aria-current="true"' : "";
+        const wsCurrent = activeScope === "workspace" && !standaloneCreate ? ' aria-current="true"' : "";
+        const sessCurrent = activeScope === "session" && !standaloneCreate ? ' aria-current="true"' : "";
 
-        const wsOptions = wsParam !== null
-            ? `<option value="" selected hidden>▾</option><option value="${escapeHtml(wsParam)}">☁️ ${escapeHtml(wsParam)}</option><option value="__new__" data-i18n="ws-settings-new-workspace-option">+ New workspace…</option>`
-            : '<option value="" selected disabled data-i18n="ws-settings-select-workspace">☁️ Select workspace…</option><option value="__new__" data-i18n="ws-settings-new-workspace-option">+ New workspace…</option>';
-        const sessOptions = sessParam !== null
-            ? `<option value="" selected hidden>▾</option><option value="${escapeHtml(sessParam)}">#${escapeHtml(sessParam)}</option><option value="__new__" data-i18n="ws-settings-new-session-option">+ New session…</option>`
-            : '<option value="" selected disabled data-i18n="ws-settings-select-session">💬 Select session…</option><option value="__new__" data-i18n="ws-settings-new-session-option">+ New session…</option>';
+        const wsOptions = creatingWorkspace
+            ? '<option value="" disabled data-i18n="ws-settings-select-workspace">☁️ Select workspace…</option><option value="__new__" selected data-i18n="ws-settings-new-workspace-option">+ New workspace…</option>'
+            : wsParam !== null
+                ? `<option value="" selected hidden>▾</option><option value="${escapeHtml(wsParam)}">☁️ ${escapeHtml(wsParam)}</option><option value="__new__" data-i18n="ws-settings-new-workspace-option">+ New workspace…</option>`
+                : '<option value="" selected disabled data-i18n="ws-settings-select-workspace">☁️ Select workspace…</option><option value="__new__" data-i18n="ws-settings-new-workspace-option">+ New workspace…</option>';
+        const sessOptions = creatingSession
+            ? '<option value="" disabled data-i18n="ws-settings-select-session">💬 Select session…</option><option value="__new__" selected data-i18n="ws-settings-new-session-option">+ New session…</option>'
+            : sessParam !== null
+                ? `<option value="" selected hidden>▾</option><option value="${escapeHtml(sessParam)}">#${escapeHtml(sessParam)}</option><option value="__new__" data-i18n="ws-settings-new-session-option">+ New session…</option>`
+                : '<option value="" selected disabled data-i18n="ws-settings-select-session">💬 Select session…</option><option value="__new__" data-i18n="ws-settings-new-session-option">+ New session…</option>';
 
-        const showSessionSegment = wsParam !== null || section === "sessions";
+        const showSessionSegment = !creatingWorkspace && activeScope !== "service" && (wsParam !== null || section === "sessions");
+        const wsSegmentActive = creatingWorkspace || (activeScope === "workspace" && !standaloneCreate);
+        const sessSegmentActive = creatingSession || (activeScope === "session" && !standaloneCreate);
+
         const scopeBar = `<nav aria-label="Configuration scope" data-service-scope-bar data-active-scope="${activeScope}">`
             + `<a href="${escapeHtml(serviceHref)}" data-scope-link="service"${serviceCurrent} title="Service scope"><span aria-hidden="true">🐹</span> <span data-i18n="ws-settings-scope-service">Service</span></a>`
             + '<span aria-hidden="true" data-scope-sep>›</span>'
-            + `<div data-scope-segment="workspace" data-scope-active="${activeScope === "workspace" ? "true" : "false"}">`
+            + `<div data-scope-segment="workspace" data-scope-active="${wsSegmentActive ? "true" : "false"}">`
             + `<a href="${escapeHtml(workspaceHref)}" data-scope-link="workspace"${wsCurrent}${wsParam !== null ? "" : " hidden"} title="Workspace scope"><span aria-hidden="true" data-text="scope-workspace-glyph">☁️</span> <span data-text="scope-workspace-label">${escapeHtml(wsParam ?? "")}</span></a>`
             + `<select data-scope-workspace-select aria-label="${wsParam !== null ? "Switch workspace" : "Select workspace"}">${wsOptions}</select>`
             + "</div>"
             + `<span aria-hidden="true" data-scope-sep data-scope-session-sep${showSessionSegment ? "" : " hidden"}>›</span>`
-            + `<div data-scope-segment="session" data-scope-active="${activeScope === "session" ? "true" : "false"}"${showSessionSegment ? "" : " hidden"}>`
+            + `<div data-scope-segment="session" data-scope-active="${sessSegmentActive ? "true" : "false"}"${showSessionSegment ? "" : " hidden"}>`
             + `<a href="${escapeHtml(sessionHref)}" data-scope-link="session"${sessCurrent}${sessParam !== null ? "" : " hidden"} title="Session scope"><span aria-hidden="true">💬</span> <span data-text="scope-session-label">${sessParam !== null ? `#${escapeHtml(sessParam)}` : ""}</span></a>`
             + `<select data-scope-session-select aria-label="${sessParam !== null ? "Switch session" : "Select session"}">${sessOptions}</select>`
             + "</div>"
             + "</nav>";
+
+        if (standaloneCreate) {
+            return `${scopeBar}<nav aria-label="Service sections" data-service-subnav-wrap hidden><ul data-service-subnav></ul></nav>`;
+        }
 
         const subtabItems = subtabsForScope(activeScope).map((id) => {
             const meta = BUILTIN_SECTION_META[id];
@@ -580,7 +572,6 @@ export default class Documents {
      * @param {{
      *   readonly workspace?: string,
      *   readonly session?: string | null,
-     *   readonly scope?: string,
      *   readonly q?: string,
      *   readonly status?: string,
      *   readonly kind?: string,
@@ -617,12 +608,15 @@ export default class Documents {
         const effectiveScope = resolveSettingsScope(section, {
             workspace: workspaceName,
             session: sessionName,
-            scope: query.scope ?? null,
         });
 
         /** @param {string} id @param {string} label @param {string} glyph @param {string | null} i18nKey @param {boolean} isExtension @param {boolean} isCurrent */
         const topTabItem = (id, label, glyph, i18nKey, isExtension, isCurrent) => {
-            const href = settingsPath(id, context) ?? `/settings/${id}`;
+            const href = id === "service"
+                ? (context.workspace
+                    ? (context.session ? settingsPath("sessions", context) : settingsPath("workspaces", context)) ?? "/settings/service"
+                    : "/settings/service")
+                : (settingsPath(id, context) ?? `/settings/${id}`);
             const currentAttr = isCurrent ? ' aria-current="page"' : "";
             const extAttr = isExtension ? ' data-settings-extension="true"' : "";
             const i18nAttr = i18nKey !== null ? ` data-i18n="${i18nKey}"` : "";
@@ -639,7 +633,7 @@ export default class Documents {
         const trailingTabs = topTabItem("help", BUILTIN_SECTION_META.help.label, BUILTIN_SECTION_META.help.glyph, BUILTIN_SECTION_META.help.i18n, false, section === "help");
         const navHtml = `<nav aria-label="Settings sections"><ul data-settings-nav>${leadingTabs}${extensionNavHtml}${trailingTabs}</ul></nav>`;
         const secondLayerHtml = effectiveScope !== null
-            ? this.#serviceScopeChrome(section, effectiveScope, workspaceName, sessionName)
+            ? this.#serviceScopeChrome(section, effectiveScope, workspaceName, sessionName, openCreate)
             : "";
 
         const activeExtension = this.#settingsTabs.find(({ id }) => id === section) ?? null;
@@ -654,7 +648,7 @@ export default class Documents {
                 filterWorkspace: query.filterWorkspace,
             });
         } else if (section === "service") {
-            panelHtml = this.#servicePanel(openCreate);
+            panelHtml = this.#servicePanel();
         } else if (section === "workspaces") {
             panelHtml = this.#workspacesPanel(workspaceName, sessionName, openCreate);
         } else if (section === "sessions") {

@@ -202,45 +202,48 @@ export default async function verifySessions({ t, consumer, withDaemon, webPacka
                     await unarchiveForm.getByRole("button", { name: "Unarchive", exact: true }).click();
                     await page.waitForFunction(() => document.querySelectorAll('#search-workspaces form[data-inline-unarchive="workspace"]').length === 0);
 
-                    // 5. Inline + New workspace on /settings/service, inline + New session on /settings/sessions, rename, 409 error recovery, and /settings/help#about
+                    // 5. Standalone New workspace via dropdown (+ New workspace… -> /settings/workspaces?new=1), standalone New session on /settings/sessions?new=1, rename, 409 error recovery, and /settings/help#about
                     await page.goto(new URL("/settings/service", base).href);
                     const settingsArticle = page.locator("#workspace-settings");
                     await settingsArticle.waitFor({ state: "visible" });
                     await settingsArticle.locator("[data-workspaces-rows] tr").first().waitFor({ state: "visible" });
                     await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null);
-                    const wsCreateDisclosure = settingsArticle.locator('details[data-family-disclosure="workspaces"]');
-                    await wsCreateDisclosure.locator("> summary").click();
-                    assert.equal(await wsCreateDisclosure.locator("input[data-toggle-project-folder]").isChecked(), false);
-                    assert.equal(await wsCreateDisclosure.locator("input[data-project-folder-input]").isVisible(), false);
+                    await settingsArticle.locator("select[data-scope-workspace-select]").selectOption("__new__");
+                    await page.waitForURL((url) => new URL(url).pathname === "/settings/workspaces" && new URL(url).searchParams.get("new") === "1");
+                    const wsCreateForm = settingsArticle.locator("form#workspace-create");
+                    await wsCreateForm.waitFor({ state: "visible" });
+                    await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null);
+                    assert.equal(await settingsArticle.locator("[data-service-subnav-wrap]").isVisible(), false, "standalone New workspace hides sub-tabs");
+                    assert.equal(await wsCreateForm.locator("input[data-toggle-project-folder]").isChecked(), false);
+                    assert.equal(await wsCreateForm.locator("input[data-project-folder-input]").isVisible(), false);
 
-                    // 409 duplicate workspace name keeps draft in disclosure and displays inline Problem
-                    await wsCreateDisclosure.locator('input[name="name"]').fill("folderless");
-                    await wsCreateDisclosure.getByRole("button", { name: "Create workspace", exact: true }).click();
+                    // 409 duplicate workspace name keeps draft in standalone form and displays inline Problem
+                    await wsCreateForm.locator('input[name="name"]').fill("folderless");
+                    await wsCreateForm.getByRole("button", { name: "Create workspace", exact: true }).click();
                     await page.waitForFunction(() => (document.querySelector('#workspace-settings [data-text="ws-settings-message"]')?.textContent ?? "").includes("already in use"));
-                    assert.equal(await wsCreateDisclosure.evaluate((el) => /** @type {HTMLDetailsElement} */ (el).open), true);
-                    assert.equal(await wsCreateDisclosure.locator('input[name="name"]').inputValue(), "folderless");
+                    assert.equal(await wsCreateForm.locator('input[name="name"]').inputValue(), "folderless");
 
                     // Clear name -> sequential workspace1 + #session1 over /acp
-                    await wsCreateDisclosure.locator('input[name="name"]').fill("");
-                    await wsCreateDisclosure.getByRole("button", { name: "Create workspace", exact: true }).click();
+                    await wsCreateForm.locator('input[name="name"]').fill("");
+                    await wsCreateForm.getByRole("button", { name: "Create workspace", exact: true }).click();
                     await page.waitForURL((url) => /^\/~\/workspace\d+$/u.test(new URL(url).pathname));
                     await page.waitForFunction(() => document.querySelector("#session-status")?.dataset.connection === "connected");
                     const createdWsName = new URL(page.url()).pathname.slice(3);
                     assert.match(createdWsName, /^workspace\d+$/u);
 
-                    // + button -> /settings/sessions?…&new=1: 409 conflict recovery + added-session
+                    // + button -> /settings/sessions?…&new=1 standalone view: 409 conflict recovery + added-session
                     await page.locator("#workspace-tabs a[data-tab-new]").click();
                     await page.waitForURL((url) => new URL(url).pathname === "/settings/sessions" && new URL(url).searchParams.get("new") === "1");
-                    const sessCreateDisclosure = page.locator('#workspace-settings details[data-family-disclosure="sessions"]');
-                    await sessCreateDisclosure.waitFor({ state: "visible" });
+                    const sessCreateForm = page.locator("#workspace-settings form#session-create");
+                    await sessCreateForm.waitFor({ state: "visible" });
                     await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null);
-                    assert.equal(await sessCreateDisclosure.evaluate((el) => /** @type {HTMLDetailsElement} */ (el).open), true);
-                    await sessCreateDisclosure.locator('input[name="name"]').fill("session1");
-                    await sessCreateDisclosure.getByRole("button", { name: "Create session", exact: true }).click();
+                    assert.equal(await page.locator("#workspace-settings [data-service-subnav-wrap]").isVisible(), false, "standalone New session hides sub-tabs");
+                    await sessCreateForm.locator('input[name="name"]').fill("session1");
+                    await sessCreateForm.getByRole("button", { name: "Create session", exact: true }).click();
                     await page.waitForFunction(() => (document.querySelector('#workspace-settings [data-text="ws-settings-message"]')?.textContent ?? "").includes("already in use"));
-                    await sessCreateDisclosure.locator('input[name="name"]').fill("added-session");
-                    await sessCreateDisclosure.locator('input[name="title"]').fill("Added title");
-                    await sessCreateDisclosure.getByRole("button", { name: "Create session", exact: true }).click();
+                    await sessCreateForm.locator('input[name="name"]').fill("added-session");
+                    await sessCreateForm.locator('input[name="title"]').fill("Added title");
+                    await sessCreateForm.getByRole("button", { name: "Create session", exact: true }).click();
                     await page.waitForURL((url) => new URL(url).pathname === `/~/${createdWsName}` && new URL(url).hash === "#added-session");
                     await page.waitForFunction(() => document.querySelector('#workspace-tabs a[aria-current="true"]')?.getAttribute("data-tab-session") === "added-session");
 
@@ -266,9 +269,6 @@ export default async function verifySessions({ t, consumer, withDaemon, webPacka
                     );
 
                     await settingsArticle.locator('[data-settings-nav] a[data-settings-section="service"]').click();
-                    await page.waitForURL((url) => new URL(url).pathname === "/settings/service");
-                    await settingsArticle.locator("[data-workspaces-rows] tr").first().waitFor({ state: "visible" });
-                    await settingsArticle.locator('[data-scope-link="workspace"]').click();
                     await page.waitForURL((url) => new URL(url).pathname === "/settings/workspaces");
                     await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null);
                     const renameForm = settingsArticle.locator("form#workspace-rename");
@@ -296,13 +296,12 @@ export default async function verifySessions({ t, consumer, withDaemon, webPacka
                 const checkBrowser = browserDiagnostics(context);
                 try {
                     const page = await context.newPage();
-                    await page.goto(new URL("/settings/service", base).href);
+                    await page.goto(new URL("/settings/workspaces?new=1", base).href);
                     await page.locator("#workspace-settings").waitFor({ state: "visible" });
                     await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null);
-                    const wsCreateDisclosure = page.locator('#workspace-settings details[data-family-disclosure="workspaces"]');
-                    await wsCreateDisclosure.locator("> summary").click();
-                    assert.equal(await wsCreateDisclosure.locator("[data-project-folder-toggle]").isVisible(), false, "PLURNK_SERVICE_PROJECT_ROOT_BASE=none hides project folder toggle");
-                    assert.equal(await wsCreateDisclosure.locator("[data-project-folder-input]").isVisible(), false, "PLURNK_SERVICE_PROJECT_ROOT_BASE=none hides project folder input");
+                    const wsCreateForm = page.locator("#workspace-settings form#workspace-create");
+                    assert.equal(await wsCreateForm.locator("[data-project-folder-toggle]").isVisible(), false, "PLURNK_SERVICE_PROJECT_ROOT_BASE=none hides project folder toggle");
+                    assert.equal(await wsCreateForm.locator("[data-project-folder-input]").isVisible(), false, "PLURNK_SERVICE_PROJECT_ROOT_BASE=none hides project folder input");
                     checkBrowser();
                 } finally {
                     await context.close();

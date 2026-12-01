@@ -196,16 +196,16 @@ export default async function verifyWorkspaceTabs({ t, withDaemon }) {
             await waitConnectedSession(page, "user");
             await page.waitForFunction(() => document.querySelector('#workspace-tabs a[data-tab-session="user"] [data-tab-label]')?.textContent === "Main chat");
 
-            // Clicking + navigates to /settings/sessions?…&new=1 with + New session disclosure open & focused; confirming empty creates a sequential draft tab that folds out when leaving it untouched!
+            // Clicking + navigates to /settings/sessions?…&new=1 standalone creation view with sub-tabs hidden and form#session-create focused; confirming empty creates a sequential draft tab that folds out when leaving it untouched!
             await plusLink.click();
             await page.waitForURL((url) => new URL(url).pathname === "/settings/sessions" && new URL(url).searchParams.get("new") === "1");
-            const createDisclosure = page.locator('#workspace-settings details[data-family-disclosure="sessions"]');
-            await createDisclosure.waitFor({ state: "visible" });
+            const createSection = page.locator('#workspace-settings [data-standalone-create="session"]');
+            await createSection.waitFor({ state: "visible" });
             await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null);
-            assert.equal(await createDisclosure.evaluate((el) => /** @type {HTMLDetailsElement} */ (el).open), true);
-            assert.equal(await createDisclosure.getByRole("textbox", { name: "Session name", exact: true }).inputValue(), "");
-            assert.equal(await createDisclosure.getByRole("textbox", { name: "Session title", exact: true }).inputValue(), "");
-            await createDisclosure.getByRole("button", { name: "Create session", exact: true }).click();
+            assert.equal(await page.locator("#workspace-settings [data-service-subnav-wrap]").isVisible(), false);
+            assert.equal(await createSection.getByRole("textbox", { name: "Session name", exact: true }).inputValue(), "");
+            assert.equal(await createSection.getByRole("textbox", { name: "Session title", exact: true }).inputValue(), "");
+            await createSection.getByRole("button", { name: "Create session", exact: true }).click();
             await page.waitForURL((url) => new URL(url).pathname.startsWith("/~/"));
             await page.waitForFunction(() => {
                 const active = document.querySelector('#workspace-tabs a[aria-current="true"]')?.getAttribute("data-tab-session");
@@ -295,12 +295,12 @@ export default async function verifyWorkspaceTabs({ t, withDaemon }) {
 
             await page.keyboard.press("Alt+KeyN");
             await page.waitForURL((url) => new URL(url).pathname === "/settings/sessions" && new URL(url).searchParams.get("new") === "1");
-            await createDisclosure.waitFor({ state: "visible" });
+            await createSection.waitFor({ state: "visible" });
             await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null);
-            assert.equal(await createDisclosure.evaluate((el) => /** @type {HTMLDetailsElement} */ (el).open), true);
-            await createDisclosure.getByRole("textbox", { name: "Session name", exact: true }).fill("chord-session");
-            await createDisclosure.getByRole("textbox", { name: "Session title", exact: true }).fill("Chord title");
-            await createDisclosure.getByRole("button", { name: "Create session", exact: true }).click();
+            assert.equal(await page.locator("#workspace-settings [data-service-subnav-wrap]").isVisible(), false);
+            await createSection.getByRole("textbox", { name: "Session name", exact: true }).fill("chord-session");
+            await createSection.getByRole("textbox", { name: "Session title", exact: true }).fill("Chord title");
+            await createSection.getByRole("button", { name: "Create session", exact: true }).click();
             const chordPath = directoryPath({ kind: "session", workspace, session: "chord-session" });
             assert.ok(chordPath);
             await page.waitForURL(new URL(chordPath, base).href);

@@ -1,16 +1,6 @@
 import { $, on, the } from "on_the_money";
 import { directoryPath, nextSequentialName } from "../src/directory-addresses.js";
 import managementAction from "./management-action.js";
-import {
-    flattenSelectOptions,
-    formatConfigOrigin,
-    listConfigEntries,
-    sessionConfigOption,
-    setServiceConfig,
-    setWorkspaceConfig,
-    unsetServiceConfig,
-    unsetWorkspaceConfig,
-} from "./session-models.js";
 import { isUntouchedDraftSession, orderByReply } from "./session-selection.js";
 import { isRecord } from "./session-translator.js";
 import { COLLECTION_PAGE_SIZE, mountCollectionBar } from "./workspace-collection.js";
@@ -18,7 +8,6 @@ import { parseWorkspaceList, wireWorkspaceCreateForm } from "./workspace-records
 
 /** @typedef {import("./workspace-records.js").WorkspaceSettingsContext} WorkspaceSettingsContext */
 /** @typedef {import("./workspace-records.js").WorkspaceSummary} WorkspaceSummary */
-/** @typedef {import("./session-models.js").ConfigEntryView} ConfigEntryView */
 
 /**
  * @typedef {{
@@ -36,12 +25,6 @@ const ARCHIVE_STATE_OPTIONS = Object.freeze([
     { value: "active", label: "Active" },
     { value: "archived", label: "Archived" },
     { value: "all", label: "All" },
-]);
-
-const EXEC_POLICY_KEYS = /** @type {const} */ ([
-    { key: "PLURNK_SERVICE_PROPOSALS", label: "Approval policy", originSlot: "origin-proposals" },
-    { key: "PLURNK_SERVICE_MAX_TURNS", label: "Max turns", originSlot: "origin-max-turns" },
-    { key: "PLURNK_SERVICE_MAX_COMMANDS", label: "Max commands", originSlot: "origin-max-commands" },
 ]);
 
 /**
@@ -103,12 +86,10 @@ export function mountWorkspaceAndSessionSettings(article, {
     let cachedSessions = [];
     /** @type {Set<string>} */
     const knownSessionNames = new Set();
-    let currentSessionMode = "review";
-    /** @type {ReadonlyMap<string, ConfigEntryView> | null} */
-    let currentExecPolicyEntries = null;
 
-    const offWsCreate = servicePanel instanceof HTMLElement
-        ? wireWorkspaceCreateForm(servicePanel, {
+    const createHost = workspacePanel ?? servicePanel;
+    const offWsCreate = createHost instanceof HTMLElement
+        ? wireWorkspaceCreateForm(createHost, {
             signal: getContext().signal,
             getKnownWorkspaceNames: () => cachedWorkspaces.map(({ name }) => name),
             runMutation,
@@ -125,7 +106,7 @@ export function mountWorkspaceAndSessionSettings(article, {
         })
         : null;
 
-    const sessCollectionBar = workspacePanel instanceof HTMLElement
+    const sessCollectionBar = workspacePanel instanceof HTMLElement && $(workspacePanel, "[data-collection-bar-outlet]") !== null
         ? mountCollectionBar(workspacePanel, {
             label: "sessions",
             stateOptions: ARCHIVE_STATE_OPTIONS,
@@ -135,86 +116,17 @@ export function mountWorkspaceAndSessionSettings(article, {
         })
         : null;
 
-    function focusCreateDisclosureIfRequested() {
+    function focusCreateInputIfRequested() {
         if (!openCreate) return;
-        if (servicePanel instanceof HTMLElement) {
-            const disclosure = $(servicePanel, 'details[data-family-disclosure="workspaces"]');
-            const input = $(servicePanel, 'form#workspace-create input[name="name"]');
-            if (disclosure instanceof HTMLDetailsElement && !disclosure.hidden) {
-                disclosure.open = true;
-                if (input instanceof HTMLInputElement) input.focus();
-            }
-        }
-        const addSessionHost = sessionsPanel ?? workspacePanel;
-        if (addSessionHost instanceof HTMLElement) {
-            const disclosure = $(addSessionHost, 'details[data-family-disclosure="sessions"]');
-            const input = $(addSessionHost, 'form#session-create input[name="name"]');
-            if (disclosure instanceof HTMLDetailsElement && !disclosure.hidden) {
-                disclosure.open = true;
-                if (input instanceof HTMLInputElement) input.focus();
-            }
-        }
-    }
-
-    /**
-     * @param {"service" | "workspace"} scope
-     * @param {ReadonlyMap<string, ConfigEntryView> | null} entries
-     */
-    function renderExecPolicyForm(scope, entries) {
-        currentExecPolicyEntries = entries;
-        const form = $(article, "form[data-execution-policy-form]");
-        if (!(form instanceof HTMLFormElement)) return;
-        if (entries === null) {
-            form.hidden = true;
+        const wsInput = workspacePanel ? $(workspacePanel, 'form#workspace-create input[name="name"]') : null;
+        if (wsInput instanceof HTMLInputElement) {
+            wsInput.focus();
             return;
         }
-        const proposalsEl = $(form, 'select[name="PLURNK_SERVICE_PROPOSALS"]');
-        const maxTurnsEl = $(form, 'input[name="PLURNK_SERVICE_MAX_TURNS"]');
-        const maxCommandsEl = $(form, 'input[name="PLURNK_SERVICE_MAX_COMMANDS"]');
-        const resetBtn = $(form, "[data-exec-policy-reset]");
-        const saveBtn = $(form, "[data-exec-policy-save]");
-
-        const proposalsEntry = entries.get("PLURNK_SERVICE_PROPOSALS");
-        const maxTurnsEntry = entries.get("PLURNK_SERVICE_MAX_TURNS");
-        const maxCommandsEntry = entries.get("PLURNK_SERVICE_MAX_COMMANDS");
-
-        if (proposalsEl instanceof HTMLSelectElement) {
-            const val = proposalsEntry?.value || "review";
-            proposalsEl.value = ["review", "accept", "reject"].includes(val) ? val : "review";
-            proposalsEl.disabled = proposalsEntry ? !proposalsEntry.editable : false;
+        const sessInput = sessionsPanel ? $(sessionsPanel, 'form#session-create input[name="name"]') : null;
+        if (sessInput instanceof HTMLInputElement) {
+            sessInput.focus();
         }
-        if (maxTurnsEl instanceof HTMLInputElement) {
-            maxTurnsEl.value = maxTurnsEntry?.value ?? "-1";
-            maxTurnsEl.disabled = maxTurnsEntry ? !maxTurnsEntry.editable : false;
-        }
-        if (maxCommandsEl instanceof HTMLInputElement) {
-            maxCommandsEl.value = maxCommandsEntry?.value ?? "-1";
-            maxCommandsEl.disabled = maxCommandsEntry ? !maxCommandsEntry.editable : false;
-        }
-
-        const anyEditable = EXEC_POLICY_KEYS.some(({ key }) => entries.get(key)?.editable !== false);
-        const anyScopedOverride = EXEC_POLICY_KEYS.some(({ key }) => {
-            const entry = entries.get(key);
-            return entry?.origin === scope && entry.editable;
-        });
-
-        if (resetBtn instanceof HTMLButtonElement) {
-            resetBtn.hidden = !anyScopedOverride;
-            resetBtn.disabled = !anyScopedOverride;
-        }
-        if (saveBtn instanceof HTMLButtonElement) {
-            saveBtn.disabled = !anyEditable;
-        }
-
-        the(form, {
-            "exec-policy-heading": scope === "workspace" ? "Workspace execution & approval policy" : "Execution & approval defaults",
-            "exec-policy-save-label": scope === "workspace" ? "Save workspace policy" : "Save defaults",
-            "exec-policy-reset-label": scope === "workspace" ? "Reset to inherited" : "Reset overrides",
-            "origin-proposals": formatConfigOrigin(proposalsEntry, scope),
-            "origin-max-turns": formatConfigOrigin(maxTurnsEntry, scope),
-            "origin-max-commands": formatConfigOrigin(maxCommandsEntry, scope),
-        });
-        form.hidden = false;
     }
 
     function renderWorkspacesTable() {
@@ -257,19 +169,12 @@ export function mountWorkspaceAndSessionSettings(article, {
     async function loadServiceSection(preloaded) {
         if (!(servicePanel instanceof HTMLElement)) return;
         const ctx = getContext();
-        /** @type {(kind: string, params?: Record<string, unknown>, sig?: AbortSignal) => Promise<unknown>} */
-        const callDaemon = (kind, params = {}, sig = undefined) =>
-            managementAction(kind, params, "", sig ?? ctx.signal);
-        const [workspaces, configEntries] = await Promise.all([
-            preloaded !== undefined
-                ? Promise.resolve([...preloaded])
-                : managementAction("workspace.list", { includeArchived: true }, "", ctx.signal).then(parseWorkspaceList),
-            listConfigEntries(callDaemon, "service", ctx.signal),
-        ]);
+        const workspaces = preloaded !== undefined
+            ? [...preloaded]
+            : parseWorkspaceList(await managementAction("workspace.list", { includeArchived: true }, "", ctx.signal));
         ctx.signal.throwIfAborted();
         cachedWorkspaces = workspaces;
         onWorkspacesLoaded?.(cachedWorkspaces);
-        renderExecPolicyForm("service", configEntries);
         renderWorkspacesTable();
     }
 
@@ -350,22 +255,26 @@ export function mountWorkspaceAndSessionSettings(article, {
     async function loadWorkspaceSection() {
         if (!(workspacePanel instanceof HTMLElement)) return;
         const ctx = getContext();
+        if (workspacePanel.hasAttribute("data-standalone-create")) {
+            const workspacesRes = await managementAction("workspace.list", { includeArchived: true }, "", ctx.signal).catch(() => null);
+            ctx.signal.throwIfAborted();
+            if (workspacesRes !== null) {
+                cachedWorkspaces = parseWorkspaceList(workspacesRes);
+                onWorkspacesLoaded?.(cachedWorkspaces);
+            }
+            return;
+        }
         if (ctx.workspaceId <= 0) {
             cachedSessions = [];
-            renderExecPolicyForm("workspace", null);
             renderSessionsTable();
             return;
         }
-        /** @type {(kind: string, params?: Record<string, unknown>, sig?: AbortSignal) => Promise<unknown>} */
-        const callWorkspace = (kind, params = {}, sig = undefined) =>
-            managementAction(kind, params, "", sig ?? ctx.signal, { workspaceId: ctx.workspaceId });
-        const [workspacesRes, sessionsRes, configEntries] = await Promise.all([
+        const [workspacesRes, sessionsRes] = await Promise.all([
             managementAction("workspace.list", { includeArchived: true }, "", ctx.signal).catch(() => null),
             managementAction("workspace.sessions", {
                 workspaceId: ctx.workspaceId,
                 includeArchived: true,
             }, "", ctx.signal, { workspaceId: ctx.workspaceId }),
-            listConfigEntries(callWorkspace, "workspace", ctx.signal),
         ]);
         ctx.signal.throwIfAborted();
         if (workspacesRes !== null) {
@@ -384,44 +293,7 @@ export function mountWorkspaceAndSessionSettings(article, {
             }
         }
         ingestSessionsList(sessionsRes);
-        renderExecPolicyForm("workspace", configEntries);
         renderSessionsTable();
-    }
-
-    /** @param {unknown} sessionRes */
-    function renderSessionConfigControls(sessionRes) {
-        const form = $(article, "form[data-session-config-form]");
-        const modeSelect = form ? $(form, 'select[name="mode"]') : null;
-        if (!(form instanceof HTMLFormElement) || !(modeSelect instanceof HTMLSelectElement)) {
-            return;
-        }
-        if (getContext().sessionName === null || !isRecord(sessionRes) || !Array.isArray(sessionRes.configOptions)) {
-            form.hidden = true;
-            return;
-        }
-        const modeOption = sessionRes.configOptions.find((entry) => isRecord(entry) && entry.configId === "mode");
-        const fallbackModes = [
-            { value: "review", label: "Ask before external mutations (review)" },
-            { value: "accept", label: "Auto-approve all operations (accept)" },
-            { value: "reject", label: "Deny gated operations (reject)" },
-        ];
-        const rawModeOptions = isRecord(modeOption) ? flattenSelectOptions(modeOption.options) : [];
-        const modeChoices = rawModeOptions.length > 0
-            ? rawModeOptions.flatMap((entry) =>
-                typeof entry.value === "string" && typeof entry.name === "string"
-                    ? [{ value: entry.value, label: `${entry.name} (${entry.value})` }]
-                    : [])
-            : fallbackModes;
-        $.cloneEach(modeSelect, "#setting-option", modeChoices, (optEl, choice) => {
-            the(optEl, { "option-value": choice.value, "option-label": choice.label, "option-disabled": null });
-        });
-        const currentMode = isRecord(modeOption) && typeof modeOption.currentValue === "string" && modeOption.currentValue
-            ? modeOption.currentValue
-            : "review";
-        const resolvedMode = modeChoices.some((c) => c.value === currentMode) ? currentMode : (modeChoices[0]?.value ?? "review");
-        modeSelect.value = resolvedMode;
-        currentSessionMode = resolvedMode;
-        form.hidden = false;
     }
 
     async function loadSessionSection() {
@@ -429,18 +301,12 @@ export function mountWorkspaceAndSessionSettings(article, {
         const ctx = getContext();
         if (ctx.workspaceId <= 0) {
             cachedSessions = [];
-            renderSessionConfigControls(null);
             return;
         }
-        const [sessionsRes, sessionRes] = await Promise.all([
-            managementAction("workspace.sessions", {
-                workspaceId: ctx.workspaceId,
-                includeArchived: true,
-            }, "", ctx.signal, { workspaceId: ctx.workspaceId }),
-            ctx.sessionName !== null
-                ? managementAction("session/options", {}, `${ctx.workspaceId}#${ctx.sessionName}`, ctx.signal, { workspaceId: ctx.workspaceId })
-                : Promise.resolve(null),
-        ]);
+        const sessionsRes = await managementAction("workspace.sessions", {
+            workspaceId: ctx.workspaceId,
+            includeArchived: true,
+        }, "", ctx.signal, { workspaceId: ctx.workspaceId });
         ctx.signal.throwIfAborted();
         ingestSessionsList(sessionsRes);
         const activeRow = ctx.sessionName !== null ? cachedSessions.find(({ name }) => name === ctx.sessionName) : null;
@@ -450,66 +316,7 @@ export function mountWorkspaceAndSessionSettings(article, {
             if (sessArchBtn instanceof HTMLElement) sessArchBtn.hidden = activeRow.archived;
             if (sessUnarchBtn instanceof HTMLElement) sessUnarchBtn.hidden = !activeRow.archived;
         }
-        renderSessionConfigControls(sessionRes);
     }
-
-    on(article, "submit", "form[data-execution-policy-form]", (event, form) => {
-        event.preventDefault();
-        if (!(form instanceof HTMLFormElement) || currentExecPolicyEntries === null) return;
-        const isWorkspaceScope = form.hasAttribute("data-workspace-policy-form");
-        const scope = isWorkspaceScope ? "workspace" : "service";
-        const data = new FormData(form);
-        const entries = currentExecPolicyEntries;
-        void runMutation(async () => {
-            const callTarget = (/** @type {string} */ kind, /** @type {Record<string, unknown>} */ params = {}) => invoke(kind, params);
-            const setFn = scope === "workspace" ? setWorkspaceConfig : setServiceConfig;
-            const unsetFn = scope === "workspace" ? unsetWorkspaceConfig : unsetServiceConfig;
-            /** @type {string[]} */
-            const summaries = [];
-            for (const { key, label } of EXEC_POLICY_KEYS) {
-                const entry = entries.get(key);
-                if (entry && !entry.editable) continue;
-                const rawVal = String(data.get(key) ?? "").trim();
-                const prevVal = entry?.value ?? "";
-                if (rawVal === "") {
-                    if (entry?.origin === scope) {
-                        await unsetFn(callTarget, key);
-                        summaries.push(`Reset ${label}`);
-                    }
-                    continue;
-                }
-                if (rawVal !== prevVal) {
-                    await setFn(callTarget, key, rawVal);
-                    summaries.push(`${label}: ${rawVal}`);
-                }
-            }
-            if (scope === "workspace") await refreshWorkspacesSection();
-            else await refreshWorkspacesSection();
-            return summaries.length > 0 ? `${summaries.join(" · ")}.` : "Policy unchanged.";
-        });
-    });
-
-    on(article, "click", "[data-exec-policy-reset]", (_event, btn) => {
-        const form = btn.closest("form[data-execution-policy-form]");
-        if (!(form instanceof HTMLFormElement) || currentExecPolicyEntries === null) return;
-        const scope = form.hasAttribute("data-workspace-policy-form") ? "workspace" : "service";
-        const entries = currentExecPolicyEntries;
-        void runMutation(async () => {
-            const callTarget = (/** @type {string} */ kind, /** @type {Record<string, unknown>} */ params = {}) => invoke(kind, params);
-            const unsetFn = scope === "workspace" ? unsetWorkspaceConfig : unsetServiceConfig;
-            /** @type {string[]} */
-            const resetLabels = [];
-            for (const { key, label } of EXEC_POLICY_KEYS) {
-                const entry = entries.get(key);
-                if (entry?.origin === scope && entry.editable) {
-                    await unsetFn(callTarget, key);
-                    resetLabels.push(label);
-                }
-            }
-            await refreshWorkspacesSection();
-            return resetLabels.length > 0 ? `Reset ${resetLabels.join(", ")}.` : "Nothing to reset.";
-        });
-    });
 
     on(article, "submit", "form#workspace-rename", (event, form) => {
         event.preventDefault();
@@ -783,27 +590,9 @@ export function mountWorkspaceAndSessionSettings(article, {
         });
     });
 
-    on(article, "submit", "[data-session-config-form]", (event, form) => {
-        event.preventDefault();
-        if (!(form instanceof HTMLFormElement)) return;
-        const selectedMode = String(new FormData(form).get("mode") ?? "review").trim() || "review";
-        void runMutation(async () => {
-            const callSession = (/** @type {string} */ kind, /** @type {Record<string, unknown>} */ params = {}) =>
-                invoke(kind, params, { requireSession: true });
-            if (selectedMode !== currentSessionMode) {
-                const { currentValue } = await sessionConfigOption(callSession, "mode", selectedMode);
-                await refreshSessionsSection();
-                return `Approval policy: ${currentValue || selectedMode}.`;
-            }
-            await refreshSessionsSection();
-            return `Approval policy: ${currentSessionMode}.`;
-        });
-    });
-
-    focusCreateDisclosureIfRequested();
+    focusCreateInputIfRequested();
 
     return {
-        renderSessionConfigControls,
         loadServiceSection,
         loadWorkspaceSection,
         loadSessionSection,

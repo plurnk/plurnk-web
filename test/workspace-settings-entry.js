@@ -23,6 +23,7 @@ if (main instanceof HTMLElement && main.dataset.page === "settings") {
         call,
         toggleYolo: async () => false,
         stop: async () => "Stop requested.",
+        getContext: () => ({ workspaceName: "conversation", sessionName: sessionName ?? "session1" }),
     });
 
     window.setSessionContext = (/** @type {string | null} */ next) => {

@@ -118,12 +118,11 @@ export default async function observeWorkspaceWorkbench(tabs) {
     function syncHeaderPlace() {
         const workspacePath = directoryPath({ kind: "workspace", workspace: currentWorkspaceName });
         const searchHref = settingsPath("search", { workspace: currentWorkspaceName, session: selectedSessionName }) ?? "/settings/search";
-        const workspacesHref = settingsPath("workspaces", { workspace: currentWorkspaceName, session: selectedSessionName }) ?? "/settings/workspaces";
+        const workspacesHref = settingsPath("workspaces", { workspace: currentWorkspaceName }) ?? "/settings/workspaces";
         const sessionsHref = settingsPath("sessions", { workspace: currentWorkspaceName, session: selectedSessionName }) ?? "/settings/sessions";
         const modelsHref = settingsPath("models", { workspace: currentWorkspaceName, session: selectedSessionName }) ?? "/settings/models";
         const newSessionHref = settingsPath("sessions", {
             workspace: currentWorkspaceName,
-            session: selectedSessionName,
             extra: { new: "1" },
         }) ?? "/settings/sessions?new=1";
 

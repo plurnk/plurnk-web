@@ -34,10 +34,8 @@ export function createWorkbenchTabs({
 }) {
     function newSessionHref() {
         const currentWorkspaceName = getWorkspaceName();
-        const selectedSessionName = getSelectedSessionName();
         return settingsPath("sessions", {
             workspace: currentWorkspaceName || null,
-            session: selectedSessionName,
             extra: { new: "1" },
         }) ?? "/settings/sessions?new=1";
     }
