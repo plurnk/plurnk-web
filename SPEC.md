@@ -690,11 +690,11 @@ compilation may combine them without changing their cascade:
 
 | Layer | Responsibility |
 |---|---|
-| `on_the_money/css/schema` (`@layer schema`) | Classless semantic HTML foundation and `light-dark()` tokens. |
+| `on_the_money/css/schema` (`@layer schema`) | Classless semantic HTML foundation, native `<button type>` hierarchy (`submit`/default primary, `button` secondary, `reset` quiet), and `light-dark()` / derived `--otm-secondary-*` & `--otm-danger-*` tokens. |
 | `on_the_money/css/schemes/green` (`@layer scheme`) | Green palette scheme. |
 | `app-structure.css` (`@layer structure`) | Readable page width, gutters, grouped controls and wrapping. |
-| `app-style.css` (`@layer style`) | Presentation through `--otm-*` substrate tokens; brand accents, semantic surface/badge/button tokens, and conversation surface colors. |
-| `primitives-state.css` (`@layer state`) | Shared zero-class attribute primitives: 4-tier button hierarchy (`[data-tone="secondary\|quiet\|danger"]`, `[data-size="sm"]`), status badges (`[data-badge]`), responsive toolbars (`[data-toolbar]`), smart single-page pagination (`[data-pagination]`), and responsive flat/disclosure entity lists (`ul[data-entity-list="flat"\|"disclosure"]`). |
+| `app-style.css` (`@layer style`) | Presentation through `--otm-*` substrate tokens; brand accents, semantic surface/badge tokens, and conversation surface colors. |
+| `primitives-state.css` (`@layer state`) | Shared zero-class semantic primitives: contextual & domain-semantic action hierarchy built on OTM's native `<button type>` and `--otm-secondary-*` / `--otm-danger-*` tokens, status badges (`[data-badge]`), responsive toolbars (`[data-toolbar]`), smart single-page pagination (`[data-pagination]`), and responsive flat/disclosure entity lists (`ul[data-entity-list="flat"\|"disclosure"]`). |
 | `*-state.css` (`@layer state`) | Domain-scoped state stylesheets (`shell-state.css`, `overview-state.css`, `conversation-state.css`, `session-state.css`, `settings-state.css`, `schedule-state.css`) for page layout, semantic background selection, observer connection/error presentation, interactive controls and native focus visibility. |
 
 Session content, diagnostics and status inherit the substrate's typography and colors.

@@ -90,9 +90,11 @@
     }
 
     #workspace-settings [data-feedback-dismiss] {
-        --otm-primary-background: transparent;
-        --otm-primary-hover-background: transparent;
-        --otm-primary-inverse: var(--otm-muted-color);
+        --otm-secondary-background: transparent;
+        --otm-secondary-hover-background: transparent;
+        --otm-secondary-border: transparent;
+        --otm-secondary-hover-border: transparent;
+        --otm-secondary: var(--otm-muted-color);
 
         flex: 0 0 auto;
         inline-size: auto;
@@ -854,7 +856,7 @@
     }
 
     #workspace-settings [data-family-problem-fact] > dd {
-        color: var(--plurnk-danger-ink);
+        color: var(--otm-danger);
     }
 
     #workspace-settings [data-provider-key-form] > fieldset > input[data-provider-key-input] {
