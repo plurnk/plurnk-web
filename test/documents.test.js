@@ -77,7 +77,7 @@ test("{§web-search} {§web-session-directory} /settings/search escapes filter p
     assert.match(html, /<title data-text="page-title">alpha · Search — Plurnk<\/title>/u);
     assert.match(html, /<a href="\/~\/alpha#session1" data-settings-back/u);
     assert.match(html, /<main id="main" data-page="settings" data-settings-section="search" data-workspace-name="alpha" data-session-name="session1" data-connection="initial">/u);
-    assert.match(html, /<article id="workspace-settings" data-active-section="search" data-section-label="Search" aria-labelledby="workspace-settings-title" aria-busy="true"/u);
+    assert.match(html, /<section id="workspace-settings" data-active-section="search" data-section-label="Search" aria-labelledby="workspace-settings-title" aria-busy="true"/u);
     const rootSearchHtml = documents.settings("search").toString();
     assert.doesNotMatch(rootSearchHtml, /aria-busy="true"/u);
     assert.match(html, /<form id="search-controls" method="get" action="\/settings\/search"/u);
@@ -93,11 +93,11 @@ test("{§web-workspace-settings} {§web-workspace-creation} {§web-workspace-ren
     const documents = new Documents(SHELL);
     const wsHtml = documents.settings("workspaces", { workspace: "alpha", session: "session1" }).toString();
     assert.match(wsHtml, /<title data-text="page-title">alpha · Workspace — Plurnk<\/title>/u);
-    assert.match(wsHtml, /<h1 id="workspace-settings-title"><span aria-hidden="true">🐹<\/span> <span>Plurnk<\/span><\/h1><a href="\/~\/alpha#session1" data-settings-close/u);
+    assert.match(wsHtml, /<header data-settings-chrome><h1 id="workspace-settings-title"><span aria-hidden="true">🐹<\/span> <span>Plurnk<\/span><\/h1><nav aria-label="Settings sections">[\s\S]*?<\/nav><a href="\/~\/alpha#session1" data-settings-close/u);
     assert.match(wsHtml, /<aside data-settings-feedback data-feedback-level="idle" role="status" aria-live="polite" hidden>/u);
     assert.match(wsHtml, /<a href="\/~\/alpha#session1" data-settings-back/u);
     assert.match(wsHtml, /<main id="main" data-page="settings" data-settings-section="workspaces" data-workspace-name="alpha" data-session-name="session1">/u);
-    assert.match(wsHtml, /<article id="workspace-settings" data-active-section="workspaces" data-section-label="Workspace" data-active-scope="workspace" aria-labelledby="workspace-settings-title" aria-busy="true"/u);
+    assert.match(wsHtml, /<section id="workspace-settings" data-active-section="workspaces" data-section-label="Workspace" data-active-scope="workspace" aria-labelledby="workspace-settings-title" aria-busy="true"/u);
 
     // Top-level nav holds exactly Search, Service (active across all Service-tree sections), and Help
     const topNavMatch = /<ul data-settings-nav>([\s\S]*?)<\/ul>/u.exec(wsHtml);
@@ -117,13 +117,13 @@ test("{§web-workspace-settings} {§web-workspace-creation} {§web-workspace-ren
     assert.deepEqual(wsSubtabs, ["workspaces", "models", "personas", "skills", "mcp", "env", "schedule", "members"]);
     assert.match(wsSubnavMatch[1], /data-settings-section="workspaces" aria-current="page" title="Workspace"/u);
     assert.match(wsSubnavMatch[1], /data-settings-section="models" title="Models"/u);
-    assert.match(wsSubnavMatch[1], /data-settings-section="members" title="Files"><span aria-hidden="true" data-tab-glyph>📎<\/span> <span data-tab-label data-i18n="ws-settings-tab-files">Files<\/span>/u);
+    assert.match(wsSubnavMatch[1], /data-settings-section="members" title="Files"><span data-tab-label data-i18n="ws-settings-tab-files">Files<\/span>/u);
 
-    assert.match(wsHtml, /<h2><span aria-hidden="true" data-panel-glyph data-text="panel-workspace-glyph">🗂️<\/span> <span data-i18n="ws-settings-tab-workspace">Workspace<\/span><\/h2>/u);
+    assert.match(wsHtml, /<h2 data-i18n="ws-settings-tab-workspace">Workspace<\/h2>/u);
     assert.match(wsHtml, /<form id="workspace-rename" data-workspace-rename-form>/u);
     assert.match(wsHtml, /<form id="workspace-archive" data-workspace-archive-form>/u);
     assert.match(wsHtml, /<form id="workspace-unarchive" data-workspace-unarchive-form>/u);
-    assert.match(wsHtml, /<tbody data-sessions-rows><\/tbody>/u);
+    assert.match(wsHtml, /<ul data-entity-list="flat" data-sessions-rows><\/ul>/u);
     assert.doesNotMatch(wsHtml, /id="session-create"|data-workspaces-rows|data-settings-panel="sessions"|data-about-section/u);
     assert.doesNotMatch(wsHtml, /method="post"/iu);
 
@@ -131,7 +131,7 @@ test("{§web-workspace-settings} {§web-workspace-creation} {§web-workspace-ren
     const svcHtml = documents.settings("service").toString();
     assert.match(svcHtml, /<title data-text="page-title">Service — Plurnk<\/title>/u);
     assert.match(svcHtml, /<section id="service" data-settings-panel="service" aria-label="Service"/u);
-    assert.match(svcHtml, /<tbody data-workspaces-rows><\/tbody>/u);
+    assert.match(svcHtml, /<ul data-entity-list="flat" data-workspaces-rows><\/ul>/u);
     assert.match(svcHtml, /data-scope-segment="session" data-scope-active="false" hidden/u);
     assert.doesNotMatch(svcHtml, /<dl\b|id="workspace-create"|data-active-workspace-card/u);
     const svcSubnavMatch = /<ul data-service-subnav>([\s\S]*?)<\/ul>/u.exec(svcHtml);

@@ -179,11 +179,17 @@ test("{§web-package} packed module on the candidate daemon", { timeout: 600_000
                                 document.body.append(probe);
                                 const resolvedPrimary = getComputedStyle(probe).color;
                                 probe.remove();
+                                const codeProbe = document.createElement("code");
+                                document.body.append(codeProbe);
+                                const codeFont = getComputedStyle(codeProbe).fontFamily;
+                                codeProbe.remove();
                                 return {
                                     primary: resolvedPrimary,
                                     scheme: root.colorScheme,
                                     padding: parseFloat(getComputedStyle(document.querySelector("main")).paddingTop),
                                     font: getComputedStyle(document.querySelector("main")).fontFamily,
+                                    sans: root.getPropertyValue("--otm-font-family").trim(),
+                                    codeFont,
                                     monospace: root.getPropertyValue("--otm-font-family-monospace").trim(),
                                 };
                             });
@@ -191,8 +197,11 @@ test("{§web-package} packed module on the candidate daemon", { timeout: 600_000
                             assert.equal(rendered.scheme, "light dark");
                             assert.ok(rendered.padding > 0, "semantic main receives the substrate layout");
                             assert.deepEqual(rendered.font.split(",").map((name) => name.trim()),
+                                rendered.sans.split(",").map((name) => name.trim()),
+                                "the document inherits the system sans-serif stack for UI and prose");
+                            assert.deepEqual(rendered.codeFont.split(",").map((name) => name.trim()),
                                 rendered.monospace.split(",").map((name) => name.trim()),
-                                "the document inherits the system monospace stack");
+                                "code elements inherit the system monospace stack");
                         }
                         checkBrowser();
                     } finally {

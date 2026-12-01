@@ -206,7 +206,7 @@ export default async function verifySessions({ t, consumer, withDaemon, webPacka
                     await page.goto(new URL("/settings/service", base).href);
                     const settingsArticle = page.locator("#workspace-settings");
                     await settingsArticle.waitFor({ state: "visible" });
-                    await settingsArticle.locator("[data-workspaces-rows] tr").first().waitFor({ state: "visible" });
+                    await settingsArticle.locator("[data-workspaces-rows] > li").first().waitFor({ state: "visible" });
                     await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null);
                     await settingsArticle.locator("select[data-scope-workspace-select]").selectOption("__new__");
                     await page.waitForURL((url) => new URL(url).pathname === "/settings/workspaces" && new URL(url).searchParams.get("new") === "1");

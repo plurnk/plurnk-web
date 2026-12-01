@@ -13,11 +13,13 @@ boot. OTM defects and missing general mechanisms go upstream; do not introduce
 consumer shims or disable its checks to work around them.
 Keep CSS concerns in the 5-S `@layer schema, scheme, structure, style, state;` cascade:
 `on_the_money/css/schema` and `on_the_money/css/schemes/green` as the classless substrate,
-`app-structure.css` (layout), `app-style.css` (token overrides and skin), and domain-scoped
+`app-structure.css` (layout), `app-style.css` (token overrides and skin),
+`primitives-state.css` (shared zero-class `[data-*]` primitives for button tiers, badges,
+toolbars, pagination, and responsive flat/disclosure entity lists), and domain-scoped
 `*-state.css` stylesheets (`shell-state.css`, `overview-state.css`, `conversation-state.css`,
 `session-state.css`, `settings-state.css`, `schedule-state.css`) for attribute-driven visual
-state. Use #148800 brand accents, readable light/dark
-colors and system monospace typography. Do not add decorative theming, navigation,
+state. Use #148800 brand accents, readable light/dark colors, and system sans-serif UI/prose
+typography paired with system monospace for code, technical identifiers, and telemetry. Do not add decorative theming, navigation,
 state machinery or dependencies for future work. Content-renderer dependencies
 load their own styles with their lazy modules, not through the shared page stylesheet.
 

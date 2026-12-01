@@ -147,17 +147,18 @@ export function mountWorkspaceAndSessionSettings(article, {
             return hay.includes(needle);
         });
         const page = paginateLocalCollection(filtered, wsCollectionBar);
-        $.cloneEach(tbody, "#workspace-directory-row", page, (tr, ws) => {
+        $.cloneEach(tbody, "#workspace-directory-row", page, (item, ws) => {
             const isArchived = ws.archivedAt !== null;
             const effectiveFolder = ws.projectLabel ?? ws.projectRoot;
             const wsPath = directoryPath({ kind: "workspace", workspace: ws.name }) ?? "/";
-            the(tr, {
+            the(item, {
                 "ws-row-id": String(ws.id),
                 "ws-row-name": ws.name,
                 "ws-row-glyph": effectiveFolder !== null ? "🗂️" : "☁️",
                 "ws-row-path": wsPath,
                 "ws-row-folder": effectiveFolder ?? "Folderless",
                 "ws-row-state": isArchived ? "Archived" : "Active",
+                "ws-row-badge": isArchived ? "muted" : "ok",
                 "ws-row-archived": isArchived ? "true" : "false",
                 "ws-row-current": ws.name === ctx.workspaceName ? "true" : "false",
             });
@@ -231,19 +232,29 @@ export function mountWorkspaceAndSessionSettings(article, {
             return hay.includes(needle);
         });
         const page = paginateLocalCollection(filtered, sessCollectionBar);
-        $.cloneEach(tbody, "#session-directory-row", page, (tr, row) => {
+        $.cloneEach(tbody, "#session-directory-row", page, (item, row) => {
             const label = row.title ? `${row.title} (#${row.name})` : `#${row.name}`;
             const details = [
                 row.kind !== "root" ? row.kind : "",
                 row.parentName ? `parent: #${row.parentName}` : "",
             ].filter(Boolean).join(" · ") || "root";
             const sessPath = directoryPath({ kind: "session", workspace: ctx.workspaceName, session: row.name }) ?? "/";
-            the(tr, {
+            const badgeTone = row.archived
+                ? "muted"
+                : row.lifecycle === "failed"
+                    ? "danger"
+                    : row.lifecycle === "running" || row.lifecycle === "completed"
+                        ? "ok"
+                        : row.lifecycle === "queued" || row.lifecycle === "parked"
+                            ? "warn"
+                            : "muted";
+            the(item, {
                 "sess-row-name": row.name,
                 "sess-row-label": label,
                 "sess-row-path": sessPath,
                 "sess-row-details": details,
                 "sess-row-state": row.archived ? "archived" : row.lifecycle,
+                "sess-row-badge": badgeTone,
                 "sess-row-archived": row.archived ? "true" : "false",
                 "sess-row-current": row.name === ctx.sessionName ? "true" : "false",
                 "session-kind": row.kind,

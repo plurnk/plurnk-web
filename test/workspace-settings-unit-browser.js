@@ -1207,7 +1207,7 @@ export default async function verifyWorkspaceSettingsUnit(t) {
                     await page.goto(new URL("/settings/service", fixture.url).href);
                     const settingsArticle = page.locator("#workspace-settings");
                     await settingsArticle.waitFor({ state: "visible" });
-                    await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null && document.querySelectorAll('#workspace-settings [data-workspaces-rows] tr').length === 2);
+                    await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null && document.querySelectorAll('#workspace-settings [data-workspaces-rows] > li').length === 2);
                     assert.equal(await page.locator("#workspace-settings dialog").count(), 0, "settings tabs mount zero stacked <dialog> modals");
                     assert.equal(await settingsArticle.locator('[data-settings-panel="service"] dl').count(), 0, "Service tab omits version trivia");
                     assert.equal(await settingsArticle.locator('[data-scope-segment="session"]').isVisible(), false, "Service scope hides session segment");
@@ -1240,28 +1240,28 @@ export default async function verifyWorkspaceSettingsUnit(t) {
                     const svcPanel = settingsArticle.locator('[data-settings-panel="service"]');
                     const wsStateSelect = svcPanel.locator('[data-collection-filter-form] select[name="state"]');
                     await wsStateSelect.selectOption("archived");
-                    await page.waitForFunction(() => document.querySelectorAll('#workspace-settings [data-workspaces-rows] tr').length === 1);
-                    assert.match(await svcPanel.locator("[data-workspaces-rows] tr").first().textContent(), /retired-ws/u);
-                    await svcPanel.locator("[data-workspaces-rows] tr").first().getByRole("button", { name: "Unarchive", exact: true }).click();
-                    await page.waitForFunction(() => document.querySelectorAll('#workspace-settings [data-workspaces-rows] tr').length === 0);
+                    await page.waitForFunction(() => document.querySelectorAll('#workspace-settings [data-workspaces-rows] > li').length === 1);
+                    assert.match(await svcPanel.locator("[data-workspaces-rows] > li").first().textContent(), /retired-ws/u);
+                    await svcPanel.locator("[data-workspaces-rows] > li").first().getByRole("button", { name: "Unarchive", exact: true }).click();
+                    await page.waitForFunction(() => document.querySelectorAll('#workspace-settings [data-workspaces-rows] > li').length === 0);
                     await wsStateSelect.selectOption("active");
-                    await page.waitForFunction(() => document.querySelectorAll('#workspace-settings [data-workspaces-rows] tr').length === 3);
-                    await svcPanel.locator("[data-workspaces-rows] tr", { hasText: "retired-ws" }).getByRole("button", { name: "Archive", exact: true }).click();
-                    await page.waitForFunction(() => document.querySelectorAll('#workspace-settings [data-workspaces-rows] tr').length === 2);
+                    await page.waitForFunction(() => document.querySelectorAll('#workspace-settings [data-workspaces-rows] > li').length === 3);
+                    await svcPanel.locator("[data-workspaces-rows] > li", { hasText: "retired-ws" }).getByRole("button", { name: "Archive", exact: true }).click();
+                    await page.waitForFunction(() => document.querySelectorAll('#workspace-settings [data-workspaces-rows] > li').length === 2);
 
                     // Override PLURNK_SERVICE_MAX_TURNS at Service › Environment (/settings/env) and verify opt-in Show read-only toggle
                     await settingsArticle.locator('[data-service-subnav] a[data-settings-section="env"]').click();
                     await page.waitForURL((url) => new URL(url).pathname === "/settings/env" && new URL(url).search === "");
-                    await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null && document.querySelector('#workspace-settings tr[data-env-alias="PLURNK_SERVICE_MAX_TURNS"]') !== null);
-                    assert.equal(await settingsArticle.locator('tr[data-env-alias="PLURNK_PORT"]').count(), 0, "Service › Environment hides read-only host-locked PLURNK_PORT by default");
+                    await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null && document.querySelector('#workspace-settings li[data-env-alias="PLURNK_SERVICE_MAX_TURNS"]') !== null);
+                    assert.equal(await settingsArticle.locator('li[data-env-alias="PLURNK_PORT"]').count(), 0, "Service › Environment hides read-only host-locked PLURNK_PORT by default");
                     const svcShowReadOnly = settingsArticle.locator("input[data-env-show-readonly]");
                     await svcShowReadOnly.check();
-                    await settingsArticle.locator('tr[data-env-alias="PLURNK_PORT"]').waitFor({ state: "visible" });
-                    assert.equal(await settingsArticle.locator('tr[data-env-alias="PLURNK_PORT"]').getAttribute("data-env-readonly"), "true");
-                    assert.equal(await settingsArticle.locator('tr[data-env-alias="PLURNK_PORT"] [data-text="env-status"]').textContent(), "locked (host)");
+                    await settingsArticle.locator('li[data-env-alias="PLURNK_PORT"]').waitFor({ state: "visible" });
+                    assert.equal(await settingsArticle.locator('li[data-env-alias="PLURNK_PORT"]').getAttribute("data-env-readonly"), "true");
+                    assert.equal(await settingsArticle.locator('li[data-env-alias="PLURNK_PORT"] [data-text="env-status"]').textContent(), "locked (host)");
                     await svcShowReadOnly.uncheck();
-                    assert.equal(await settingsArticle.locator('tr[data-env-alias="PLURNK_PORT"]').count(), 0, "Unchecking Show read-only hides PLURNK_PORT again");
-                    const svcMaxTurnsRow = settingsArticle.locator('tr[data-env-alias="PLURNK_SERVICE_MAX_TURNS"]');
+                    assert.equal(await settingsArticle.locator('li[data-env-alias="PLURNK_PORT"]').count(), 0, "Unchecking Show read-only hides PLURNK_PORT again");
+                    const svcMaxTurnsRow = settingsArticle.locator('li[data-env-alias="PLURNK_SERVICE_MAX_TURNS"]');
                     await svcMaxTurnsRow.locator("[data-env-override]").click();
                     await svcMaxTurnsRow.locator("input[data-env-inline-input]").fill("25");
                     await svcMaxTurnsRow.locator("[data-env-inline-save]").click();
@@ -1272,15 +1272,15 @@ export default async function verifyWorkspaceSettingsUnit(t) {
                     await settingsArticle.locator("select[data-scope-workspace-select]").selectOption("conversation");
                     await page.waitForURL((url) => new URL(url).pathname === "/settings/env" && new URL(url).searchParams.get("workspace") === "conversation");
                     await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null);
-                    assert.equal(await settingsArticle.locator('section[data-env-scope-group="service"] tr[data-env-alias="PLURNK_SERVICE_MAX_TURNS"] [data-text="env-value"]').textContent(), "25", "Workspace › Environment groups PLURNK_SERVICE_MAX_TURNS under Service");
-                    assert.equal(await settingsArticle.locator('tr[data-env-alias="PLURNK_MODELS_RETRY_MAX"]').count(), 0, "Workspace › Environment hides service-only keys by default");
+                    assert.equal(await settingsArticle.locator('section[data-env-scope-group="service"] li[data-env-alias="PLURNK_SERVICE_MAX_TURNS"] [data-text="env-value"]').textContent(), "25", "Workspace › Environment groups PLURNK_SERVICE_MAX_TURNS under Service");
+                    assert.equal(await settingsArticle.locator('li[data-env-alias="PLURNK_MODELS_RETRY_MAX"]').count(), 0, "Workspace › Environment hides service-only keys by default");
                     await settingsArticle.locator("input[data-env-show-readonly]").check();
-                    await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null && document.querySelector('#workspace-settings tr[data-env-alias="PLURNK_MODELS_RETRY_MAX"]') !== null);
-                    assert.equal(await settingsArticle.locator('tr[data-env-alias="PLURNK_MODELS_RETRY_MAX"]').getAttribute("data-env-readonly"), "true");
-                    assert.equal(await settingsArticle.locator('tr[data-env-alias="PLURNK_MODELS_RETRY_MAX"] [data-text="env-status"]').textContent(), "inherited (host · service-only)");
-                    assert.equal(await settingsArticle.locator('tr[data-env-alias="PLURNK_PORT"] [data-text="env-status"]').textContent(), "locked (host)");
+                    await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null && document.querySelector('#workspace-settings li[data-env-alias="PLURNK_MODELS_RETRY_MAX"]') !== null);
+                    assert.equal(await settingsArticle.locator('li[data-env-alias="PLURNK_MODELS_RETRY_MAX"]').getAttribute("data-env-readonly"), "true");
+                    assert.equal(await settingsArticle.locator('li[data-env-alias="PLURNK_MODELS_RETRY_MAX"] [data-text="env-status"]').textContent(), "inherited (host · service-only)");
+                    assert.equal(await settingsArticle.locator('li[data-env-alias="PLURNK_PORT"] [data-text="env-status"]').textContent(), "locked (host)");
                     await settingsArticle.locator("input[data-env-show-readonly]").uncheck();
-                    const wsProposalsRow = settingsArticle.locator('tr[data-env-alias="PLURNK_SERVICE_PROPOSALS"]');
+                    const wsProposalsRow = settingsArticle.locator('li[data-env-alias="PLURNK_SERVICE_PROPOSALS"]');
                     await wsProposalsRow.locator("[data-env-override]").click();
                     await wsProposalsRow.locator("select[data-env-inline-select]").selectOption("accept");
                     await wsProposalsRow.locator("[data-env-inline-save]").click();
@@ -1292,7 +1292,7 @@ export default async function verifyWorkspaceSettingsUnit(t) {
 
                     await settingsArticle.locator('[data-service-subnav] a[data-settings-section="workspaces"]').click();
                     await page.waitForURL((url) => new URL(url).pathname === "/settings/workspaces");
-                    await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null && document.querySelectorAll('#workspace-settings [data-sessions-rows] tr').length === 2);
+                    await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null && document.querySelectorAll('#workspace-settings [data-sessions-rows] > li').length === 2);
                     assert.equal(await settingsArticle.locator("[data-service-scope-bar]").getAttribute("data-active-scope"), "workspace");
                     assert.deepEqual(
                         await settingsArticle.locator("[data-service-subnav] a[data-settings-section]").evaluateAll((els) => els.map((el) => el.getAttribute("data-settings-section"))),
@@ -1305,24 +1305,24 @@ export default async function verifyWorkspaceSettingsUnit(t) {
                     const wsPanel = settingsArticle.locator('[data-settings-panel="workspaces"]');
                     const sessStateSelect = wsPanel.locator('[data-collection-filter-form] select[name="state"]');
                     await sessStateSelect.selectOption("archived");
-                    await page.waitForFunction(() => document.querySelectorAll('#workspace-settings [data-sessions-rows] tr').length === 1);
-                    assert.match(await wsPanel.locator("[data-sessions-rows] tr").first().textContent(), /#old-sess/u);
-                    await wsPanel.locator("[data-sessions-rows] tr").first().getByRole("button", { name: "Unarchive", exact: true }).click();
-                    await page.waitForFunction(() => document.querySelectorAll('#workspace-settings [data-sessions-rows] tr').length === 0);
+                    await page.waitForFunction(() => document.querySelectorAll('#workspace-settings [data-sessions-rows] > li').length === 1);
+                    assert.match(await wsPanel.locator("[data-sessions-rows] > li").first().textContent(), /#old-sess/u);
+                    await wsPanel.locator("[data-sessions-rows] > li").first().getByRole("button", { name: "Unarchive", exact: true }).click();
+                    await page.waitForFunction(() => document.querySelectorAll('#workspace-settings [data-sessions-rows] > li').length === 0);
                     await sessStateSelect.selectOption("active");
-                    await page.waitForFunction(() => document.querySelectorAll('#workspace-settings [data-sessions-rows] tr').length === 3);
+                    await page.waitForFunction(() => document.querySelectorAll('#workspace-settings [data-sessions-rows] > li').length === 3);
 
                     // Workspace › Models (/settings/models?workspace=conversation): workspace model defaults + 1-click "Use for workspace" + Reset to inherited
                     await settingsArticle.getByRole("link", { name: "Models", exact: true }).click();
                     await page.waitForURL((url) => new URL(url).pathname === "/settings/models");
-                    await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null && document.querySelectorAll('#workspace-settings [data-models-alias-rows] tr').length === 3);
+                    await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null && document.querySelectorAll('#workspace-settings [data-models-alias-rows] > li').length === 3);
                     assert.equal(await settingsArticle.locator("[data-service-scope-bar]").getAttribute("data-active-scope"), "workspace");
                     const wsModelsDefaultsForm = settingsArticle.locator("form[data-models-defaults-form]");
                     await wsModelsDefaultsForm.waitFor({ state: "visible" });
                     assert.equal(await settingsArticle.locator("form[data-models-session-form]").isVisible(), false, "Workspace › Models hides session model form");
                     assert.equal(await settingsArticle.locator("details[data-providers-disclosure]").isVisible(), false, "Workspace › Models hides service-only API keys");
                     assert.equal(await settingsArticle.locator('details[data-family-disclosure="model-alias"]').isVisible(), false, "Workspace › Models hides service-only + Add alias");
-                    await settingsArticle.locator("[data-models-alias-rows] tr", { hasText: "fast" }).getByRole("button", { name: "Use for workspace", exact: true }).click();
+                    await settingsArticle.locator("[data-models-alias-rows] > li", { hasText: "fast" }).getByRole("button", { name: "Use for workspace", exact: true }).click();
                     await page.waitForFunction(() => (document.querySelector('#workspace-settings [data-text="ws-settings-message"]')?.textContent ?? "").includes("Workspace model: fast"));
                     assert.equal(workspaceConfigStore.get("PLURNK_MODEL"), "fast");
                     await wsModelsDefaultsForm.getByRole("button", { name: "Reset to inherited", exact: true }).click();
@@ -1331,7 +1331,7 @@ export default async function verifyWorkspaceSettingsUnit(t) {
 
                     await settingsArticle.getByRole("link", { name: "MCP", exact: true }).click();
                     await page.waitForURL((url) => new URL(url).pathname === "/settings/mcp");
-                    await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null && document.querySelectorAll('#workspace-settings [data-settings-panel="mcp"] [data-family-rows] tr').length === 2);
+                    await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null && document.querySelectorAll('#workspace-settings [data-settings-panel="mcp"] [data-family-rows] > li').length === 2);
 
                     const mcpListReq = requests.findLast((r) => r.params?.kind === "workspace.mcp.list");
                     assert.equal(mcpListReq?.params?.kind, "workspace.mcp.list");
@@ -1343,34 +1343,36 @@ export default async function verifyWorkspaceSettingsUnit(t) {
                     for (const width of [320, 1280]) {
                         await page.setViewportSize({ width, height: 740 });
                         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, `no page overflow at ${width}px`);
+                        assert.equal(
+                            await page.evaluate(() => {
+                                const panel = document.querySelector('#workspace-settings [data-settings-panel="mcp"]');
+                                const list = panel?.querySelector('ul[data-entity-list="disclosure"][data-family-rows]');
+                                return Boolean(panel && list && list.scrollWidth <= panel.clientWidth + 1);
+                            }),
+                            true,
+                            `MCP disclosure list fits cleanly inside panel without horizontal overflow at ${width}px`,
+                        );
                     }
-                    await page.setViewportSize({ width: 1280, height: 740 });
-                    assert.equal(
-                        await page.evaluate(() => {
-                            const fig = document.querySelector('#workspace-settings [data-settings-panel="mcp"] [data-family-table-wrap]');
-                            const tbl = fig?.querySelector("table");
-                            return Boolean(fig && tbl && tbl.scrollWidth <= fig.clientWidth);
-                        }),
-                        true,
-                        "MCP table fits cleanly inside 72rem desktop measure without horizontal table scrollbar",
-                    );
                     await page.setViewportSize({ width: 320, height: 740 });
 
-                    // MCP: list, Retry on unavailable row, service-vs-workspace buttons, OAuth begin+complete, inline <details data-family-disclosure="mcp">
+                    // MCP: disclosure list, Retry on unavailable row (preserving open state), service-vs-workspace buttons, OAuth begin+complete, inline <details data-family-disclosure="mcp">
                     const mcpPanel = settingsArticle.locator('[data-settings-panel="mcp"]');
                     const mcpDisclosure = mcpPanel.locator('details[data-family-disclosure="mcp"]');
                     assert.equal(await mcpPanel.isVisible(), true);
                     assert.equal(await mcpDisclosure.evaluate((el) => /** @type {HTMLDetailsElement} */ (el).open), false, "creation forms start collapsed in inline disclosure");
-                    const svcRow = mcpPanel.locator("[data-family-rows] tr").nth(0);
-                    const oauthRow = mcpPanel.locator("[data-family-rows] tr").nth(1);
+                    const svcRow = mcpPanel.locator("[data-family-rows] > li").nth(0);
+                    const oauthRow = mcpPanel.locator("[data-family-rows] > li").nth(1);
+                    await svcRow.locator("details[data-entity-disclosure] > summary").click();
                     assert.equal(await svcRow.getByRole("button", { name: "Remove", exact: true, includeHidden: true }).isVisible(), false, "service-origin MCP server has no Remove button");
                     assert.equal(await svcRow.getByRole("button", { name: "Retry", exact: true }).isVisible(), true, "unavailable MCP server exposes 1-click Retry");
                     assert.equal(await svcRow.getByRole("button", { name: "Disable", exact: true }).isVisible(), true);
                     assert.equal(await svcRow.getByRole("button", { name: "Enable", exact: true, includeHidden: true }).isVisible(), false);
                     await svcRow.getByRole("button", { name: "Retry", exact: true }).click();
-                    await page.waitForFunction(() => document.querySelector('#workspace-settings [data-settings-panel="mcp"] [data-family-rows] tr [data-text="family-status"]')?.textContent === "active");
+                    await page.waitForFunction(() => document.querySelector('#workspace-settings [data-settings-panel="mcp"] [data-family-rows] > li [data-text="family-status"]')?.textContent === "active");
+                    assert.equal(await svcRow.locator("details[data-entity-disclosure]").evaluate((el) => /** @type {HTMLDetailsElement} */ (el).open), true, "row disclosure preserves open state across list refresh");
                     assert.equal(await svcRow.getByRole("button", { name: "Retry", exact: true, includeHidden: true }).isVisible(), false, "Retry hides once server is active");
 
+                    await oauthRow.locator("details[data-entity-disclosure] > summary").click();
                     assert.equal(await oauthRow.getByRole("button", { name: "Authorize", exact: true }).isVisible(), true);
                     await oauthRow.getByRole("button", { name: "Authorize", exact: true }).click();
                     const oauthBox = mcpPanel.locator("[data-mcp-oauth-box]");
@@ -1396,16 +1398,16 @@ export default async function verifyWorkspaceSettingsUnit(t) {
                     await mcpDisclosure.locator("[data-family-discover-form]").getByRole("button", { name: "Discover", exact: true }).click();
                     await page.waitForFunction(() => (document.querySelector('#workspace-settings [data-settings-panel="mcp"] [data-candidate-rows] li')?.textContent ?? "").includes("sqlite-mcp"));
                     await mcpDisclosure.locator("[data-candidate-rows] li").first().getByRole("button", { name: "Add", exact: true }).click();
-                    await page.waitForFunction(() => document.querySelectorAll('#workspace-settings [data-settings-panel="mcp"] [data-family-rows] tr').length === 3);
+                    await page.waitForFunction(() => document.querySelectorAll('#workspace-settings [data-settings-panel="mcp"] [data-family-rows] > li').length === 3);
                     assert.equal(await mcpDisclosure.evaluate((el) => /** @type {HTMLDetailsElement} */ (el).open), false, "adding a candidate collapses the inline disclosure");
 
                     // Always-available collection filter bar filters installed MCP servers live
                     const mcpFilter = mcpPanel.getByRole("searchbox", { name: "Filter MCP servers", exact: true });
                     await mcpFilter.fill("sqlite");
-                    await page.waitForFunction(() => document.querySelectorAll('#workspace-settings [data-settings-panel="mcp"] [data-family-rows] tr').length === 1);
+                    await page.waitForFunction(() => document.querySelectorAll('#workspace-settings [data-settings-panel="mcp"] [data-family-rows] > li').length === 1);
                     assert.equal(await mcpPanel.locator('[data-text="collection-summary"]').textContent(), "Showing 1–1 of 1");
                     await mcpFilter.fill("");
-                    await page.waitForFunction(() => document.querySelectorAll('#workspace-settings [data-settings-panel="mcp"] [data-family-rows] tr').length === 3);
+                    await page.waitForFunction(() => document.querySelectorAll('#workspace-settings [data-settings-panel="mcp"] [data-family-rows] > li').length === 3);
 
                     await mcpDisclosure.locator("> summary").click();
                     await mcpDisclosure.getByRole("combobox", { name: "MCP transport", exact: true }).selectOption("streamable-http");
@@ -1428,13 +1430,15 @@ export default async function verifyWorkspaceSettingsUnit(t) {
 
                     activeWork = false;
                     await mcpDisclosure.getByRole("button", { name: "Save server", exact: true }).click();
-                    await page.waitForFunction(() => document.querySelectorAll('#workspace-settings [data-settings-panel="mcp"] [data-family-rows] tr').length === 4);
+                    await page.waitForFunction(() => document.querySelectorAll('#workspace-settings [data-settings-panel="mcp"] [data-family-rows] > li').length === 4);
                     assert.equal(await mcpDisclosure.evaluate((el) => /** @type {HTMLDetailsElement} */ (el).open), false, "successful save collapses the disclosure");
-                    assert.match(await mcpPanel.locator("[data-family-rows] tr").last().textContent(), /edge-api[\s\S]*https:\/\/edge\.example\/mcp \(bearer\)/u);
+                    const edgeRow = mcpPanel.locator("[data-family-rows] > li").last();
+                    assert.match(await edgeRow.textContent(), /edge-api[\s\S]*https:\/\/edge\.example\/mcp \(bearer\)/u);
                     assert.equal(await mcpDisclosure.locator('input[name="alias"]').inputValue(), "");
                     assert.equal(await mcpDisclosure.locator('input[name="url"]').inputValue(), "");
-                    await mcpPanel.locator("[data-family-rows] tr").last().getByRole("button", { name: "Remove", exact: true }).click();
-                    await page.waitForFunction(() => document.querySelectorAll('#workspace-settings [data-settings-panel="mcp"] [data-family-rows] tr').length === 3);
+                    await edgeRow.locator("details[data-entity-disclosure] > summary").click();
+                    await edgeRow.getByRole("button", { name: "Remove", exact: true }).click();
+                    await page.waitForFunction(() => document.querySelectorAll('#workspace-settings [data-settings-panel="mcp"] [data-family-rows] > li').length === 3);
 
                     // Skills: inline disclosure -> discover with optional query filter + candidate Add (stripping commit)
                     await settingsArticle.getByRole("link", { name: "Skills", exact: true }).click();
@@ -1449,7 +1453,7 @@ export default async function verifyWorkspaceSettingsUnit(t) {
                     await skillsDisclosure.locator("[data-candidate-rows] li").first().waitFor({ state: "visible" });
                     assert.equal(await skillsDisclosure.locator("[data-candidate-rows] li").count(), 1, "skills discovery filters candidates by query");
                     await skillsDisclosure.locator("[data-candidate-rows] li").first().getByRole("button", { name: "Add", exact: true }).click();
-                    await page.waitForFunction(() => document.querySelectorAll('#workspace-settings [data-settings-panel="skills"] [data-family-rows] tr').length === 1);
+                    await page.waitForFunction(() => document.querySelectorAll('#workspace-settings [data-settings-panel="skills"] [data-family-rows] > li').length === 1);
                     assert.equal(await skillsDisclosure.evaluate((el) => /** @type {HTMLDetailsElement} */ (el).open), false);
                     const skillReplaceReq = requests.find((r) => r.params?.kind === "workspace.skills.replace");
                     assert.equal("commit" in skillReplaceReq.params.params, false, "client strips service-owned commit field when adding discovered skill");
@@ -1477,7 +1481,7 @@ export default async function verifyWorkspaceSettingsUnit(t) {
                     await scheduleDisclosure.getByRole("combobox", { name: "Target session persona", exact: true }).selectOption("auditor");
                     await scheduleDisclosure.getByRole("textbox", { name: "Scheduled prompt", exact: true }).fill("Check status.");
                     await scheduleDisclosure.getByRole("button", { name: "Save schedule", exact: true }).click();
-                    await page.waitForFunction(() => document.querySelectorAll('#workspace-settings [data-settings-panel="schedule"] [data-family-rows] tr').length === 1);
+                    await page.waitForFunction(() => document.querySelectorAll('#workspace-settings [data-settings-panel="schedule"] [data-family-rows] > li').length === 1);
                     assert.equal(await scheduleDisclosure.evaluate((el) => /** @type {HTMLDetailsElement} */ (el).open), false);
                     const promptReplace = requests.find((r) => r.params?.kind === "workspace.schedule.replace" && r.params?.params?.alias === "daily-audit");
                     assert.equal(promptReplace.params.params.target, "session://user");
@@ -1539,7 +1543,7 @@ export default async function verifyWorkspaceSettingsUnit(t) {
                     await step2.getByLabel("Step aside label", { exact: true }).fill("Check git tree");
 
                     await scheduleDisclosure.getByRole("button", { name: "Save schedule", exact: true }).click();
-                    await page.waitForFunction(() => document.querySelectorAll('#workspace-settings [data-settings-panel="schedule"] [data-family-rows] tr').length === 2);
+                    await page.waitForFunction(() => document.querySelectorAll('#workspace-settings [data-settings-panel="schedule"] [data-family-rows] > li').length === 2);
                     const macroReplace = requests.find((r) => r.params?.kind === "workspace.schedule.replace" && r.params?.params?.alias === "repo-macro");
                     assert.deepEqual(macroReplace.params.params, {
                         alias: "repo-macro",
@@ -1551,8 +1555,9 @@ export default async function verifyWorkspaceSettingsUnit(t) {
                     });
 
                     // Run now renders inline step receipts, transitions "once" obligation to done, and disables Run now until Reopen
-                    const macroRow = schedulePanel.locator("[data-family-rows] tr").nth(1);
+                    const macroRow = schedulePanel.locator("[data-family-rows] > li").nth(1);
                     assert.match(await macroRow.textContent(), /repo-macro[\s\S]*Macro[\s\S]*2 steps: plurnk\.edit → svc-git\.git_status/u);
+                    await macroRow.locator("details[data-entity-disclosure] > summary").click();
                     await macroRow.getByRole("button", { name: "Run now", exact: true }).click();
                     const receiptBox = schedulePanel.locator("[data-schedule-receipt]");
                     await receiptBox.waitFor({ state: "visible" });
@@ -1562,7 +1567,7 @@ export default async function verifyWorkspaceSettingsUnit(t) {
                     assert.equal(await macroRow.getByRole("button", { name: "Reopen", exact: true }).isVisible(), true);
                     await macroRow.getByRole("button", { name: "Reopen", exact: true }).click();
                     await page.waitForFunction(() => {
-                        const row = document.querySelectorAll('#workspace-settings [data-settings-panel="schedule"] [data-family-rows] tr')[1];
+                        const row = document.querySelectorAll('#workspace-settings [data-settings-panel="schedule"] [data-family-rows] > li')[1];
                         return row?.getAttribute("data-schedule-obligation") === "open";
                     });
                     assert.equal(await macroRow.getByRole("button", { name: "Run now", exact: true }).isDisabled(), false);
@@ -1575,7 +1580,8 @@ export default async function verifyWorkspaceSettingsUnit(t) {
                     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, "schedule control panel fits 320px viewport with receipt open");
 
                     // Edit round-trips existing prompt schedule into timing dropdowns + persona + prompt
-                    const promptRow = schedulePanel.locator("[data-family-rows] tr").nth(0);
+                    const promptRow = schedulePanel.locator("[data-family-rows] > li").nth(0);
+                    await promptRow.locator("details[data-entity-disclosure] > summary").click();
                     await promptRow.getByRole("button", { name: "Edit", exact: true }).click();
                     assert.equal(await scheduleDisclosure.evaluate((el) => /** @type {HTMLDetailsElement} */ (el).open), true);
                     assert.equal(await scheduleDisclosure.getByRole("textbox", { name: "Schedule name", exact: true }).inputValue(), "daily-audit");
@@ -1601,22 +1607,24 @@ export default async function verifyWorkspaceSettingsUnit(t) {
                     await page.waitForFunction(() => (document.querySelector('#workspace-settings [data-text="members-preview-summary"]')?.textContent ?? "").includes("12 matches"));
                     assert.equal(await membersDisclosure.locator("[data-members-preview-list] li").count(), 10, "inline Members preview shows first 10 matching paths");
                     await membersDisclosure.getByRole("button", { name: "Add rules", exact: true }).click();
-                    await page.waitForFunction(() => document.querySelectorAll('#workspace-settings [data-settings-panel="members"] [data-family-rows] tr').length === 1);
+                    await page.waitForFunction(() => document.querySelectorAll('#workspace-settings [data-settings-panel="members"] [data-family-rows] > li').length === 1);
                     assert.equal(await membersDisclosure.evaluate((el) => /** @type {HTMLDetailsElement} */ (el).open), false);
                     await membersDisclosure.locator("> summary").click();
                     await membersFilesInput.fill("!docs/drafts/**");
                     await membersDisclosure.getByRole("button", { name: "Add rules", exact: true }).click();
-                    await page.waitForFunction(() => document.querySelectorAll('#workspace-settings [data-settings-panel="members"] [data-family-rows] tr').length === 2);
+                    await page.waitForFunction(() => document.querySelectorAll('#workspace-settings [data-settings-panel="members"] [data-family-rows] > li').length === 2);
                     assert.equal(await membersDisclosure.evaluate((el) => /** @type {HTMLDetailsElement} */ (el).open), false);
-                    await membersPanel.locator("[data-family-rows] tr").first().getByRole("button", { name: "Remove", exact: true }).click();
-                    await page.waitForFunction(() => document.querySelectorAll('#workspace-settings [data-settings-panel="members"] [data-family-rows] tr').length === 1);
+                    const firstMemberRow = membersPanel.locator("[data-family-rows] > li").first();
+                    await firstMemberRow.locator("details[data-entity-disclosure] > summary").click();
+                    await firstMemberRow.getByRole("button", { name: "Remove", exact: true }).click();
+                    await page.waitForFunction(() => document.querySelectorAll('#workspace-settings [data-settings-panel="members"] [data-family-rows] > li').length === 1);
                     assert.deepEqual(requests.find((r) => r.params?.kind === "workspace.members.remove").params.params, { file: "docs/**" });
 
                     // Workspace-only Environment: hides Session scope link, has no secret checkbox, supports discovery prefill & upward Service travel via containment bar, never leaks secret values
                     await settingsArticle.getByRole("link", { name: "Environment", exact: true }).click();
                     await page.waitForURL((url) => new URL(url).pathname === "/settings/env");
                     const envSection = settingsArticle.locator('[data-settings-panel="env"]');
-                    await page.waitForFunction(() => document.querySelector('#workspace-settings [data-settings-panel="env"] tr[data-env-alias="WS_TOKEN"]') !== null);
+                    await page.waitForFunction(() => document.querySelector('#workspace-settings [data-settings-panel="env"] li[data-env-alias="WS_TOKEN"]') !== null);
                     assert.equal(await settingsArticle.locator('[data-scope-link="session"]').isVisible(), false, "Workspace-only mode hides bound session scope link");
                     assert.doesNotMatch(await envSection.textContent(), /ws-secret-value/u);
                     const envDisclosure = envSection.locator('details[data-family-disclosure="env"]');
@@ -1639,7 +1647,7 @@ export default async function verifyWorkspaceSettingsUnit(t) {
                     await envDisclosure.locator('[data-env-set-form] input[name="alias"]').fill("SVC_DEFAULT_TZ");
                     await envDisclosure.locator('[data-env-set-form] input[name="value"]').fill("UTC");
                     await envDisclosure.locator('[data-env-set-form] button[type="submit"]').click();
-                    await page.waitForFunction(() => document.querySelector('#workspace-settings [data-settings-panel="env"] tr[data-env-alias="SVC_DEFAULT_TZ"]') !== null);
+                    await page.waitForFunction(() => document.querySelector('#workspace-settings [data-settings-panel="env"] li[data-env-alias="SVC_DEFAULT_TZ"]') !== null);
                     assert.deepEqual(
                         requests.findLast((r) => r.params?.kind === "service.env.replace")?.params?.params,
                         { alias: "SVC_DEFAULT_TZ", value: "UTC" },
@@ -1670,7 +1678,7 @@ export default async function verifyWorkspaceSettingsUnit(t) {
                     await mcpScopeDisc.locator('[data-mcp-secret-row] input[name="secretName"]').nth(1).fill("WEATHER_BACKUP_KEY");
                     await mcpScopeDisc.locator('[data-mcp-secret-row] input[name="secretValue"]').nth(1).fill("sk-nyc-backup-222");
                     await mcpScopeDisc.getByRole("button", { name: "Save server", exact: true }).click();
-                    await page.waitForFunction(() => [...document.querySelectorAll('#workspace-settings [data-settings-panel="mcp"] [data-family-rows] tr')].some((tr) => tr.textContent?.includes("weather-tracker")));
+                    await page.waitForFunction(() => [...document.querySelectorAll('#workspace-settings [data-settings-panel="mcp"] [data-family-rows] > li')].some((li) => li.textContent?.includes("weather-tracker")));
                     assert.doesNotMatch(await mcpScopePanel.textContent(), /sk-nyc-secret-111|sk-nyc-backup-222/u);
                     assert.deepEqual(
                         requests.findLast((r) => r.params?.kind === "service.mcp.secrets.set")?.params?.params,
@@ -1679,14 +1687,18 @@ export default async function verifyWorkspaceSettingsUnit(t) {
                             secrets: { WEATHER_KEY: "sk-nyc-secret-111", WEATHER_BACKUP_KEY: "sk-nyc-backup-222" },
                         },
                     );
-                    const svcWeatherRow = mcpScopePanel.locator("[data-family-rows] tr", { hasText: "weather-tracker" });
+                    const svcWeatherRow = mcpScopePanel.locator("[data-family-rows] > li", { hasText: "weather-tracker" });
+                    await svcWeatherRow.locator("details[data-entity-disclosure] > summary").click();
                     assert.equal(await svcWeatherRow.locator("[data-family-secrets]").textContent(), "Keys (2)");
                     // Drill back into Workspace scope via workspace dropdown: weather-tracker shows inherited keys (Keys (2 svc)), and Workspace can override WEATHER_KEY with El Paso secret + remove it
                     await settingsArticle.locator("select[data-scope-workspace-select]").selectOption("conversation");
                     await page.waitForURL((url) => new URL(url).pathname === "/settings/mcp" && new URL(url).searchParams.get("workspace") === "conversation");
                     await page.waitForFunction(() => document.querySelector('#workspace-settings [data-settings-panel="mcp"]')?.getAttribute("data-panel-scope") === "workspace");
-                    await page.waitForFunction(() => [...document.querySelectorAll('#workspace-settings [data-settings-panel="mcp"] [data-family-rows] tr')].some((tr) => tr.textContent?.includes("weather-tracker")));
-                    const wsWeatherRow = mcpScopePanel.locator("[data-family-rows] tr", { hasText: "weather-tracker" });
+                    await page.waitForFunction(() => [...document.querySelectorAll('#workspace-settings [data-settings-panel="mcp"] [data-family-rows] > li')].some((li) => li.textContent?.includes("weather-tracker")));
+                    const wsWeatherRow = mcpScopePanel.locator("[data-family-rows] > li", { hasText: "weather-tracker" });
+                    if (!(await wsWeatherRow.locator("details[data-entity-disclosure]").evaluate((el) => /** @type {HTMLDetailsElement} */ (el).open))) {
+                        await wsWeatherRow.locator("details[data-entity-disclosure] > summary").click();
+                    }
                     assert.equal(await wsWeatherRow.locator("[data-family-secrets]").textContent(), "Keys (2 svc)");
                     await wsWeatherRow.locator("[data-family-secrets]").click();
                     const secretsBox = mcpScopePanel.locator("[data-mcp-secrets-box]");
@@ -1748,7 +1760,9 @@ export default async function verifyWorkspaceSettingsUnit(t) {
                     await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null);
                     assert.equal(await settingsArticle.getByRole("link", { name: "Personas", exact: true }).getAttribute("aria-current"), "page");
                     assert.equal(await personasPanel.locator("form[data-session-persona-form]").isVisible(), false, "Workspace › Personas hides session persona form");
-                    assert.equal(await personasPanel.locator('[data-family-rows] button[data-persona-use-session]').isVisible(), false, "Workspace › Personas omits Use in session button");
+                    const wsAuditorRow = personasPanel.locator("[data-family-rows] > li").first();
+                    await wsAuditorRow.locator("details[data-entity-disclosure] > summary").click();
+                    assert.equal(await wsAuditorRow.locator("button[data-family-use-session]").isVisible(), false, "Workspace › Personas omits Use in session button");
                     const personasDisclosure = personasPanel.locator('details[data-family-disclosure="personas"]');
                     await personasDisclosure.locator("> summary").click();
                     const personaModelCombo = personasDisclosure.getByRole("combobox", { name: "Persona default model", exact: true });
@@ -1800,10 +1814,14 @@ export default async function verifyWorkspaceSettingsUnit(t) {
                     assert.equal(await personasDisclosure.isVisible(), false, "Session › Personas hides + Add persona definition disclosure");
                     const sessionPersonaForm = personasPanel.locator("form[data-session-persona-form]");
                     await sessionPersonaForm.waitFor({ state: "visible" });
-                    await personasPanel.locator("[data-family-rows] tr").first().getByRole("button", { name: "Use in session", exact: true }).click();
+                    const sessAuditorRow = personasPanel.locator("[data-family-rows] > li").first();
+                    if (!(await sessAuditorRow.locator("details[data-entity-disclosure]").evaluate((el) => /** @type {HTMLDetailsElement} */ (el).open))) {
+                        await sessAuditorRow.locator("details[data-entity-disclosure] > summary").click();
+                    }
+                    await sessAuditorRow.getByRole("button", { name: "Use in session", exact: true }).click();
                     await page.waitForFunction(() => (document.querySelector("#workspace-settings [data-text='ws-settings-message']")?.textContent ?? "").includes("Persona: auditor"));
                     assert.equal(activeSessionPersona, "auditor");
-                    assert.match(await personasPanel.locator('[data-family-rows] tr [data-text="family-status"]').first().textContent(), /active \(selected\)/u);
+                    assert.match(await personasPanel.locator('[data-family-rows] > li [data-text="family-status"]').first().textContent(), /active \(selected\)/u);
 
                     // Session entity tab (/settings/sessions): Title and session switcher without policy cards or inline + New session disclosure
                     await settingsArticle.locator('[data-service-subnav] a[data-settings-section="sessions"]').click();
@@ -1944,7 +1962,7 @@ export default async function verifyWorkspaceSettingsUnit(t) {
                     await modelsSessionForm.getByRole("button", { name: "Apply", exact: true }).click();
                     await page.waitForFunction(() => (document.querySelector("#workspace-settings [data-text='ws-settings-message']")?.textContent ?? "").includes("Effort: high"));
                     assert.equal(activeSessionEffort, "high");
-                    await page.waitForFunction(() => document.querySelectorAll('#workspace-settings [data-settings-panel="models"] [data-models-alias-rows] tr').length === 3);
+                    await page.waitForFunction(() => document.querySelectorAll('#workspace-settings [data-settings-panel="models"] [data-models-alias-rows] > li').length === 3);
                     assert.equal(await modelsPanel.locator("[data-models-catalog-rows] tr").count(), 10, "first page shows 10 of 120 catalog models");
                     assert.equal(await modelsPanel.locator('[data-text="model-total"]').textContent(), "120");
                     assert.equal(
@@ -2046,7 +2064,7 @@ export default async function verifyWorkspaceSettingsUnit(t) {
                         Math.abs(geomAfter.top - geomBefore.top) <= 1,
                         `catalog search input stays vertically anchored while typing (delta=${Math.abs(geomAfter.top - geomBefore.top)})`,
                     );
-                    assert.equal(await modelsPanel.locator("[data-models-alias-rows] tr").count(), 3, "Aliases table stays intact while searching catalog");
+                    assert.equal(await modelsPanel.locator("[data-models-alias-rows] > li").count(), 3, "Aliases list stays intact while searching catalog");
                     assert.equal(
                         await page.evaluate(() => document.activeElement?.getAttribute("aria-label")),
                         "Search model catalog",
@@ -2059,29 +2077,35 @@ export default async function verifyWorkspaceSettingsUnit(t) {
                         "text-only model omits modality badges entirely",
                     );
                     assert.equal(
-                        await modelsPanel.locator("h2 [data-panel-glyph]").textContent(),
-                        "🎲",
-                        "Models panel h2 displays leading 🎲 glyph",
+                        await modelsPanel.locator("h2").textContent(),
+                        "Models",
+                        "Models panel h2 displays crisp text heading without decorative emoji clutter",
                     );
                     await page.setViewportSize({ width: 375, height: 812 });
-                    const mobileModelsTab = page.locator("#workspace-settings [data-service-subnav]").getByRole("link", { name: /Models/u });
+                    const mobileModelsTab = page.locator("#workspace-settings [data-service-subnav]").getByRole("link", { name: "Models", exact: true });
                     const mobileTabMetrics = await mobileModelsTab.evaluate((el) => {
                         const rect = el.getBoundingClientRect();
                         const label = el.querySelector("[data-tab-label]");
                         const labelRect = label ? label.getBoundingClientRect() : null;
+                        const scopeRect = document.querySelector("#workspace-settings [data-service-scope-bar]")?.getBoundingClientRect();
+                        const catalogCard = document.querySelector("#workspace-settings [data-models-catalog-rows] tr")?.getBoundingClientRect();
                         return {
                             width: rect.width,
                             height: rect.height,
                             labelWidth: labelRect ? labelRect.width : -1,
                             labelHeight: labelRect ? labelRect.height : -1,
+                            scopeHeight: scopeRect ? scopeRect.height : 999,
+                            catalogFits: Boolean(catalogCard && catalogCard.right <= innerWidth + 1 && document.documentElement.scrollWidth <= innerWidth),
                         };
                     });
                     assert.ok(mobileTabMetrics.width >= 40 && mobileTabMetrics.height >= 40, `mobile Settings tab has touch-friendly >=40px target (${JSON.stringify(mobileTabMetrics)})`);
-                    assert.ok(mobileTabMetrics.labelWidth <= 1 && mobileTabMetrics.labelHeight <= 1, `mobile Settings tab visually clips label to emoji-only pill (${JSON.stringify(mobileTabMetrics)})`);
+                    assert.ok(mobileTabMetrics.labelWidth > 20 && mobileTabMetrics.labelHeight > 10, `mobile Settings sub-tab preserves readable visible label instead of mystery emoji-only pill (${JSON.stringify(mobileTabMetrics)})`);
+                    assert.ok(mobileTabMetrics.scopeHeight < 52, `mobile scope breadcrumb stays on a single horizontal row (${JSON.stringify(mobileTabMetrics)})`);
+                    assert.equal(mobileTabMetrics.catalogFits, true, `mobile Model catalog stacks into responsive cards without horizontal overflow (${JSON.stringify(mobileTabMetrics)})`);
                     await page.setViewportSize({ width: 1280, height: 800 });
                     await catalogSearch.fill("");
                     await page.waitForFunction(() => document.querySelector('#workspace-settings [data-settings-panel="models"] [data-text="model-total"]')?.textContent === "120");
-                    await modelsPanel.locator("[data-models-alias-rows] tr").first().getByRole("button", { name: "Use in session", exact: true }).click();
+                    await modelsPanel.locator("[data-models-alias-rows] > li").first().getByRole("button", { name: "Use in session", exact: true }).click();
                     await page.waitForFunction(() => (document.querySelector("#workspace-settings [data-text='ws-settings-message']")?.textContent ?? "").includes("fixture/small"));
                     assert.equal(activeSessionModel, "local");
 
@@ -2096,37 +2120,42 @@ export default async function verifyWorkspaceSettingsUnit(t) {
                     await providersDisc.locator("> summary").click();
                     // Default view shows only ready/configured providers (hiding untouched unconfigured + default-only providers)
                     assert.deepEqual(
-                        await providersDisc.locator("tr[data-provider-row]").evaluateAll((rows) => rows.map((row) => row.getAttribute("data-provider-id"))),
+                        await providersDisc.locator("li[data-provider-row]").evaluateAll((rows) => rows.map((row) => row.getAttribute("data-provider-id"))),
                         ["alibaba", "openai"],
                         "Providers & API keys defaults to ready/configured providers only",
                     );
-                    const alibabaRow = providersDisc.locator('tr[data-provider-id="alibaba"]');
+                    const alibabaRow = providersDisc.locator('li[data-provider-id="alibaba"]');
+                    await alibabaRow.locator("details[data-entity-disclosure] > summary").click();
                     assert.equal(await alibabaRow.locator('[data-text="provider-key-name"]').allTextContents().then((xs) => xs.join(",")), "DASHSCOPE_API_KEY",
                         "untouched default BASE_URL key is hidden");
                     assert.equal(await alibabaRow.locator("[data-provider-key-override]").isVisible(), true, "host-origin key offers Override");
                     assert.equal(await alibabaRow.locator("[data-provider-key-reset]").isVisible(), false, "host-origin key hides Reset");
-                    assert.equal(await providersDisc.locator('tr[data-provider-id="openai"] [data-text="provider-key-name"]').allTextContents().then((xs) => xs.join(",")),
+                    const openaiRow = providersDisc.locator('li[data-provider-id="openai"]');
+                    await openaiRow.locator("details[data-entity-disclosure] > summary").click();
+                    assert.equal(await openaiRow.locator('[data-text="provider-key-name"]').allTextContents().then((xs) => xs.join(",")),
                         "OPENAI_API_KEY,OPENAI_BASE_URL",
                         "configured host BASE_URL surfaces alongside API key");
 
                     // Opt-in Show unconfigured surfaces all providers sorted ready-first, with parsed readiness causes and zero dead inputs on non-editable keys
                     await providersDisc.locator("input[data-providers-show-unconfigured]").check();
                     assert.deepEqual(
-                        await providersDisc.locator("tr[data-provider-row]").evaluateAll((rows) => rows.map((row) => row.getAttribute("data-provider-id"))),
+                        await providersDisc.locator("li[data-provider-row]").evaluateAll((rows) => rows.map((row) => row.getAttribute("data-provider-id"))),
                         ["alibaba", "openai", "302ai", "baichuan", "openrouter"],
                     );
-                    const row302 = providersDisc.locator('tr[data-provider-id="302ai"]');
+                    const row302 = providersDisc.locator('li[data-provider-id="302ai"]');
                     assert.equal(await row302.locator('[data-text="provider-status"]').textContent(), "Missing 302AI_API_KEY");
+                    await row302.locator("details[data-entity-disclosure] > summary").click();
                     assert.equal(await row302.locator('[data-text="provider-key-source"]').textContent(), "(read-only)");
                     assert.equal(await row302.locator("input[data-provider-key-input]").isVisible(), false, "non-editable key renders no dead disabled input");
                     assert.equal(await row302.locator("[data-provider-key-actions]").isVisible(), false);
-                    assert.equal(await providersDisc.locator('tr[data-provider-id="baichuan"] [data-provider-id-tag]').isVisible(), false,
+                    assert.equal(await providersDisc.locator('li[data-provider-id="baichuan"] [data-provider-id-tag]').isVisible(), false,
                         "provider whose name matches id hides redundant id tag");
                     await providersDisc.locator("input[data-providers-show-unconfigured]").uncheck();
 
-                    // Live search finds unconfigured OpenRouter, opens compact inline editor, saves to service config, and unlocks Edit + Reset
+                    // Live search finds unconfigured OpenRouter (auto-expanding <= 3 matches), opens compact inline editor, saves to service config, and unlocks Edit + Reset
                     await providersDisc.locator("input[data-providers-filter]").fill("openrouter");
-                    const openrouterRow = providersDisc.locator('tr[data-provider-id="openrouter"]');
+                    const openrouterRow = providersDisc.locator('li[data-provider-id="openrouter"]');
+                    assert.equal(await openrouterRow.locator("details[data-entity-disclosure]").evaluate((el) => /** @type {HTMLDetailsElement} */ (el).open), true, "narrowing provider search to <= 3 matches auto-expands disclosure rows");
                     assert.equal(await openrouterRow.locator('[data-text="provider-status"]').textContent(), "Missing OPENROUTER_API_KEY");
                     await openrouterRow.locator("[data-provider-key-set]").click();
                     const openrouterForm = openrouterRow.locator("form[data-provider-key-form]");
@@ -2150,23 +2179,25 @@ export default async function verifyWorkspaceSettingsUnit(t) {
                     );
                     assert.equal(await providersDisc.locator('[data-text="providers-ready-summary"]').textContent(), "(2 ready)");
                     await providersDisc.locator("input[data-providers-filter]").fill("");
-                    const providersGeom = await page.evaluate(() => {
-                        const disc = document.querySelector("details[data-providers-disclosure]")?.getBoundingClientRect();
-                        const wrap = document.querySelector("[data-providers-wrap]");
-                        const tbl = wrap?.querySelector("table");
-                        const rows = [...document.querySelectorAll("tr[data-provider-row]")].map((r) => r.getBoundingClientRect());
-                        return {
-                            contained: Boolean(disc && rows.every((r) => r.top >= disc.top && r.left >= disc.left - 1 && r.right <= disc.right + 1)),
-                            noOverflow: Boolean(wrap && tbl && tbl.scrollWidth <= wrap.clientWidth + 1),
-                        };
-                    });
-                    assert.equal(providersGeom.contained, true, "all provider rows render cleanly inside disclosure bounds");
-                    assert.equal(providersGeom.noOverflow, true, "desktop provider table fits without horizontal overflow");
+                    for (const width of [320, 1280]) {
+                        await page.setViewportSize({ width, height: 800 });
+                        const providersGeom = await page.evaluate(() => {
+                            const disc = document.querySelector("details[data-providers-disclosure]")?.getBoundingClientRect();
+                            const list = document.querySelector("ul[data-providers-rows]");
+                            const rows = [...document.querySelectorAll("li[data-provider-row]")].map((r) => r.getBoundingClientRect());
+                            return {
+                                contained: Boolean(disc && rows.every((r) => r.top >= disc.top && r.left >= disc.left - 1 && r.right <= disc.right + 1)),
+                                noOverflow: Boolean(disc && list && list.scrollWidth <= disc.width + 1 && document.documentElement.scrollWidth <= innerWidth),
+                            };
+                        });
+                        assert.equal(providersGeom.contained, true, `all provider rows render cleanly inside disclosure bounds at ${width}px`);
+                        assert.equal(providersGeom.noOverflow, true, `provider disclosure list fits without horizontal overflow at ${width}px`);
+                    }
 
                     // Service entity tab (/settings/service) renders workspaces directory cleanly
                     await settingsArticle.locator('[data-service-subnav] a[data-settings-section="service"]').click();
                     await page.waitForURL((url) => new URL(url).pathname === "/settings/service");
-                    await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null && document.querySelectorAll("#workspace-settings [data-workspaces-rows] tr").length === 2);
+                    await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null && document.querySelectorAll("#workspace-settings [data-workspaces-rows] > li").length === 2);
 
                     // Drill down via dropdowns into Workspace › Environment -> Session › Environment (#user) and verify scope filtering, layout geometry, opt-in faded Show read-only, and inline override
                     await settingsArticle.locator("select[data-scope-workspace-select]").selectOption("conversation");
@@ -2178,18 +2209,18 @@ export default async function verifyWorkspaceSettingsUnit(t) {
                     const reqCountBeforeSessionEnv = requests.length;
                     await settingsArticle.locator("select[data-scope-session-select]").selectOption("user");
                     await page.waitForURL((url) => new URL(url).pathname === "/settings/env" && new URL(url).searchParams.get("session") === "user");
-                    await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null && document.querySelector('#workspace-settings [data-settings-panel="env"] tr[data-env-alias="SESS_TOKEN"]') !== null);
+                    await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null && document.querySelector('#workspace-settings [data-settings-panel="env"] li[data-env-alias="SESS_TOKEN"]') !== null);
                     const initialSessEnvKinds = requests.slice(reqCountBeforeSessionEnv).map((r) => r.params?.kind).filter(Boolean);
                     assert.equal(initialSessEnvKinds.includes("service.config.list"), false, "Session › Environment skips service.config.list until Show read-only is enabled");
                     assert.equal(initialSessEnvKinds.includes("workspace.config.list"), false, "Session › Environment skips workspace.config.list until Show read-only is enabled");
                     assert.doesNotMatch(await envSection.textContent(), /ws-secret-value|sess-secret-value/u);
                     assert.equal(
-                        await envSection.locator('tr[data-env-alias="WS_TOKEN"] [data-env-unset]').isVisible(),
+                        await envSection.locator('li[data-env-alias="WS_TOKEN"] [data-env-unset]').isVisible(),
                         false,
                         "Session scope hides Unset on workspace-owned env rows",
                     );
                     assert.equal(
-                        await envSection.locator('tr[data-env-alias="PLURNK_SERVICE_MAX_TURNS"]').count(),
+                        await envSection.locator('li[data-env-alias="PLURNK_SERVICE_MAX_TURNS"]').count(),
                         0,
                         "Session scope hides non-session-cascaded PLURNK_SERVICE_MAX_TURNS until Show read-only is checked",
                     );
@@ -2209,21 +2240,21 @@ export default async function verifyWorkspaceSettingsUnit(t) {
                     assert.ok(scopeBarMetrics.barHeight < 64, `Session scope bar stays single-row on desktop (${JSON.stringify(scopeBarMetrics)})`);
                     assert.ok(scopeBarMetrics.wsSelectWidth <= 44 && scopeBarMetrics.sessSelectWidth <= 44, `Bound scope dropdown carets stay compact (${JSON.stringify(scopeBarMetrics)})`);
 
-                    const sessProposalsRow = envSection.locator('tr[data-env-alias="PLURNK_SERVICE_PROPOSALS"]');
+                    const sessProposalsRow = envSection.locator('li[data-env-alias="PLURNK_SERVICE_PROPOSALS"]');
                     await sessProposalsRow.locator("[data-env-override]").click();
-                    const inlineEditMetrics = await sessProposalsRow.evaluate((tr) => {
-                        const save = tr.querySelector("[data-env-inline-save]")?.getBoundingClientRect();
-                        const cancel = tr.querySelector("[data-env-inline-cancel]")?.getBoundingClientRect();
-                        const tableWrap = tr.closest("figure")?.getBoundingClientRect();
+                    const inlineEditMetrics = await sessProposalsRow.evaluate((li) => {
+                        const save = li.querySelector("[data-env-inline-save]")?.getBoundingClientRect();
+                        const cancel = li.querySelector("[data-env-inline-cancel]")?.getBoundingClientRect();
+                        const listWrap = li.closest("ul[data-entity-list]")?.getBoundingClientRect();
                         return {
                             saveVisible: Boolean(save && save.width > 0 && save.right <= window.innerWidth),
                             cancelVisible: Boolean(cancel && cancel.width > 0 && cancel.right <= window.innerWidth),
-                            fitsTableWrap: Boolean(cancel && tableWrap && cancel.right <= tableWrap.right + 2),
+                            fitsListWrap: Boolean(cancel && listWrap && cancel.right <= listWrap.right + 2),
                         };
                     });
                     assert.equal(inlineEditMetrics.saveVisible, true, `Inline Save button stays inside viewport (${JSON.stringify(inlineEditMetrics)})`);
                     assert.equal(inlineEditMetrics.cancelVisible, true, `Inline Cancel button stays inside viewport (${JSON.stringify(inlineEditMetrics)})`);
-                    assert.equal(inlineEditMetrics.fitsTableWrap, true, `Inline editor fits inside table container without clipping (${JSON.stringify(inlineEditMetrics)})`);
+                    assert.equal(inlineEditMetrics.fitsListWrap, true, `Inline editor fits inside entity list container without clipping (${JSON.stringify(inlineEditMetrics)})`);
                     await sessProposalsRow.locator("select[data-env-inline-select]").selectOption("accept");
                     await sessProposalsRow.locator("[data-env-inline-save]").click();
                     await page.waitForFunction(() => (document.querySelector("#workspace-settings [data-text='ws-settings-message']")?.textContent ?? "").includes("PLURNK_SERVICE_PROPOSALS: accept"));
@@ -2237,18 +2268,18 @@ export default async function verifyWorkspaceSettingsUnit(t) {
 
                     // Opt-in Show read-only lazily fetches workspace & service config tiers and renders inherited rows faded with truthful provenance
                     await envSection.locator("input[data-env-show-readonly]").check();
-                    await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null && document.querySelector('#workspace-settings [data-settings-panel="env"] tr[data-env-alias="PLURNK_SERVICE_MAX_TURNS"]') !== null);
-                    const readOnlyRow = envSection.locator('tr[data-env-alias="PLURNK_SERVICE_MAX_TURNS"]');
+                    await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null && document.querySelector('#workspace-settings [data-settings-panel="env"] li[data-env-alias="PLURNK_SERVICE_MAX_TURNS"]') !== null);
+                    const readOnlyRow = envSection.locator('li[data-env-alias="PLURNK_SERVICE_MAX_TURNS"]');
                     assert.equal(await readOnlyRow.getAttribute("data-env-readonly"), "true");
                     assert.equal(await readOnlyRow.locator("[data-env-override]").isVisible(), false, "Session scope hides Override on non-session-cascaded PLURNK_SERVICE_MAX_TURNS");
                     assert.equal(await readOnlyRow.locator('[data-text="env-status"]').textContent(), "inherited (service · workspace-only)");
                     const readOnlyOpacity = await readOnlyRow.evaluate((el) => Number.parseFloat(getComputedStyle(el).opacity));
                     assert.ok(readOnlyOpacity < 0.8 && readOnlyOpacity > 0.3, `Read-only row renders visibly faded (opacity=${readOnlyOpacity})`);
-                    assert.equal(await envSection.locator('tr[data-env-alias="PLURNK_MODELS_RETRY_MAX"] [data-text="env-status"]').textContent(), "inherited (host · service-only)");
-                    assert.equal(await envSection.locator('tr[data-env-alias="PLURNK_PORT"] [data-text="env-status"]').textContent(), "locked (host)");
+                    assert.equal(await envSection.locator('li[data-env-alias="PLURNK_MODELS_RETRY_MAX"] [data-text="env-status"]').textContent(), "inherited (host · service-only)");
+                    assert.equal(await envSection.locator('li[data-env-alias="PLURNK_PORT"] [data-text="env-status"]').textContent(), "locked (host)");
                     const reqCountBeforeUncheck = requests.length;
                     await envSection.locator("input[data-env-show-readonly]").uncheck();
-                    assert.equal(await envSection.locator('tr[data-env-alias="PLURNK_SERVICE_MAX_TURNS"]').count(), 0);
+                    assert.equal(await envSection.locator('li[data-env-alias="PLURNK_SERVICE_MAX_TURNS"]').count(), 0);
                     assert.equal(requests.length, reqCountBeforeUncheck, "Unchecking Show read-only re-renders locally without extra RPCs");
 
                     // 3. Daemon confinement policy reflection:
@@ -2328,7 +2359,7 @@ export default async function verifyWorkspaceSettingsUnit(t) {
                         && document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null,
                     );
                     assert.equal(await mcpDisclosure.isVisible(), false, "empty workspaceTransports hides + Add server disclosure");
-                    assert.equal(await mcpPanel.locator("[data-family-rows] tr").count(), 4, "existing MCP servers remain visible when workspace creation is disabled");
+                    assert.equal(await mcpPanel.locator("[data-family-rows] > li").count(), 4, "existing MCP servers remain visible when workspace creation is disabled");
                     assert.equal(await settingsArticle.locator('[data-settings-section="members"]').isVisible(), true, "confined rooted workspace keeps Members tab visible");
 
                     await settingsArticle.getByRole("link", { name: "Skills", exact: true }).click();

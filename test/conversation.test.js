@@ -919,5 +919,5 @@ test("{§web-session-directory} {§web-workspace-archive} {§web-session-archive
 test("{§web-session-input} {§web-document} unsent prompt drafts survive reload in tab-ephemeral sessionStorage", { timeout: 60_000 }, verifySessionDrafts);
 test("{§web-session-observer} {§web-page-shell} passive observation streams auto-recover without retrying mutations or 4xx refusals", { timeout: 90_000 }, verifySessionReconnect);
 test("{§web-session-input} {§web-session-status} {§web-session-history} composer YOLO toggle, active YOLO visibility and Reading Slate scroll framing", { timeout: 90_000 }, verifySessionObserve);
-test("{§web-workspace-settings} {§web-workspace-rename} workspace subsystem settings modal manages families, OAuth, session personas, and masked env", { timeout: 90_000 }, verifyWorkspaceSettingsUnit);
+test("{§web-workspace-settings} {§web-workspace-rename} workspace subsystem settings pages manage families, OAuth, session personas, and masked env", { timeout: 90_000 }, verifyWorkspaceSettingsUnit);
 test("{§web-inline-images} {§web-session-input} {§web-card-disclosure} {§web-operation-summary} {§web-result-bodies} verified raster images across transcript, lazy operation disclosures, and composer attachments", { timeout: 90_000 }, verifyInlineImages);

@@ -519,13 +519,19 @@ export function mountFamilyAndEnvSections(article, {
             return;
         }
         const panel = $(article, `[data-settings-panel="${family}"]`);
-        const tbody = panel ? $(panel, "[data-family-rows]") : null;
-        if (!panel || !tbody) return;
+        const list = panel ? $(panel, "[data-family-rows]") : null;
+        if (!panel || !list) return;
         const scope = resolvedScopeFor(family);
         const hasSession = getContext().sessionName !== null;
         const rawItems = isRecord(res) && Array.isArray(res.definitions) ? res.definitions : [];
         const items = rawItems.filter(isRecord);
-        $.cloneEach(tbody, "#workspace-family-row", items, (tr, item) => {
+        const openAliases = new Set(
+            Array.from(list.querySelectorAll("li[data-family-alias]"))
+                .filter((el) => el.querySelector("details[data-entity-disclosure]")?.hasAttribute("open"))
+                .map((el) => el.getAttribute("data-family-alias") ?? "")
+                .filter(Boolean),
+        );
+        $.cloneEach(list, "#workspace-family-row", items, (rowEl, item) => {
             const alias = typeof item.alias === "string" ? item.alias : "";
             const origin = typeof item.origin === "string" ? item.origin : scope;
             const state = typeof item.state === "string" ? item.state : "active";
@@ -534,11 +540,16 @@ export function mountFamilyAndEnvSections(article, {
                     : typeof item.problem.title === "string" ? item.problem.title : "")
                 : "";
             const isSelectedSessionPersona = family === "personas" && scope === "session" && alias === currentSessionPersona;
-            const statusText = isSelectedSessionPersona
-                ? "active (selected)"
-                : problemDetail
-                    ? `${state}: ${problemDetail}`
-                    : state;
+            const statusText = isSelectedSessionPersona ? "active (selected)" : state;
+            const badgeTone = isSelectedSessionPersona
+                ? "accent"
+                : state === "active"
+                    ? "ok"
+                    : state === "authorization-required"
+                        ? "warn"
+                        : state === "unavailable"
+                            ? "danger"
+                            : "muted";
             const def = isRecord(item.definition) ? item.definition : null;
             const supportsOAuth = family === "mcp" && (
                 state === "authorization-required"
@@ -560,11 +571,17 @@ export function mountFamilyAndEnvSections(article, {
                 : inheritedKeyCount > 0
                     ? `Keys (${inheritedKeyCount} svc)`
                     : "Keys";
-            the(tr, {
+            const detailsText = formatFamilyDetails(family, item);
+            the(rowEl, {
                 "family-alias": alias,
                 "family-origin": origin,
-                "family-summary": formatFamilyDetails(family, item),
+                "family-origin-detail": origin,
+                "family-summary": detailsText,
+                "family-details-full": detailsText || "—",
+                "family-has-problem": problemDetail ? "true" : "false",
+                "family-problem-detail": problemDetail,
                 "family-status": statusText,
+                "family-badge": badgeTone,
                 "family-removable": scope !== "session" && origin === scope ? "true" : "false",
                 "family-state": rowState,
                 "family-auth": supportsOAuth ? "true" : "false",
@@ -572,6 +589,10 @@ export function mountFamilyAndEnvSections(article, {
                 "family-secrets-label": secretsLabel,
                 "family-session-usable": sessionUsable ? "true" : "false",
             });
+            const detailsEl = $(rowEl, "details[data-entity-disclosure]");
+            if (detailsEl instanceof HTMLDetailsElement && openAliases.has(alias)) {
+                detailsEl.open = true;
+            }
         });
         panel.setAttribute("data-panel-scope", scope);
         the(panel, { "family-count": items.length });
@@ -755,11 +776,11 @@ export function mountFamilyAndEnvSections(article, {
             editingTarget: editingEnvTarget,
         });
         if (focusEditor && editingEnvTarget !== null) {
-            for (const tr of $$(envPanel, 'tr[data-env-editing="true"]')) {
-                if (!(tr instanceof HTMLElement)) continue;
-                const control = tr.dataset.envInputMode === "enum"
-                    ? $(tr, "select[data-env-inline-select]")
-                    : $(tr, "input[data-env-inline-input]");
+            for (const rowEl of $$(envPanel, 'li[data-env-editing="true"]')) {
+                if (!(rowEl instanceof HTMLElement)) continue;
+                const control = rowEl.dataset.envInputMode === "enum"
+                    ? $(rowEl, "select[data-env-inline-select]")
+                    : $(rowEl, "input[data-env-inline-input]");
                 if (control instanceof HTMLElement) control.focus();
                 break;
             }
@@ -1212,12 +1233,12 @@ export function mountFamilyAndEnvSections(article, {
     on(article, "submit", "[data-env-inline-form]", (event, form) => {
         event.preventDefault();
         if (!(form instanceof HTMLFormElement) || !envPanel || isBusy()) return;
-        const tr = form.closest("tr");
+        const rowEl = form.closest("[data-env-alias]");
         const data = new FormData(form);
         const alias = String(data.get("alias") ?? "").trim();
         const kind = data.get("kind") === "config" ? "config" : "subprocess";
         if (!alias) return;
-        const isEnum = tr instanceof HTMLElement && tr.dataset.envInputMode === "enum";
+        const isEnum = rowEl instanceof HTMLElement && rowEl.dataset.envInputMode === "enum";
         const value = isEnum
             ? String(data.get("enumValue") ?? "").trim()
             : String(data.get("value") ?? "");

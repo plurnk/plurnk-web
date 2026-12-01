@@ -1,0 +1,465 @@
+@layer state {
+    /* {§web-document} {§web-workspace-settings} Shared zero-class UI primitives: button tones, badges, toolbars, pagination, and responsive entity lists. */
+
+    /* 1. Four-tier semantic button grammar (Primary is OTM default; Secondary, Quiet, and Danger override here). */
+    :is(button, a)[data-tone="secondary"] {
+        --otm-primary-background: var(--otm-secondary-background);
+        --otm-primary-hover-background: var(--otm-secondary-hover-background);
+        --otm-primary-inverse: var(--otm-secondary-inverse);
+        --otm-primary-focus: var(--otm-secondary-focus);
+
+        border-color: var(--plurnk-secondary-border);
+        color: var(--otm-secondary-inverse);
+    }
+
+    :is(button, a)[data-tone="secondary"]:is(:hover, :active) {
+        border-color: var(--otm-muted-color);
+        color: var(--otm-secondary-inverse);
+    }
+
+    :is(button, a)[data-tone="quiet"] {
+        --otm-primary-background: transparent;
+        --otm-primary-hover-background: var(--plurnk-surface-hover);
+        --otm-primary-inverse: var(--otm-color);
+        --otm-primary-focus: var(--otm-secondary-focus);
+
+        border-color: var(--plurnk-quiet-border);
+        color: var(--otm-color);
+    }
+
+    :is(button, a)[data-tone="quiet"]:is(:hover, :active) {
+        border-color: var(--otm-muted-color);
+        color: var(--otm-color);
+    }
+
+    button[data-tone="danger"] {
+        --otm-primary-background: transparent;
+        --otm-primary-hover-background: var(--plurnk-danger-hover-bg);
+        --otm-primary-inverse: var(--plurnk-danger-ink);
+        --otm-primary-focus: var(--plurnk-danger-focus);
+
+        border-color: var(--plurnk-danger-border);
+        color: var(--plurnk-danger-ink);
+    }
+
+    button[data-tone="danger"]:is(:hover, :active) {
+        border-color: var(--plurnk-danger-hover-border);
+        color: var(--plurnk-danger-ink);
+    }
+
+    a[data-tone] {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 0.4rem;
+        padding-block: var(--otm-form-element-spacing-block);
+        padding-inline: var(--otm-form-element-spacing-inline);
+        border: var(--otm-border-width) solid var(--plurnk-quiet-border);
+        border-radius: var(--otm-border-radius);
+        background-color: var(--otm-primary-background);
+        font-weight: 500;
+        line-height: var(--otm-line-height);
+        text-decoration: none;
+    }
+
+    a[data-tone]:is(:hover, :focus-visible) {
+        background-color: var(--otm-primary-hover-background);
+        text-decoration: none;
+    }
+
+    :is(button, a)[data-size="sm"] {
+        inline-size: auto;
+        min-block-size: 2rem;
+        margin: 0;
+        padding: 0.2rem 0.6rem;
+        font-size: 0.8125rem;
+        font-weight: 500;
+        line-height: 1.35;
+        white-space: nowrap;
+    }
+
+    @media (width <= 48rem), (pointer: coarse) {
+        :is(button, a)[data-size="sm"] {
+            min-block-size: 2.35rem;
+            padding: 0.3rem 0.7rem;
+        }
+    }
+
+    /* 2. Semantic status badges. */
+    [data-badge] {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.25rem;
+        max-inline-size: 100%;
+        padding: 0.1rem 0.5rem;
+        overflow: hidden;
+        border: var(--otm-border-width) solid var(--plurnk-badge-muted-border);
+        border-radius: 999px;
+        background-color: var(--plurnk-badge-muted-bg);
+        color: var(--plurnk-badge-muted-ink);
+        font-size: 0.75rem;
+        font-weight: 600;
+        line-height: 1.4;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    [data-badge="ok"] {
+        border-color: var(--plurnk-badge-ok-border);
+        background-color: var(--plurnk-badge-ok-bg);
+        color: var(--plurnk-badge-ok-ink);
+    }
+
+    [data-badge="warn"] {
+        border-color: var(--plurnk-badge-warn-border);
+        background-color: var(--plurnk-badge-warn-bg);
+        color: var(--plurnk-badge-warn-ink);
+    }
+
+    [data-badge="danger"] {
+        border-color: var(--plurnk-badge-danger-border);
+        background-color: var(--plurnk-badge-danger-bg);
+        color: var(--plurnk-badge-danger-ink);
+    }
+
+    [data-badge="accent"] {
+        border-color: var(--plurnk-badge-accent-border);
+        background-color: var(--plurnk-badge-accent-bg);
+        color: var(--plurnk-badge-accent-ink);
+    }
+
+    /* 3. Responsive filter & action toolbars (never crush inputs/selects into truncated fragments). */
+    [data-toolbar] {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 0.5rem;
+        margin: 0 0 0.75rem;
+        padding: 0;
+    }
+
+    [data-toolbar] > input:is([type="search"], [type="text"]) {
+        flex: 1 1 14rem;
+        min-inline-size: 0;
+        margin: 0;
+    }
+
+    [data-toolbar] > select {
+        flex: 0 1 auto;
+        inline-size: auto;
+        min-inline-size: 9rem;
+        max-inline-size: 100%;
+        margin: 0;
+    }
+
+    [data-toolbar] > input[type="number"] {
+        flex: 0 1 8rem;
+        inline-size: 8rem;
+        min-inline-size: 7.25rem;
+        margin: 0;
+    }
+
+    [data-toolbar] > label {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.45rem;
+        margin: 0;
+        font-size: 0.875rem;
+        font-weight: 400;
+        white-space: nowrap;
+        cursor: pointer;
+    }
+
+    [data-toolbar] > label > input[type="checkbox"] {
+        margin: 0;
+    }
+
+    [data-toolbar] > button {
+        flex: 0 0 auto;
+        inline-size: auto;
+        margin: 0;
+    }
+
+    @media (scripting: enabled) {
+        [data-toolbar] > button[data-live-submit] {
+            display: none;
+        }
+    }
+
+    /* 4. Smart pagination (hides page buttons on single-page sets and hides empty unfiltered footers). */
+    [data-pagination] {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.5rem;
+        margin-block: 0 0.65rem;
+    }
+
+    [data-page-controls] {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.35rem;
+    }
+
+    [data-pagination][data-empty-unfiltered="true"],
+    [data-pagination][data-single-page="true"] [data-page-controls] {
+        display: none;
+    }
+
+    /* 5. Responsive Entity & Disclosure Lists (replaces desktop-only tables for manageable collections). */
+    ul[data-entity-list] {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        margin: 0 0 1rem;
+        padding: 0;
+        border: var(--otm-border-width) solid var(--otm-muted-border-color);
+        border-radius: var(--otm-border-radius);
+        background-color: var(--otm-card-background-color);
+        overflow: hidden;
+    }
+
+    ul[data-entity-list] > li[data-entity-item] {
+        list-style: none;
+        min-inline-size: 0;
+        margin: 0;
+        border-block-end: var(--otm-border-width) solid var(--plurnk-border-subtle);
+    }
+
+    /* 5a. Direct Responsive Entity Row (desktop aligned grid -> mobile stacked card). */
+    ul[data-entity-list="flat"] > li[data-entity-item] {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        align-items: start;
+        gap: 0.35rem 0.75rem;
+        padding: 0.65rem 0.85rem;
+    }
+
+    ul[data-entity-list] > li[data-entity-item]:last-child {
+        border-block-end: 0;
+    }
+
+    ul[data-entity-list="flat"] [data-entity-primary] {
+        grid-column: 1;
+        grid-row: 1;
+        min-inline-size: 0;
+        overflow-wrap: anywhere;
+    }
+
+    ul[data-entity-list="flat"] [data-entity-status] {
+        grid-column: 2;
+        grid-row: 1;
+        justify-self: end;
+    }
+
+    ul[data-entity-list="flat"] [data-entity-secondary] {
+        grid-column: 1 / -1;
+        grid-row: 2;
+        min-inline-size: 0;
+        color: var(--otm-muted-color);
+        font-size: 0.875rem;
+        overflow-wrap: anywhere;
+    }
+
+    ul[data-entity-list="flat"] [data-entity-actions] {
+        grid-column: 1 / -1;
+        grid-row: 3;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 0.35rem;
+        margin-block-start: 0.15rem;
+    }
+
+    @media (width >= 48rem) {
+        ul[data-entity-list="flat"] > li[data-entity-item] {
+            grid-template-columns: minmax(14rem, 1.15fr) minmax(0, 1.35fr) minmax(8.5rem, 0.75fr) minmax(12rem, auto);
+            align-items: center;
+            gap: 0.5rem 0.9rem;
+            padding: 0.55rem 0.85rem;
+        }
+
+        ul[data-entity-list="flat"] [data-entity-primary] {
+            grid-column: 1;
+            grid-row: 1;
+        }
+
+        ul[data-entity-list="flat"] [data-entity-secondary] {
+            grid-column: 2;
+            grid-row: 1;
+            color: var(--otm-color);
+        }
+
+        ul[data-entity-list="flat"] [data-entity-status] {
+            grid-column: 3;
+            grid-row: 1;
+            justify-self: start;
+        }
+
+        ul[data-entity-list="flat"] [data-entity-actions] {
+            grid-column: 4;
+            grid-row: 1;
+            justify-content: flex-end;
+            margin-block-start: 0;
+        }
+    }
+
+    /* 5b. Native Structured Disclosure Row (<details> inside <li>, desktop aligned summary -> mobile 2-line tap card). */
+    ul[data-entity-list="disclosure"] > li[data-entity-item] > details {
+        margin: 0;
+        padding: 0;
+        border: 0;
+    }
+
+    ul[data-entity-list="disclosure"] > li[data-entity-item] > details > summary {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto auto;
+        align-items: center;
+        gap: 0.25rem 0.65rem;
+        padding: 0.65rem 0.85rem;
+        border: 0;
+        line-height: 1.4;
+        cursor: pointer;
+        list-style: none;
+        transition: background-color var(--otm-transition);
+    }
+
+    ul[data-entity-list="disclosure"] > li[data-entity-item] > details > summary:hover {
+        background-color: var(--plurnk-surface-hover);
+    }
+
+    ul[data-entity-list="disclosure"] > li[data-entity-item] > details > summary::after {
+        content: "▸" / "";
+        grid-column: 3;
+        grid-row: 1;
+        color: var(--otm-muted-color);
+        font-size: 0.8rem;
+        line-height: 1;
+    }
+
+    ul[data-entity-list="disclosure"] > li[data-entity-item] > details[open] > summary::after {
+        content: "▾" / "";
+    }
+
+    ul[data-entity-list="disclosure"] [data-entity-primary] {
+        grid-column: 1;
+        grid-row: 1;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        gap: 0.25rem 0.5rem;
+        min-inline-size: 0;
+        overflow-wrap: anywhere;
+    }
+
+    ul[data-entity-list="disclosure"] [data-entity-status] {
+        grid-column: 2;
+        grid-row: 1;
+        justify-self: end;
+        min-inline-size: 0;
+        max-inline-size: 13rem;
+    }
+
+    ul[data-entity-list="disclosure"] [data-entity-subtitle] {
+        grid-column: 1 / -1;
+        grid-row: 2;
+        min-inline-size: 0;
+        overflow: hidden;
+        color: var(--otm-muted-color);
+        font-size: 0.85rem;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    ul[data-entity-list="disclosure"] [data-entity-subtitle]:empty {
+        display: none;
+    }
+
+    ul[data-entity-list="disclosure"] > li[data-entity-item] > details > [data-entity-body] {
+        display: grid;
+        gap: 0.75rem;
+        padding: 0.75rem 0.85rem 0.85rem;
+        border-block-start: var(--otm-border-width) solid var(--plurnk-border-subtle);
+        background-color: var(--plurnk-surface-subtle);
+    }
+
+    ul[data-entity-list="disclosure"] [data-entity-facts] {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        gap: 0.45rem 1rem;
+        margin: 0;
+    }
+
+    ul[data-entity-list="disclosure"] [data-entity-facts] > div {
+        display: grid;
+        gap: 0.1rem;
+        min-inline-size: 0;
+    }
+
+    ul[data-entity-list="disclosure"] [data-entity-facts] dt {
+        color: var(--otm-muted-color);
+        font-size: 0.75rem;
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 0.03em;
+    }
+
+    ul[data-entity-list="disclosure"] [data-entity-facts] dd {
+        margin: 0;
+        font-size: 0.875rem;
+        overflow-wrap: anywhere;
+    }
+
+    ul[data-entity-list="disclosure"] [data-entity-actions] {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 0.4rem;
+    }
+
+    @media (width >= 48rem) {
+        ul[data-entity-list="disclosure"] > li[data-entity-item] > details > summary {
+            grid-template-columns: minmax(11rem, 1fr) minmax(0, 2fr) auto auto;
+            gap: 0.5rem 0.9rem;
+            padding: 0.55rem 0.85rem;
+        }
+
+        ul[data-entity-list="disclosure"] [data-entity-primary] {
+            grid-column: 1;
+            grid-row: 1;
+        }
+
+        ul[data-entity-list="disclosure"] [data-entity-subtitle] {
+            grid-column: 2;
+            grid-row: 1;
+        }
+
+        ul[data-entity-list="disclosure"] [data-entity-status] {
+            grid-column: 3;
+            grid-row: 1;
+            justify-self: end;
+        }
+
+        ul[data-entity-list="disclosure"] > li[data-entity-item] > details > summary::after {
+            grid-column: 4;
+            grid-row: 1;
+        }
+
+        ul[data-entity-list="disclosure"] [data-entity-facts] {
+            grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+        }
+    }
+
+    [data-entity-actions] > form,
+    [data-entity-actions] > form > fieldset {
+        display: contents;
+        margin: 0;
+        padding: 0;
+    }
+
+    /* Monospace projection for technical values inside entity lists & numeric cells. */
+    [data-mono] {
+        font-family: var(--otm-font-family-monospace);
+        font-size: 0.875em;
+    }
+}

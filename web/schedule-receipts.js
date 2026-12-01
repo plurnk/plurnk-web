@@ -62,13 +62,13 @@ export function formatScheduleAction(def) {
 }
 
 /**
- * {§web-workspace-settings} Render the schedule inventory table from a `workspace.schedule.list` response.
+ * {§web-workspace-settings} Render the schedule inventory disclosure list from a `workspace.schedule.list` response.
  * @param {HTMLElement} panel
- * @param {HTMLTableSectionElement} tbody
+ * @param {HTMLUListElement} list
  * @param {unknown} res
  * @param {Map<string, Record<string, unknown>>} scheduleByAlias
  */
-export function renderScheduleList(panel, tbody, res, scheduleByAlias) {
+export function renderScheduleList(panel, list, res, scheduleByAlias) {
     const rawItems = isRecord(res) && Array.isArray(res.definitions) ? res.definitions : [];
     const items = rawItems.filter(isRecord);
     scheduleByAlias.clear();
@@ -77,7 +77,13 @@ export function renderScheduleList(panel, tbody, res, scheduleByAlias) {
             scheduleByAlias.set(item.alias, item);
         }
     }
-    $.cloneEach(tbody, "#workspace-schedule-row", items, (tr, item) => {
+    const openAliases = new Set(
+        Array.from(list.querySelectorAll("li[data-sched-alias]"))
+            .filter((el) => el.querySelector("details[data-entity-disclosure]")?.hasAttribute("open"))
+            .map((el) => el.getAttribute("data-sched-alias") ?? "")
+            .filter(Boolean),
+    );
+    $.cloneEach(list, "#workspace-schedule-row", items, (rowEl, item) => {
         const alias = typeof item.alias === "string" ? item.alias : "";
         const origin = typeof item.origin === "string" ? item.origin : "workspace";
         const state = typeof item.state === "string" ? item.state : "active";
@@ -107,6 +113,13 @@ export function renderScheduleList(panel, tbody, res, scheduleByAlias) {
             : problemDetail
                 ? `${obligation}: ${problemDetail}`
                 : obligation;
+        const statusBadge = state === "disabled"
+            ? "muted"
+            : obligation === "fail"
+                ? "danger"
+                : obligation === "done"
+                    ? "muted"
+                    : "ok";
         const metaParts = [];
         if (typeof detail.lastFiredAt === "string" && detail.lastFiredAt) metaParts.push(`Last: ${detail.lastFiredAt}`);
         if (typeof detail.doneAt === "string" && detail.doneAt) metaParts.push(`Done: ${detail.doneAt}`);
@@ -115,13 +128,19 @@ export function renderScheduleList(panel, tbody, res, scheduleByAlias) {
             : state === "unavailable" ? "retryable"
             : "active";
         const canRun = state !== "disabled" && !(ruleStr === "once" && obligation === "done");
-        the(tr, {
+        const actionText = formatScheduleAction(def);
+        the(rowEl, {
             "sched-alias": alias,
             "sched-kind": isRun ? "Macro" : "Prompt",
+            "sched-kind-badge": isRun ? "accent" : "muted",
             "sched-rule-text": ruleText,
+            "sched-rule-detail": ruleText,
             "sched-next": nextStr,
-            "sched-action": formatScheduleAction(def),
+            "sched-action": actionText,
+            "sched-action-detail": actionText,
             "sched-status": statusText,
+            "sched-status-detail": statusText,
+            "sched-status-badge": statusBadge,
             "sched-meta": metaParts.join(" · "),
             "family-removable": origin === "workspace" ? "true" : "false",
             "family-state": rowState,
@@ -129,7 +148,11 @@ export function renderScheduleList(panel, tbody, res, scheduleByAlias) {
             "schedule-can-run": canRun ? "true" : "false",
             "schedule-row-kind": isRun ? "run" : "prompt",
         });
-        const runBtn = $(tr, "[data-schedule-run]");
+        const detailsEl = $(rowEl, "details[data-entity-disclosure]");
+        if (detailsEl instanceof HTMLDetailsElement && openAliases.has(alias)) {
+            detailsEl.open = true;
+        }
+        const runBtn = $(rowEl, "[data-schedule-run]");
         if (runBtn instanceof HTMLButtonElement) runBtn.disabled = !canRun;
     });
     the(panel, { "family-count": items.length });

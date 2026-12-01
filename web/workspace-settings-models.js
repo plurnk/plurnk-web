@@ -449,14 +449,21 @@ export function mountModelsHelpAboutSections(article, {
             });
             const prevBtn = $(modelsPanel, "[data-models-prev]");
             const nextBtn = $(modelsPanel, "[data-models-next]");
-            if (prevBtn instanceof HTMLButtonElement) prevBtn.disabled = catalog.offset <= 0;
-            if (nextBtn instanceof HTMLButtonElement) nextBtn.disabled = catalog.nextOffset === undefined;
+            const pagerEl = $(modelsPanel, "[data-models-pagination]");
+            const canPrev = catalog.offset > 0;
+            const canNext = catalog.nextOffset !== undefined;
+            if (prevBtn instanceof HTMLButtonElement) prevBtn.disabled = !canPrev;
+            if (nextBtn instanceof HTMLButtonElement) nextBtn.disabled = !canNext;
             const hasFilter = Boolean(
                 modelsSearchQuery
                 || modelsProviderFilter
                 || modelsMinPrice !== undefined
                 || modelsMaxPrice !== undefined,
             );
+            if (pagerEl instanceof HTMLElement) {
+                pagerEl.dataset.singlePage = !canPrev && !canNext ? "true" : "false";
+                pagerEl.dataset.emptyUnfiltered = catalog.total === 0 && !hasFilter ? "true" : "false";
+            }
             const emptyMessage = hasFilter
                 ? "No matching configured models."
                 : "No configured models available. Set a provider API key in Service › Models or the daemon environment.";
@@ -606,20 +613,40 @@ export function mountModelsHelpAboutSections(article, {
             autoOpenedProviders = true;
             disclosure.open = true;
         }
+        const openProviders = new Set(
+            Array.from(tbody.querySelectorAll("li[data-provider-id]"))
+                .filter((el) => el.querySelector("details[data-entity-disclosure]")?.hasAttribute("open"))
+                .map((el) => el.getAttribute("data-provider-id") ?? "")
+                .filter(Boolean),
+        );
+        const autoExpandFiltered = needle !== "" && visible.length <= 3;
         $.cloneEach(tbody, "#provider-credential-row", visible, (row, provider) => {
             const statusText = provider.ready ? "Ready" : (provider.readiness || "Not configured");
             const showId = provider.providerName.trim().toLowerCase() !== provider.provider.trim().toLowerCase();
+            const keys = visibleKeysForProvider(provider);
+            const keysSummary = keys.map((keyInfo) => {
+                const src = formatProviderKeySource(keyInfo);
+                return src ? `${keyInfo.key} ${src}` : keyInfo.key;
+            }).join(" · ");
             the(row, {
                 "provider-id": provider.provider,
                 "provider-id-label": provider.provider,
                 "provider-name": provider.providerName,
+                "provider-keys-summary": keysSummary,
                 "provider-status": statusText,
+                "provider-badge": provider.ready ? "ok" : "muted",
                 "provider-ready": provider.ready ? "true" : "false",
                 "provider-show-id": showId ? "true" : "false",
             });
+            const detailsEl = $(row, "details[data-entity-disclosure]");
+            if (detailsEl instanceof HTMLDetailsElement) {
+                const isEditingProvider = editingProviderKey !== null && editingProviderKey.provider === provider.provider;
+                if (openProviders.has(provider.provider) || isEditingProvider || autoExpandFiltered) {
+                    detailsEl.open = true;
+                }
+            }
             const keysBox = $(row, "[data-provider-keys]");
             if (!keysBox) return;
-            const keys = visibleKeysForProvider(provider);
             $.cloneEach(keysBox, "#provider-key-item", keys, (itemEl, keyInfo) => {
                 const atService = keyInfo.configured && keyInfo.origin === "service";
                 const settable = !keyInfo.configured && keyInfo.editable;
@@ -734,13 +761,14 @@ export function mountModelsHelpAboutSections(article, {
                         ? ctx.workspaceId > 0 && modelEditable
                         : modelEditable;
                 const usableFlag = rowUsable ? "true" : "false";
-                $.cloneEach(aliasBody, "#workspace-model-alias-row", aliases, (tr, item) => {
+                $.cloneEach(aliasBody, "#workspace-model-alias-row", aliases, (itemEl, item) => {
                     const aliasEditable = configEntries === null || configEntries.get(`PLURNK_MODEL_${item.alias}`)?.editable !== false;
-                    the(tr, {
+                    the(itemEl, {
                         "alias-name": item.alias,
                         "alias-route": `${item.provider}/${item.model}`,
                         "alias-effort": item.effort ?? "Unspecified",
                         "alias-active": item.active ? "Default" : "Configured",
+                        "alias-badge": item.active ? "accent" : "muted",
                         "alias-default": item.active ? "true" : "false",
                         "alias-removable": activeScope === "service" && aliasEditable ? "true" : "false",
                         "alias-primary-label": labels.primary,

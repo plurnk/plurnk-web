@@ -126,8 +126,8 @@
 </template>
 <template id="command-model">
     <tr data-model-session-usable="false" data-model-input-image="false" data-model-input-audio="false" data-model-input-pdf="false">
-        <th scope="row"><code data-text="model-selector">Provider/model</code></th>
-        <td>
+        <th scope="row" data-col="selector"><code data-text="model-selector">Provider/model</code></th>
+        <td data-col="name">
             <span data-text="model-name">Model</span>
             <span data-model-modalities>
                 <span data-model-modality="image" role="img" aria-label="Image input" title="Image input">🖼️</span>
@@ -135,14 +135,14 @@
                 <span data-model-modality="pdf" role="img" aria-label="PDF input" title="PDF input">📄</span>
             </span>
         </td>
-        <td data-numeric data-text="model-context">0</td>
-        <td data-numeric data-bind="title:model-price-title" data-text="model-price">—</td>
-        <td>
+        <td data-col="context" data-numeric data-mono data-text="model-context">0</td>
+        <td data-col="price" data-numeric data-mono data-bind="title:model-price-title" data-text="model-price">—</td>
+        <td data-col="actions">
             <form data-model-catalog-row-form>
                 <fieldset data-bind="disabled:ws-settings-busy">
                     <input type="hidden" name="selector" data-bind="value:model-selector">
-                    <button type="submit" name="operation" value="select" data-model-catalog-use-session data-text="catalog-primary-label">Use in session</button>
-                    <button type="submit" name="operation" value="child" data-model-catalog-use-child data-text="catalog-child-label">Use as child</button>
+                    <button type="submit" name="operation" value="select" data-model-catalog-use-session data-tone="quiet" data-size="sm" data-text="catalog-primary-label">Use in session</button>
+                    <button type="submit" name="operation" value="child" data-model-catalog-use-child data-tone="quiet" data-size="sm" data-text="catalog-child-label">Use as child</button>
                 </fieldset>
             </form>
         </td>
@@ -163,23 +163,13 @@
 <template id="command-env-group">
     <section data-otm-scope data-env-scope-group="">
         <h3 data-env-group-title><span data-text="env-group-heading">Scope</span> <small data-text="env-group-count">(0)</small></h3>
-        <figure>
-            <table>
-                <thead><tr>
-                    <th scope="col" data-i18n="env-variable">Variable</th>
-                    <th scope="col" data-i18n="env-value">Value</th>
-                    <th scope="col" data-i18n="env-state">State</th>
-                    <th scope="col" data-i18n="env-actions">Actions</th>
-                </tr></thead>
-                <tbody data-env-group-rows></tbody>
-            </table>
-        </figure>
+        <ul data-entity-list="flat" data-env-group-rows></ul>
     </section>
 </template>
 <template id="command-env-row">
-    <tr data-otm-scope data-env-alias="" data-env-kind="subprocess" data-env-origin="session" data-env-readonly="false" data-env-overridable="false" data-env-editable-here="false" data-env-resettable="false" data-env-removable="false" data-env-enabled="true" data-env-editing="false" data-env-input-mode="text">
-        <th scope="row"><code data-text="env-alias">VARIABLE</code></th>
-        <td data-env-value-cell>
+    <li data-otm-scope data-entity-item data-env-alias="" data-env-kind="subprocess" data-env-origin="session" data-env-readonly="false" data-env-overridable="false" data-env-editable-here="false" data-env-resettable="false" data-env-removable="false" data-env-enabled="true" data-env-editing="false" data-env-input-mode="text">
+        <div data-entity-primary><code data-text="env-alias">VARIABLE</code></div>
+        <div data-entity-secondary data-env-value-cell>
             <code data-env-value-display data-text="env-value">••••••••</code>
             <form data-env-inline-form>
                 <fieldset data-bind="disabled:env-busy">
@@ -187,28 +177,28 @@
                     <input type="hidden" name="kind" data-bind="value:env-kind">
                     <select name="enumValue" data-env-inline-select aria-label="Variable value"></select>
                     <input type="text" name="value" data-env-inline-input placeholder="Value" aria-label="Variable value" autocomplete="off" spellcheck="false">
-                    <button type="submit" data-env-inline-save data-i18n="save">Save</button>
-                    <button type="button" data-env-inline-cancel data-i18n="cancel">Cancel</button>
+                    <button type="submit" data-env-inline-save data-size="sm" data-i18n="save">Save</button>
+                    <button type="button" data-env-inline-cancel data-tone="secondary" data-size="sm" data-i18n="cancel">Cancel</button>
                 </fieldset>
             </form>
-        </td>
-        <td data-text="env-status">active</td>
-        <td>
+        </div>
+        <div data-entity-status><span data-badge="muted" data-bind="data-badge:env-badge" data-text="env-status">active</span></div>
+        <div data-entity-actions>
             <form data-env-row-form>
                 <fieldset data-bind="disabled:env-busy">
                     <input type="hidden" name="alias" data-bind="value:env-alias">
                     <input type="hidden" name="origin" data-bind="value:env-origin">
                     <input type="hidden" name="kind" data-bind="value:env-kind">
-                    <button type="submit" name="operation" value="override" data-env-override data-i18n="env-override">Override</button>
-                    <button type="submit" name="operation" value="edit" data-env-edit data-i18n="edit">Edit</button>
-                    <button type="submit" name="operation" value="enable" data-env-enable data-i18n="env-enable">Enable</button>
-                    <button type="submit" name="operation" value="disable" data-env-disable data-i18n="env-disable">Disable</button>
-                    <button type="submit" name="operation" value="reset" data-env-reset data-i18n="env-reset">Reset</button>
-                    <button type="submit" name="operation" value="remove" data-env-unset data-i18n="env-unset">Unset</button>
+                    <button type="submit" name="operation" value="override" data-env-override data-tone="quiet" data-size="sm" data-i18n="env-override">Override</button>
+                    <button type="submit" name="operation" value="edit" data-env-edit data-tone="quiet" data-size="sm" data-i18n="edit">Edit</button>
+                    <button type="submit" name="operation" value="enable" data-env-enable data-tone="quiet" data-size="sm" data-i18n="env-enable">Enable</button>
+                    <button type="submit" name="operation" value="disable" data-env-disable data-tone="quiet" data-size="sm" data-i18n="env-disable">Disable</button>
+                    <button type="submit" name="operation" value="reset" data-env-reset data-tone="secondary" data-size="sm" data-i18n="env-reset">Reset</button>
+                    <button type="submit" name="operation" value="remove" data-env-unset data-tone="danger" data-size="sm" data-i18n="env-unset">Unset</button>
                 </fieldset>
             </form>
-        </td>
-    </tr>
+        </div>
+    </li>
 </template>
 <!-- {§web-session-approval} One explicit decision per operation, one complete resume. -->
 <template id="session-review">

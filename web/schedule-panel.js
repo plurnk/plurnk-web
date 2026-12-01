@@ -30,13 +30,13 @@ export { extractGuidedFields, parseRuleToTimingState, synthesizeScheduleRule };
 export function mountSchedulePanel(panel, host) {
     const rawForm = $(panel, "form[data-schedule-save-form]");
     const rawDisclosure = $(panel, 'details[data-family-disclosure="schedule"]');
-    const rawTbody = $(panel, "[data-family-rows]");
+    const rawList = $(panel, "[data-family-rows]");
     const rawStepsList = $(panel, "[data-schedule-steps-list]");
     const rawReceiptBox = $(panel, "[data-schedule-receipt]");
     if (
         !(rawForm instanceof HTMLFormElement)
         || !(rawDisclosure instanceof HTMLDetailsElement)
-        || !(rawTbody instanceof HTMLTableSectionElement)
+        || !(rawList instanceof HTMLUListElement)
         || !(rawStepsList instanceof HTMLOListElement)
         || !(rawReceiptBox instanceof HTMLElement)
     ) {
@@ -44,7 +44,7 @@ export function mountSchedulePanel(panel, host) {
     }
     const form = rawForm;
     const disclosure = rawDisclosure;
-    const tbody = rawTbody;
+    const tbody = rawList;
     const stepsList = rawStepsList;
     const receiptBox = rawReceiptBox;
 

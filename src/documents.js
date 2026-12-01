@@ -329,7 +329,7 @@ export default class Documents {
         const statusOption = (/** @type {string} */ val, /** @type {string} */ label) =>
             `<option value="${val}"${statusFilter === val ? " selected" : ""}>${label}</option>`;
         return '<section id="search" data-settings-panel="search" aria-label="Search">'
-            + '<header data-panel-toolbar><h2><span aria-hidden="true" data-panel-glyph>🔍</span> <span data-i18n="search">Search</span></h2></header>'
+            + '<header data-panel-toolbar><h2 data-i18n="search">Search</h2></header>'
             + '<form id="search-controls" method="get" action="/settings/search" aria-label="Search workspaces and sessions">'
             + (workspace ? `<input type="hidden" name="workspace" value="${escapeHtml(workspace)}" data-bind="value:workspace-name">` : "")
             + (workspace && session ? `<input type="hidden" name="session" value="${escapeHtml(session)}" data-bind="value:active-session-name">` : "")
@@ -349,17 +349,11 @@ export default class Documents {
      */
     #servicePanel() {
         return '<section id="service" data-settings-panel="service" aria-label="Service" data-collection-count="0">'
-            + '<header data-panel-toolbar><h2><span aria-hidden="true" data-panel-glyph>🐹</span> <span data-i18n="ws-settings-tab-service">Service</span></h2></header>'
+            + '<header data-panel-toolbar><h2 data-i18n="ws-settings-tab-service">Service</h2></header>'
             + '<h3 data-i18n="workspaces">Workspaces</h3>'
             + '<div data-collection-bar-outlet></div>'
             + '<p data-workspaces-empty data-i18n="no-workspaces">No matching workspaces.</p>'
-            + '<figure data-workspaces-table-wrap>'
-            + '<table><thead><tr>'
-            + '<th scope="col" data-i18n="ws-settings-col-workspace">Workspace</th>'
-            + '<th scope="col" data-i18n="ws-settings-col-folder">Folder</th>'
-            + '<th scope="col" data-i18n="ws-settings-col-state">State</th>'
-            + '<th scope="col" data-i18n="ws-settings-col-actions">Actions</th>'
-            + '</tr></thead><tbody data-workspaces-rows></tbody></table></figure>'
+            + '<ul data-entity-list="flat" data-workspaces-rows></ul>'
             + "</section>";
     }
 
@@ -376,12 +370,12 @@ export default class Documents {
                 + '<input type="text" name="projectRoot" value="" placeholder="/path/to/project" aria-label="Project path" data-project-folder-input>'
                 + '<small data-project-folder-note hidden></small>';
             return '<section id="workspaces" data-settings-panel="workspaces" data-standalone-create="workspace" aria-label="New workspace">'
-                + '<header data-panel-toolbar><h2><span aria-hidden="true" data-panel-glyph>+</span> <span data-i18n="ws-settings-add-workspace">New workspace</span></h2></header>'
+                + '<header data-panel-toolbar><h2 data-i18n="ws-settings-add-workspace">New workspace</h2></header>'
                 + '<form id="workspace-create" data-workspace-create-form>'
                 + '<fieldset data-bind="disabled:ws-settings-busy">'
                 + '<input type="text" name="name" value="" placeholder="Workspace name (optional)" aria-label="Workspace name" autocomplete="off" spellcheck="false">'
                 + projectControls
-                + '<footer><a href="/settings/service" data-create-cancel data-i18n="cancel">Cancel</a><button type="submit" data-i18n="create-workspace">Create workspace</button></footer>'
+                + '<footer><a href="/settings/service" data-create-cancel data-tone="quiet" data-i18n="cancel">Cancel</a><button type="submit" data-i18n="create-workspace">Create workspace</button></footer>'
                 + "</fieldset></form>"
                 + "</section>";
         }
@@ -392,7 +386,7 @@ export default class Documents {
             + `<input type="hidden" name="workspace" value="${escapeHtml(workspaceName)}" data-bind="value:workspace-name">`
             + `<input type="hidden" name="session" value="${escapeHtml(sessionName)}" data-bind="value:active-session-name">`
             + `<input type="text" name="name" value="${escapeHtml(workspaceName)}" placeholder="Workspace name" aria-label="Rename workspace" required>`
-            + '<footer><button type="submit" form="workspace-archive" data-workspace-archive-btn data-i18n="archive">Archive</button><button type="submit" form="workspace-unarchive" data-workspace-unarchive-btn hidden data-i18n="unarchive">Unarchive</button><button type="submit" data-i18n="rename">Rename</button></footer>'
+            + '<footer><button type="submit" form="workspace-archive" data-workspace-archive-btn data-tone="secondary" data-i18n="archive">Archive</button><button type="submit" form="workspace-unarchive" data-workspace-unarchive-btn data-tone="secondary" hidden data-i18n="unarchive">Unarchive</button><button type="submit" data-i18n="rename">Rename</button></footer>'
             + "</form>"
             + '<form id="workspace-archive" data-workspace-archive-form>'
             + `<input type="hidden" name="workspace" value="${escapeHtml(workspaceName)}" data-bind="value:workspace-name">`
@@ -405,17 +399,11 @@ export default class Documents {
             + '<h3 data-i18n="sessions">Sessions</h3>'
             + '<div data-collection-bar-outlet></div>'
             + '<p data-sessions-empty data-i18n="no-sessions">No matching sessions.</p>'
-            + '<figure data-sessions-table-wrap>'
-            + '<table><thead><tr>'
-            + '<th scope="col" data-i18n="ws-settings-col-session">Session</th>'
-            + '<th scope="col" data-i18n="ws-settings-col-details">Details</th>'
-            + '<th scope="col" data-i18n="ws-settings-col-state">State</th>'
-            + '<th scope="col" data-i18n="ws-settings-col-actions">Actions</th>'
-            + '</tr></thead><tbody data-sessions-rows></tbody></table></figure>'
+            + '<ul data-entity-list="flat" data-sessions-rows></ul>'
             + "</div>";
         const noWorkspaceNote = `<p data-no-active-workspace data-i18n="no-active-workspace"${workspaceName ? " hidden" : ""}>Select or create a workspace in <a href="/settings/service">Service</a> to manage workspace settings.</p>`;
         return '<section id="workspaces" data-settings-panel="workspaces" aria-label="Workspace" data-collection-count="0">'
-            + '<header data-panel-toolbar><h2><span aria-hidden="true" data-panel-glyph data-text="panel-workspace-glyph">🗂️</span> <span data-i18n="ws-settings-tab-workspace">Workspace</span></h2></header>'
+            + '<header data-panel-toolbar><h2 data-i18n="ws-settings-tab-workspace">Workspace</h2></header>'
             + noWorkspaceNote
             + activeCard
             + sessionsCollection
@@ -433,13 +421,13 @@ export default class Documents {
         if (openCreate) {
             const cancelHref = settingsPath("workspaces", { workspace: workspaceName || null }) ?? "/settings/service";
             return '<section id="sessions" data-settings-panel="sessions" data-standalone-create="session" aria-label="New session">'
-                + '<header data-panel-toolbar><h2><span aria-hidden="true" data-panel-glyph>+</span> <span data-i18n="ws-settings-add-session">New session</span></h2></header>'
+                + '<header data-panel-toolbar><h2 data-i18n="ws-settings-add-session">New session</h2></header>'
                 + '<form id="session-create" data-session-create-form>'
                 + '<fieldset data-bind="disabled:ws-settings-busy">'
                 + `<input type="hidden" name="workspace" value="${escapeHtml(workspaceName)}" data-bind="value:workspace-name">`
                 + '<input type="text" name="name" value="" placeholder="Session name (optional)" aria-label="Session name" autocomplete="off" spellcheck="false">'
                 + '<input type="text" name="title" value="" placeholder="Session title (optional)" aria-label="Session title" autocomplete="off">'
-                + `<footer><a href="${escapeHtml(cancelHref)}" data-create-cancel data-i18n="cancel">Cancel</a><button type="submit" data-i18n="create-session">Create session</button></footer>`
+                + `<footer><a href="${escapeHtml(cancelHref)}" data-create-cancel data-tone="quiet" data-i18n="cancel">Cancel</a><button type="submit" data-i18n="create-session">Create session</button></footer>`
                 + "</fieldset></form>"
                 + "</section>";
         }
@@ -450,7 +438,7 @@ export default class Documents {
             + `<input type="hidden" name="workspace" value="${escapeHtml(workspaceName)}" data-bind="value:workspace-name">`
             + `<input type="hidden" name="session" value="${escapeHtml(sessionName)}" data-bind="value:active-session-name">`
             + '<input type="text" name="title" value="" placeholder="Session title" aria-label="Session title" autocomplete="off" required>'
-            + '<footer><button type="submit" form="session-archive" data-session-archive-btn data-i18n="archive">Archive</button><button type="submit" form="session-unarchive" data-session-unarchive-btn hidden data-i18n="unarchive">Unarchive</button><button type="button" data-session-fork data-i18n="fork">Fork</button><button type="submit" data-i18n="save-title">Save title</button></footer>'
+            + '<footer><button type="submit" form="session-archive" data-session-archive-btn data-tone="secondary" data-i18n="archive">Archive</button><button type="submit" form="session-unarchive" data-session-unarchive-btn data-tone="secondary" hidden data-i18n="unarchive">Unarchive</button><button type="button" data-session-fork data-tone="secondary" data-i18n="fork">Fork</button><button type="submit" data-i18n="save-title">Save title</button></footer>'
             + "</form>"
             + '<form id="session-archive" data-session-archive-form>'
             + `<input type="hidden" name="workspace" value="${escapeHtml(workspaceName)}" data-bind="value:workspace-name">`
@@ -463,7 +451,7 @@ export default class Documents {
             + `<p data-no-active-session data-i18n="no-active-session"${sessionName ? " hidden" : ""}>Open or create a session to configure session settings.</p>`
             + "</section>";
         return '<section id="sessions" data-settings-panel="sessions" aria-label="Session">'
-            + '<header data-panel-toolbar><h2><span aria-hidden="true" data-panel-glyph>💬</span> <span data-i18n="ws-settings-tab-session">Session</span></h2></header>'
+            + '<header data-panel-toolbar><h2 data-i18n="ws-settings-tab-session">Session</h2></header>'
             + activeCard
             + "</section>";
     }
@@ -476,7 +464,7 @@ export default class Documents {
             return `<dt${i18nAttr}>${escapeHtml(label)}</dt><dd><a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(display)}</a></dd>`;
         }).join("");
         return '<section id="about" data-about-section aria-label="About">'
-            + '<header data-panel-toolbar><h2><span aria-hidden="true" data-panel-glyph>🐹</span> <span data-i18n="about">About</span></h2></header>'
+            + '<header data-panel-toolbar><h2 data-i18n="about">About</h2></header>'
             + '<dl data-about-facts>'
             + '<dt data-about-service-term hidden>@plurnk/plurnk-service</dt><dd data-about-service-value hidden><code data-text="about-service-version"></code></dd>'
             + `<dt>@plurnk/plurnk-web</dt><dd><code data-text="about-web-version">${escapeHtml(WEB_VERSION)}</code></dd>`
@@ -519,22 +507,22 @@ export default class Documents {
         const sessCurrent = activeScope === "session" && !standaloneCreate ? ' aria-current="true"' : "";
 
         const wsOptions = creatingWorkspace
-            ? '<option value="" disabled data-i18n="ws-settings-select-workspace">☁️ Select workspace…</option><option value="__new__" selected data-i18n="ws-settings-new-workspace-option">+ New workspace…</option>'
+            ? '<option value="" disabled data-i18n="ws-settings-select-workspace">Workspace…</option><option value="__new__" selected data-i18n="ws-settings-new-workspace-option">+ New workspace…</option>'
             : wsParam !== null
-                ? `<option value="" selected hidden>▾</option><option value="${escapeHtml(wsParam)}">☁️ ${escapeHtml(wsParam)}</option><option value="__new__" data-i18n="ws-settings-new-workspace-option">+ New workspace…</option>`
-                : '<option value="" selected disabled data-i18n="ws-settings-select-workspace">☁️ Select workspace…</option><option value="__new__" data-i18n="ws-settings-new-workspace-option">+ New workspace…</option>';
+                ? `<option value="" selected hidden>▾</option><option value="${escapeHtml(wsParam)}">${escapeHtml(wsParam)}</option><option value="__new__" data-i18n="ws-settings-new-workspace-option">+ New workspace…</option>`
+                : '<option value="" selected disabled data-i18n="ws-settings-select-workspace">Workspace…</option><option value="__new__" data-i18n="ws-settings-new-workspace-option">+ New workspace…</option>';
         const sessOptions = creatingSession
-            ? '<option value="" disabled data-i18n="ws-settings-select-session">💬 Select session…</option><option value="__new__" selected data-i18n="ws-settings-new-session-option">+ New session…</option>'
+            ? '<option value="" disabled data-i18n="ws-settings-select-session">Session…</option><option value="__new__" selected data-i18n="ws-settings-new-session-option">+ New session…</option>'
             : sessParam !== null
                 ? `<option value="" selected hidden>▾</option><option value="${escapeHtml(sessParam)}">#${escapeHtml(sessParam)}</option><option value="__new__" data-i18n="ws-settings-new-session-option">+ New session…</option>`
-                : '<option value="" selected disabled data-i18n="ws-settings-select-session">💬 Select session…</option><option value="__new__" data-i18n="ws-settings-new-session-option">+ New session…</option>';
+                : '<option value="" selected disabled data-i18n="ws-settings-select-session">Session…</option><option value="__new__" data-i18n="ws-settings-new-session-option">+ New session…</option>';
 
         const showSessionSegment = !creatingWorkspace && activeScope !== "service" && (wsParam !== null || section === "sessions");
         const wsSegmentActive = creatingWorkspace || (activeScope === "workspace" && !standaloneCreate);
         const sessSegmentActive = creatingSession || (activeScope === "session" && !standaloneCreate);
 
         const scopeBar = `<nav aria-label="Configuration scope" data-service-scope-bar data-active-scope="${activeScope}">`
-            + `<a href="${escapeHtml(serviceHref)}" data-scope-link="service"${serviceCurrent} title="Service scope"><span aria-hidden="true">🐹</span> <span data-i18n="ws-settings-scope-service">Service</span></a>`
+            + `<a href="${escapeHtml(serviceHref)}" data-scope-link="service"${serviceCurrent} title="Service scope"><span data-i18n="ws-settings-scope-service">Service</span></a>`
             + '<span aria-hidden="true" data-scope-sep>›</span>'
             + `<div data-scope-segment="workspace" data-scope-active="${wsSegmentActive ? "true" : "false"}">`
             + `<a href="${escapeHtml(workspaceHref)}" data-scope-link="workspace"${wsCurrent}${wsParam !== null ? "" : " hidden"} title="Workspace scope"><span aria-hidden="true" data-text="scope-workspace-glyph">☁️</span> <span data-text="scope-workspace-label">${escapeHtml(wsParam ?? "")}</span></a>`
@@ -542,7 +530,7 @@ export default class Documents {
             + "</div>"
             + `<span aria-hidden="true" data-scope-sep data-scope-session-sep${showSessionSegment ? "" : " hidden"}>›</span>`
             + `<div data-scope-segment="session" data-scope-active="${sessSegmentActive ? "true" : "false"}"${showSessionSegment ? "" : " hidden"}>`
-            + `<a href="${escapeHtml(sessionHref)}" data-scope-link="session"${sessCurrent}${sessParam !== null ? "" : " hidden"} title="Session scope"><span aria-hidden="true">💬</span> <span data-text="scope-session-label">${sessParam !== null ? `#${escapeHtml(sessParam)}` : ""}</span></a>`
+            + `<a href="${escapeHtml(sessionHref)}" data-scope-link="session"${sessCurrent}${sessParam !== null ? "" : " hidden"} title="Session scope"><span data-text="scope-session-label">${sessParam !== null ? `#${escapeHtml(sessParam)}` : ""}</span></a>`
             + `<select data-scope-session-select aria-label="${sessParam !== null ? "Switch session" : "Select session"}">${sessOptions}</select>`
             + "</div>"
             + "</nav>";
@@ -555,12 +543,9 @@ export default class Documents {
             const meta = BUILTIN_SECTION_META[id];
             const label = meta.label;
             const i18nKey = meta.i18n;
-            const glyphSlot = id === "workspaces"
-                ? '<span aria-hidden="true" data-tab-glyph data-text="subtab-workspace-glyph">☁️</span>'
-                : `<span aria-hidden="true" data-tab-glyph>${escapeHtml(meta.glyph)}</span>`;
             const href = subtabHref(id, activeScope, ctx) ?? `/settings/${id}`;
             const currentAttr = id === section ? ' aria-current="page"' : "";
-            return `<li><a href="${escapeHtml(href)}" data-settings-section="${escapeHtml(id)}"${currentAttr} title="${escapeHtml(label)}">${glyphSlot} <span data-tab-label data-i18n="${i18nKey}">${escapeHtml(label)}</span></a></li>`;
+            return `<li><a href="${escapeHtml(href)}" data-settings-section="${escapeHtml(id)}"${currentAttr} title="${escapeHtml(label)}"><span data-tab-label data-i18n="${i18nKey}">${escapeHtml(label)}</span></a></li>`;
         }).join("");
 
         return `${scopeBar}<nav aria-label="Service sections" data-service-subnav-wrap><ul data-service-subnav>${subtabItems}</ul></nav>`;
@@ -610,7 +595,7 @@ export default class Documents {
             session: sessionName,
         });
 
-        /** @param {string} id @param {string} label @param {string} glyph @param {string | null} i18nKey @param {boolean} isExtension @param {boolean} isCurrent */
+        /** @param {string} id @param {string} label @param {string | null} glyph @param {string | null} i18nKey @param {boolean} isExtension @param {boolean} isCurrent */
         const topTabItem = (id, label, glyph, i18nKey, isExtension, isCurrent) => {
             const href = id === "service"
                 ? (context.workspace
@@ -620,17 +605,18 @@ export default class Documents {
             const currentAttr = isCurrent ? ' aria-current="page"' : "";
             const extAttr = isExtension ? ' data-settings-extension="true"' : "";
             const i18nAttr = i18nKey !== null ? ` data-i18n="${i18nKey}"` : "";
-            return `<li><a href="${escapeHtml(href)}" data-settings-section="${escapeHtml(id)}"${extAttr}${currentAttr} title="${escapeHtml(label)}"><span aria-hidden="true" data-tab-glyph>${escapeHtml(glyph)}</span> <span data-tab-label${i18nAttr}>${escapeHtml(label)}</span></a></li>`;
+            const glyphHtml = glyph !== null ? `<span aria-hidden="true" data-tab-glyph>${escapeHtml(glyph)}</span> ` : "";
+            return `<li><a href="${escapeHtml(href)}" data-settings-section="${escapeHtml(id)}"${extAttr}${currentAttr} title="${escapeHtml(label)}">${glyphHtml}<span data-tab-label${i18nAttr}>${escapeHtml(label)}</span></a></li>`;
         };
 
         const leadingTabs = [
-            topTabItem("search", BUILTIN_SECTION_META.search.label, BUILTIN_SECTION_META.search.glyph, BUILTIN_SECTION_META.search.i18n, false, section === "search"),
-            topTabItem("service", BUILTIN_SECTION_META.service.label, BUILTIN_SECTION_META.service.glyph, BUILTIN_SECTION_META.service.i18n, false, inServiceTree),
+            topTabItem("search", BUILTIN_SECTION_META.search.label, null, BUILTIN_SECTION_META.search.i18n, false, section === "search"),
+            topTabItem("service", BUILTIN_SECTION_META.service.label, null, BUILTIN_SECTION_META.service.i18n, false, inServiceTree),
         ].join("");
         const extensionNavHtml = this.#settingsTabs
             .map(({ id, label, glyph }) => topTabItem(id, label, glyph ?? DEFAULT_SETTINGS_TAB_GLYPH, null, true, section === id))
             .join("");
-        const trailingTabs = topTabItem("help", BUILTIN_SECTION_META.help.label, BUILTIN_SECTION_META.help.glyph, BUILTIN_SECTION_META.help.i18n, false, section === "help");
+        const trailingTabs = topTabItem("help", BUILTIN_SECTION_META.help.label, null, BUILTIN_SECTION_META.help.i18n, false, section === "help");
         const navHtml = `<nav aria-label="Settings sections"><ul data-settings-nav>${leadingTabs}${extensionNavHtml}${trailingTabs}</ul></nav>`;
         const secondLayerHtml = effectiveScope !== null
             ? this.#serviceScopeChrome(section, effectiveScope, workspaceName, sessionName, openCreate)
@@ -681,13 +667,12 @@ export default class Documents {
         const closeLink = `<a href="${escapeHtml(closeHref)}" data-settings-close data-bind="href:workspace-back-path" aria-label="Close settings" title="Close settings (Esc)">✕</a>`;
         const initialBusy = !(section === "search" && !workspaceName) ? ' aria-busy="true"' : "";
         const scopeAttr = effectiveScope !== null ? ` data-active-scope="${effectiveScope}"` : "";
-        const body = `<article id="workspace-settings" data-active-section="${escapeHtml(section)}" data-section-label="${escapeHtml(sectionLabel)}"${scopeAttr} aria-labelledby="workspace-settings-title"${initialBusy} data-bind="aria-busy:ws-settings-loading">`
-            + `<header><h1 id="workspace-settings-title">${headingMark}<span>${escapeHtml(this.#brand.appName)}</span></h1>${closeLink}</header>`
-            + navHtml
+        const body = `<section id="workspace-settings" data-active-section="${escapeHtml(section)}" data-section-label="${escapeHtml(sectionLabel)}"${scopeAttr} aria-labelledby="workspace-settings-title"${initialBusy} data-bind="aria-busy:ws-settings-loading">`
+            + `<header data-settings-chrome><h1 id="workspace-settings-title">${headingMark}<span>${escapeHtml(this.#brand.appName)}</span></h1>${navHtml}${closeLink}</header>`
             + secondLayerHtml
             + feedbackBanner
             + panelHtml
-            + "</article>";
+            + "</section>";
 
         const mainAttributes = ` data-settings-section="${escapeHtml(section)}"`
             + (workspaceName ? ` data-workspace-name="${escapeHtml(workspaceName)}"` : "")
