@@ -54,6 +54,8 @@
         --otm-primary-hover-background: var(--otm-secondary-hover-background);
         --otm-primary-inverse: var(--otm-secondary-inverse);
         --otm-primary-focus: var(--otm-secondary-focus);
+
+        border-color: var(--plurnk-secondary-border);
     }
 
     button[data-attach-image]::before {
@@ -273,8 +275,36 @@
         display: none;
     }
 
+    [aria-label="Review requests"][data-request-count] > fieldset > legend {
+        margin-block-end: 0.35rem;
+    }
+
+    [aria-label="Review requests"][data-request-count] [data-requests] > fieldset {
+        margin-block-end: 0.55rem;
+    }
+
+    [aria-label="Review requests"][data-request-count] [data-requests] > fieldset > legend {
+        margin-block-end: 0.3rem;
+    }
+
+    [aria-label="Review requests"][data-request-count] [data-requests] > fieldset > :is(p, pre) {
+        margin-block-end: 0.45rem;
+    }
+
+    [data-proposal-body-block] > code {
+        padding-block: 0.55rem;
+    }
+
+    [aria-label="Review requests"][data-request-count] [data-requests] > fieldset > label:has(> input[type="radio"]) {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.35rem;
+        margin-block-end: 0.35rem;
+        margin-inline-end: 0.9rem;
+    }
+
     [data-proposal-target-line] {
-        margin-block-end: calc(var(--otm-spacing) * 0.5);
+        margin-block-end: 0.35rem;
     }
 
     [data-proposal-target] {

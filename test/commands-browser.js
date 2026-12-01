@@ -132,7 +132,7 @@ export default async function verifyCommands(t) {
                                 }));
                             assert.ok(geometry.every(({ top, bottom }) => top === geometry[0].top && bottom === geometry[0].bottom),
                                 "focus and multiline growth keep every composer control aligned");
-                            assert.ok(geometry.every(({ lineHeight, fontSize }) => lineHeight / fontSize === 1.25),
+                            assert.ok(geometry.every(({ lineHeight, fontSize }) => lineHeight / fontSize === 1.5),
                                 "the single substrate line-height token consistently sizes the composer");
                             assert.equal(await field.evaluate((element) => getComputedStyle(element).boxShadow.includes("inset")), true,
                                 `${colorScheme}: textarea focus remains visible without projecting beyond the control`);

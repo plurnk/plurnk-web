@@ -246,34 +246,6 @@
         margin-block-end: calc(var(--otm-spacing) * 0.65);
     }
 
-    #workspace-settings [data-providers-controls] {
-        display: flex;
-        flex-wrap: wrap;
-        align-items: center;
-        gap: calc(var(--otm-spacing) * 0.65);
-        margin-block: 0 calc(var(--otm-spacing) * 0.65);
-    }
-
-    #workspace-settings [data-providers-controls] > [data-providers-filter] {
-        flex: 1 1 16rem;
-        min-inline-size: 0;
-        margin: 0;
-    }
-
-    #workspace-settings [data-providers-show-unconfigured-toggle] {
-        display: inline-flex;
-        align-items: center;
-        gap: 0.4ch;
-        margin: 0;
-        font-size: 0.9em;
-        white-space: nowrap;
-        cursor: pointer;
-    }
-
-    #workspace-settings [data-providers-show-unconfigured-toggle] > input[data-providers-show-unconfigured] {
-        margin: 0;
-    }
-
     #workspace-settings [data-providers-empty] {
         margin: 0;
         color: var(--otm-muted-color);
@@ -625,29 +597,6 @@
         margin: 0;
     }
 
-    #workspace-settings [data-models-search-form] > fieldset[role="group"] {
-        flex-wrap: wrap;
-        gap: calc(var(--otm-spacing) * 0.35);
-    }
-
-    #workspace-settings [data-models-search-form] > fieldset[role="group"] > * {
-        margin-inline-start: 0;
-        border-radius: var(--otm-border-radius);
-    }
-
-    #workspace-settings [data-models-search-form] input[name="q"] {
-        flex: 1 1 13rem;
-    }
-
-    #workspace-settings [data-models-search-form] input:is([name="minPrice"], [name="maxPrice"]) {
-        flex: 0 1 6.75rem;
-        inline-size: 6.75rem;
-    }
-
-    #workspace-settings [data-models-search-form] select {
-        flex: 0 1 auto;
-    }
-
     #workspace-settings [data-models-more-hint]:not(:empty)::before {
         content: " · " / "";
     }
@@ -693,30 +642,6 @@
         [data-settings-panel="help"] :where(dt, dd) {
             margin: 0;
         }
-    }
-
-    #workspace-settings :is([data-session-fork], [data-models-defaults-reset], [data-env-inline-cancel], [data-env-reset], [data-provider-key-cancel], [data-provider-key-reset]) {
-        --otm-primary-background: var(--otm-secondary-background);
-        --otm-primary-hover-background: var(--otm-secondary-hover-background);
-        --otm-primary-inverse: var(--otm-secondary-inverse);
-        --otm-primary-focus: var(--otm-secondary-focus);
-    }
-
-    #workspace-settings [data-create-cancel] {
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        padding: var(--otm-form-element-spacing-block) var(--otm-form-element-spacing-inline);
-        border: var(--otm-border-width) solid var(--otm-muted-border-color);
-        border-radius: var(--otm-border-radius);
-        background-color: var(--otm-card-background-color);
-        color: var(--otm-color);
-        text-decoration: none;
-    }
-
-    #workspace-settings [data-create-cancel]:is(:hover, :focus-visible) {
-        background-color: var(--plurnk-working-surface);
-        text-decoration: none;
     }
 
     [data-panel-toolbar] > :where(button) {
@@ -800,34 +725,6 @@
     #workspace-settings [data-settings-panel="workspaces"][data-collection-count="0"] [data-sessions-table-wrap],
     #workspace-settings [data-settings-panel="workspaces"]:not([data-collection-count="0"]) [data-sessions-empty] {
         display: none;
-    }
-
-    #workspace-settings [data-env-controls] {
-        display: flex;
-        flex-wrap: wrap;
-        align-items: center;
-        gap: calc(var(--otm-spacing) * 0.65);
-        margin-block: 0 var(--otm-spacing);
-    }
-
-    #workspace-settings [data-env-controls] > [data-env-filter] {
-        flex: 1 1 16rem;
-        min-inline-size: 0;
-        margin: 0;
-    }
-
-    #workspace-settings [data-env-show-readonly-toggle] {
-        display: inline-flex;
-        align-items: center;
-        gap: 0.4ch;
-        margin: 0;
-        font-size: 0.9em;
-        white-space: nowrap;
-        cursor: pointer;
-    }
-
-    #workspace-settings [data-env-show-readonly-toggle] > input[data-env-show-readonly] {
-        margin: 0;
     }
 
     #workspace-settings tr[data-env-readonly="true"] {
@@ -1044,17 +941,6 @@
         font-size: 0.85em;
     }
 
-    [data-models-pagination],
-    [data-collection-pagination],
-    [data-candidate-pagination] {
-        display: flex;
-        flex-wrap: wrap;
-        align-items: center;
-        justify-content: space-between;
-        gap: calc(var(--otm-spacing) * 0.5);
-        margin-block: calc(var(--otm-spacing) * 0.5);
-    }
-
     [data-collection-bar] {
         margin-block: calc(var(--otm-spacing) * 0.5);
     }
@@ -1069,20 +955,6 @@
         margin: 0;
         color: var(--otm-muted-color);
         font-size: 0.875em;
-    }
-
-    [data-models-page-controls],
-    [data-collection-page-controls],
-    [data-candidate-page-controls] {
-        display: inline-flex;
-        align-items: center;
-        gap: calc(var(--otm-spacing) * 0.35);
-    }
-
-    :is([data-models-page-controls], [data-collection-page-controls], [data-candidate-page-controls]) > :is([data-models-prev], [data-models-next], [data-collection-prev], [data-collection-next], [data-candidate-prev], [data-candidate-next]) {
-        inline-size: auto;
-        margin: 0;
-        padding: calc(var(--otm-form-element-spacing-block) * 0.35) calc(var(--otm-form-element-spacing-inline) * 0.65);
     }
 
     #workspace-settings [data-members-preview] {

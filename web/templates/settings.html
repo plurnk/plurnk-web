@@ -39,7 +39,7 @@
                             </div>
                         </div>
                         <div data-models-defaults-actions>
-                            <button type="button" data-models-defaults-reset hidden data-text="models-defaults-reset-label">Reset overrides</button>
+                            <button type="button" data-models-defaults-reset data-tone="secondary" hidden data-text="models-defaults-reset-label">Reset overrides</button>
                             <button type="submit" data-models-defaults-save data-text="models-defaults-save-label">Save defaults</button>
                         </div>
                     </div>
@@ -70,7 +70,7 @@
             </form>
             <details data-providers-disclosure hidden data-providers-count="0">
                 <summary><span aria-hidden="true">🔑</span> <span data-i18n="ws-settings-providers-heading">Providers &amp; API keys</span> <small data-text="providers-ready-summary"></small></summary>
-                <div data-providers-controls>
+                <div data-providers-controls data-toolbar>
                     <input type="search" data-providers-filter data-bind="placeholder:providers-filter-placeholder" aria-label="Filter providers or env keys" placeholder="Search providers or env keys…" autocomplete="off" spellcheck="false">
                     <label data-providers-show-unconfigured-toggle>
                         <input type="checkbox" data-providers-show-unconfigured>
@@ -117,7 +117,7 @@
             </figure>
             <h3 data-i18n="model-catalog">Model catalog</h3>
             <form data-models-search-form>
-                <fieldset role="group">
+                <fieldset data-toolbar>
                     <input type="search" name="q" aria-label="Search model catalog" placeholder="Search model catalog…" autocomplete="off" spellcheck="false">
                     <select name="provider" aria-label="Filter by provider">
                         <option value="" data-i18n="all-providers">All providers</option>
@@ -130,19 +130,19 @@
                         <option value="cost-desc" data-i18n="model-sort-cost-desc">Price: high → low</option>
                         <option value="context-desc" data-i18n="model-sort-context-desc">Context: largest</option>
                     </select>
-                    <button type="submit" data-i18n="search">Search</button>
+                    <button type="submit" data-tone="secondary" data-live-submit data-i18n="search">Search</button>
                 </fieldset>
             </form>
-            <div data-models-pagination>
+            <div data-models-pagination data-pagination data-single-page="true" data-empty-unfiltered="false">
                 <p data-models-summary>
                     <span data-i18n="model-offset">Offset:</span> <span data-text="model-offset">0</span>
                     <span data-i18n="models-shown">Shown:</span> <span data-text="model-count">0</span>
                     <span data-i18n="models-total">Total:</span> <span data-text="model-total">0</span>
                     <span data-models-more-hint data-text="model-more"></span>
                 </p>
-                <div data-models-page-controls>
-                    <button type="button" data-models-prev disabled data-i18n="previous-page">Previous</button>
-                    <button type="button" data-models-next disabled data-i18n="next-page">Next</button>
+                <div data-models-page-controls data-page-controls>
+                    <button type="button" data-models-prev data-tone="secondary" data-size="sm" disabled data-i18n="previous-page">Previous</button>
+                    <button type="button" data-models-next data-tone="secondary" data-size="sm" disabled data-i18n="next-page">Next</button>
                 </div>
             </div>
             <div data-models-catalog-stage>
@@ -168,9 +168,9 @@
             <details data-family-disclosure="mcp">
                 <summary data-i18n="ws-settings-add-mcp">+ Add server</summary>
                 <form data-family-discover-form data-family="mcp">
-                    <fieldset role="group" data-bind="disabled:ws-settings-busy">
+                    <fieldset data-toolbar data-bind="disabled:ws-settings-busy">
                         <input type="search" name="query" aria-label="Search MCP registry" placeholder="Search MCP registry (or leave blank to browse)…" autocomplete="off">
-                        <button type="submit" data-i18n="ws-settings-discover">Discover</button>
+                        <button type="submit" data-tone="secondary" data-i18n="ws-settings-discover">Discover</button>
                     </fieldset>
                 </form>
                 <ul data-candidate-rows></ul>
@@ -199,7 +199,7 @@
                         </div>
                         <div data-mcp-secret-fields>
                             <div data-mcp-secret-rows></div>
-                            <button type="button" data-mcp-add-secret-row data-i18n="ws-settings-mcp-add-secret">+ Add secret key</button>
+                            <button type="button" data-mcp-add-secret-row data-tone="secondary" data-size="sm" data-i18n="ws-settings-mcp-add-secret">+ Add secret key</button>
                             <small data-mcp-secret-note data-i18n="ws-settings-mcp-secret-note">Encrypted for this MCP server only; falls back to Environment when unset.</small>
                         </div>
                         <footer>
@@ -225,7 +225,7 @@
             <section data-mcp-secrets-box aria-label="MCP server secret keys" data-mcp-secrets-empty="true" hidden>
                 <header data-panel-toolbar>
                     <h3><span data-i18n="ws-settings-mcp-keys-heading">Secret keys for</span> <code data-text="mcp-secrets-alias">server</code> <small>(<span data-text="mcp-secrets-scope">workspace</span>)</small></h3>
-                    <button type="button" data-mcp-secrets-close aria-label="Close secret keys">✕</button>
+                    <button type="button" data-mcp-secrets-close data-tone="quiet" data-size="sm" aria-label="Close secret keys">✕</button>
                 </header>
                 <small data-mcp-secrets-inherited data-text="mcp-secrets-inherited" hidden></small>
                 <p data-mcp-secrets-none data-i18n="ws-settings-mcp-keys-empty">No secret keys stored at this scope (falls back to Environment).</p>
@@ -234,7 +234,7 @@
                     <fieldset data-bind="disabled:ws-settings-busy">
                         <input type="hidden" name="alias" data-bind="value:mcp-secrets-alias">
                         <div data-mcp-secret-rows></div>
-                        <button type="button" data-mcp-add-secret-row data-i18n="ws-settings-mcp-add-secret">+ Add secret key</button>
+                        <button type="button" data-mcp-add-secret-row data-tone="secondary" data-size="sm" data-i18n="ws-settings-mcp-add-secret">+ Add secret key</button>
                         <footer>
                             <button type="submit" data-i18n="ws-settings-mcp-save-keys">Save keys</button>
                         </footer>
@@ -260,10 +260,10 @@
                 <summary data-i18n="ws-settings-add-skill">+ Add skill</summary>
                 <small data-policy-note="skills" hidden></small>
                 <form data-family-discover-form data-family="skills">
-                    <fieldset role="group" data-bind="disabled:ws-settings-busy">
+                    <fieldset data-toolbar data-bind="disabled:ws-settings-busy">
                         <input type="text" name="source" aria-label="Skill discovery source" placeholder="Git URL, folder, archive, or server:///skills" autocomplete="off" spellcheck="false" required>
                         <input type="search" name="query" aria-label="Filter discovered skills" placeholder="Filter skills (optional)" autocomplete="off" spellcheck="false">
-                        <button type="submit" data-i18n="ws-settings-discover">Discover</button>
+                        <button type="submit" data-tone="secondary" data-i18n="ws-settings-discover">Discover</button>
                     </fieldset>
                 </form>
                 <ul data-candidate-rows></ul>
@@ -313,10 +313,10 @@
             <details data-family-disclosure="personas">
                 <summary data-i18n="ws-settings-add-persona">+ Add persona</summary>
                 <form data-family-discover-form data-family="personas">
-                    <fieldset role="group" data-bind="disabled:ws-settings-busy">
+                    <fieldset data-toolbar data-bind="disabled:ws-settings-busy">
                         <input type="text" name="source" aria-label="Persona discovery path" placeholder="Directory or file path (optional)" autocomplete="off" spellcheck="false">
                         <input type="search" name="query" aria-label="Filter discovered personas" placeholder="Filter personas (optional)" autocomplete="off" spellcheck="false">
-                        <button type="submit" data-i18n="ws-settings-discover">Discover</button>
+                        <button type="submit" data-tone="secondary" data-i18n="ws-settings-discover">Discover</button>
                     </fieldset>
                 </form>
                 <ul data-candidate-rows></ul>
@@ -413,16 +413,16 @@
             <details data-family-disclosure="env">
                 <summary data-i18n="ws-settings-add-env">+ Set variable</summary>
                 <form data-family-discover-form data-family="env">
-                    <fieldset role="group" data-bind="disabled:ws-settings-busy">
+                    <fieldset data-toolbar data-bind="disabled:ws-settings-busy">
                         <input type="search" name="query" aria-label="Discover environment variables" placeholder="Filter declared variables (optional)" autocomplete="off" spellcheck="false">
-                        <button type="submit" data-i18n="ws-settings-discover">Discover</button>
+                        <button type="submit" data-tone="secondary" data-i18n="ws-settings-discover">Discover</button>
                     </fieldset>
                 </form>
                 <ul data-candidate-rows></ul>
                 <div data-candidate-pager-outlet></div>
                 <div data-ws-env-form-outlet></div>
             </details>
-            <div data-env-controls>
+            <div data-env-controls data-toolbar>
                 <input type="search" data-env-filter aria-label="Filter environment variables" placeholder="Filter environment variables…" autocomplete="off" spellcheck="false">
                 <label data-env-show-readonly-toggle>
                     <input type="checkbox" data-env-show-readonly>
@@ -469,10 +469,10 @@
                 <fieldset data-bind="disabled:ws-settings-busy">
                     <input type="hidden" name="provider" data-bind="value:provider-key-provider">
                     <input type="hidden" name="key" data-bind="value:provider-key-name">
-                    <button type="submit" name="operation" value="set" data-provider-key-set data-i18n="provider-key-set">Set</button>
-                    <button type="submit" name="operation" value="override" data-provider-key-override data-i18n="env-override">Override</button>
-                    <button type="submit" name="operation" value="edit" data-provider-key-edit data-i18n="edit">Edit</button>
-                    <button type="submit" name="operation" value="unset" data-provider-key-reset data-i18n="env-reset">Reset</button>
+                    <button type="submit" name="operation" value="set" data-provider-key-set data-tone="quiet" data-size="sm" data-i18n="provider-key-set">Set</button>
+                    <button type="submit" name="operation" value="override" data-provider-key-override data-tone="quiet" data-size="sm" data-i18n="env-override">Override</button>
+                    <button type="submit" name="operation" value="edit" data-provider-key-edit data-tone="quiet" data-size="sm" data-i18n="edit">Edit</button>
+                    <button type="submit" name="operation" value="unset" data-provider-key-reset data-tone="secondary" data-size="sm" data-i18n="env-reset">Reset</button>
                 </fieldset>
             </form>
         </div>
@@ -481,8 +481,8 @@
                 <input type="hidden" name="provider" data-bind="value:provider-key-provider">
                 <input type="hidden" name="key" data-bind="value:provider-key-name">
                 <input type="password" name="value" data-provider-key-input data-bind="aria-label:provider-key-aria placeholder:provider-key-placeholder" autocomplete="off" spellcheck="false">
-                <button type="submit" name="operation" value="save" data-provider-key-save data-i18n="save">Save</button>
-                <button type="button" data-provider-key-cancel data-i18n="cancel">Cancel</button>
+                <button type="submit" name="operation" value="save" data-provider-key-save data-size="sm" data-i18n="save">Save</button>
+                <button type="button" data-provider-key-cancel data-tone="secondary" data-size="sm" data-i18n="cancel">Cancel</button>
             </fieldset>
         </form>
     </li>
@@ -497,9 +497,9 @@
             <form data-model-alias-row-form>
                 <fieldset data-bind="disabled:ws-settings-busy">
                     <input type="hidden" name="alias" data-bind="value:alias-name">
-                    <button type="submit" name="operation" value="primary" data-model-use-session data-text="alias-primary-label">Use in session</button>
-                    <button type="submit" name="operation" value="child" data-model-alias-child data-text="alias-child-label">Use as child</button>
-                    <button type="submit" name="operation" value="remove" data-model-remove-alias data-i18n="ws-settings-remove">Remove</button>
+                    <button type="submit" name="operation" value="primary" data-model-use-session data-tone="quiet" data-size="sm" data-text="alias-primary-label">Use in session</button>
+                    <button type="submit" name="operation" value="child" data-model-alias-child data-tone="quiet" data-size="sm" data-text="alias-child-label">Use as child</button>
+                    <button type="submit" name="operation" value="remove" data-model-remove-alias data-tone="danger" data-size="sm" data-i18n="ws-settings-remove">Remove</button>
                 </fieldset>
             </form>
         </td>
@@ -515,13 +515,13 @@
             <form data-family-row-form>
                 <fieldset data-bind="disabled:ws-settings-busy">
                     <input type="hidden" name="alias" data-bind="value:family-alias">
-                    <button type="submit" name="operation" value="select" data-family-use-session data-i18n="ws-settings-use-in-session">Use in session</button>
-                    <button type="submit" name="operation" value="enable" data-family-enable data-i18n="env-enable">Enable</button>
-                    <button type="submit" name="operation" value="enable" data-family-retry data-i18n="retry-body">Retry</button>
-                    <button type="submit" name="operation" value="disable" data-family-disable data-i18n="env-disable">Disable</button>
-                    <button type="submit" name="operation" value="oauth" data-family-authorize data-i18n="ws-settings-authorize">Authorize</button>
-                    <button type="submit" name="operation" value="secrets" data-family-secrets data-text="family-secrets-label">Keys</button>
-                    <button type="submit" name="operation" value="remove" data-family-remove data-i18n="ws-settings-remove">Remove</button>
+                    <button type="submit" name="operation" value="select" data-family-use-session data-tone="quiet" data-size="sm" data-i18n="ws-settings-use-in-session">Use in session</button>
+                    <button type="submit" name="operation" value="enable" data-family-enable data-tone="quiet" data-size="sm" data-i18n="env-enable">Enable</button>
+                    <button type="submit" name="operation" value="enable" data-family-retry data-tone="quiet" data-size="sm" data-i18n="retry-body">Retry</button>
+                    <button type="submit" name="operation" value="disable" data-family-disable data-tone="quiet" data-size="sm" data-i18n="env-disable">Disable</button>
+                    <button type="submit" name="operation" value="oauth" data-family-authorize data-tone="quiet" data-size="sm" data-i18n="ws-settings-authorize">Authorize</button>
+                    <button type="submit" name="operation" value="secrets" data-family-secrets data-tone="quiet" data-size="sm" data-text="family-secrets-label">Keys</button>
+                    <button type="submit" name="operation" value="remove" data-family-remove data-tone="danger" data-size="sm" data-i18n="ws-settings-remove">Remove</button>
                 </fieldset>
             </form>
         </td>
@@ -531,7 +531,7 @@
     <div data-mcp-secret-row>
         <input type="text" name="secretName" aria-label="Secret env variable name" placeholder="KEY (e.g. WEATHER_KEY)" autocomplete="off" spellcheck="false">
         <input type="password" name="secretValue" aria-label="Secret value" placeholder="Secret value" autocomplete="off">
-        <button type="button" data-mcp-remove-secret-row aria-label="Remove secret row" title="Remove">✕</button>
+        <button type="button" data-mcp-remove-secret-row data-tone="quiet" data-size="sm" aria-label="Remove secret row" title="Remove">✕</button>
     </div>
 </template>
 <template id="mcp-configured-key-row">
@@ -541,7 +541,7 @@
             <fieldset data-bind="disabled:ws-settings-busy">
                 <input type="hidden" name="alias" data-bind="value:secret-key-alias">
                 <input type="hidden" name="key" data-bind="value:secret-key-name">
-                <button type="submit" data-i18n="ws-settings-remove">Remove</button>
+                <button type="submit" data-tone="danger" data-size="sm" data-i18n="ws-settings-remove">Remove</button>
             </fieldset>
         </form>
     </li>
@@ -551,7 +551,7 @@
         <code data-text="candidate-alias"></code> <span data-text="candidate-summary"></span>
         <form data-candidate-add-form>
             <fieldset data-bind="disabled:ws-settings-busy">
-                <button type="submit" data-i18n="ws-settings-use-candidate">Add</button>
+                <button type="submit" data-tone="quiet" data-size="sm" data-i18n="ws-settings-use-candidate">Add</button>
             </fieldset>
         </form>
     </li>
@@ -559,7 +559,7 @@
 <template id="workspace-collection-bar">
     <div data-collection-bar>
         <form data-collection-filter-form>
-            <fieldset role="group" data-bind="disabled:ws-settings-busy">
+            <fieldset data-toolbar data-bind="disabled:ws-settings-busy">
                 <input type="search" name="query" aria-label="Filter items" placeholder="Filter…" autocomplete="off" spellcheck="false">
                 <select name="state" aria-label="Filter by state">
                     <option value="" data-i18n="ws-settings-state-all">All states</option>
@@ -569,24 +569,24 @@
                     <option value="unavailable" data-i18n="ws-settings-state-unavailable">Unavailable</option>
                     <option value="authorization-required" data-i18n="ws-settings-state-auth">Authorization required</option>
                 </select>
-                <button type="submit" data-i18n="search">Search</button>
+                <button type="submit" data-tone="secondary" data-live-submit data-i18n="search">Search</button>
             </fieldset>
         </form>
-        <div data-collection-pagination>
+        <div data-collection-pagination data-pagination data-single-page="true" data-empty-unfiltered="false">
             <p data-collection-summary data-text="collection-summary"></p>
-            <div data-collection-page-controls>
-                <button type="button" data-collection-prev disabled data-i18n="previous-page">Previous</button>
-                <button type="button" data-collection-next disabled data-i18n="next-page">Next</button>
+            <div data-collection-page-controls data-page-controls>
+                <button type="button" data-collection-prev data-tone="secondary" data-size="sm" disabled data-i18n="previous-page">Previous</button>
+                <button type="button" data-collection-next data-tone="secondary" data-size="sm" disabled data-i18n="next-page">Next</button>
             </div>
         </div>
     </div>
 </template>
 <template id="workspace-candidate-pager">
-    <div data-candidate-pagination hidden>
+    <div data-candidate-pagination data-pagination data-single-page="true" hidden>
         <p data-candidate-summary data-text="candidate-summary"></p>
-        <div data-candidate-page-controls>
-            <button type="button" data-candidate-prev disabled data-i18n="previous-page">Previous</button>
-            <button type="button" data-candidate-next disabled data-i18n="next-page">Next</button>
+        <div data-candidate-page-controls data-page-controls>
+            <button type="button" data-candidate-prev data-tone="secondary" data-size="sm" disabled data-i18n="previous-page">Previous</button>
+            <button type="button" data-candidate-next data-tone="secondary" data-size="sm" disabled data-i18n="next-page">Next</button>
         </div>
     </div>
 </template>
@@ -600,8 +600,8 @@
                 <fieldset data-bind="disabled:ws-settings-busy">
                     <input type="hidden" name="workspaceId" data-bind="value:ws-row-id">
                     <input type="hidden" name="workspace" data-bind="value:ws-row-name">
-                    <button type="submit" name="operation" value="archive" data-ws-row-archive data-i18n="archive">Archive</button>
-                    <button type="submit" name="operation" value="unarchive" data-ws-row-unarchive data-i18n="unarchive">Unarchive</button>
+                    <button type="submit" name="operation" value="archive" data-ws-row-archive data-tone="quiet" data-size="sm" data-i18n="archive">Archive</button>
+                    <button type="submit" name="operation" value="unarchive" data-ws-row-unarchive data-tone="quiet" data-size="sm" data-i18n="unarchive">Unarchive</button>
                 </fieldset>
             </form>
         </td>
@@ -616,8 +616,8 @@
             <form data-session-row-form>
                 <fieldset data-bind="disabled:ws-settings-busy">
                     <input type="hidden" name="session" data-bind="value:sess-row-name">
-                    <button type="submit" name="operation" value="archive" data-sess-row-archive data-i18n="archive">Archive</button>
-                    <button type="submit" name="operation" value="unarchive" data-sess-row-unarchive data-i18n="unarchive">Unarchive</button>
+                    <button type="submit" name="operation" value="archive" data-sess-row-archive data-tone="quiet" data-size="sm" data-i18n="archive">Archive</button>
+                    <button type="submit" name="operation" value="unarchive" data-sess-row-unarchive data-tone="quiet" data-size="sm" data-i18n="unarchive">Unarchive</button>
                 </fieldset>
             </form>
         </td>

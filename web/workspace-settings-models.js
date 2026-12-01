@@ -449,14 +449,21 @@ export function mountModelsHelpAboutSections(article, {
             });
             const prevBtn = $(modelsPanel, "[data-models-prev]");
             const nextBtn = $(modelsPanel, "[data-models-next]");
-            if (prevBtn instanceof HTMLButtonElement) prevBtn.disabled = catalog.offset <= 0;
-            if (nextBtn instanceof HTMLButtonElement) nextBtn.disabled = catalog.nextOffset === undefined;
+            const pagerEl = $(modelsPanel, "[data-models-pagination]");
+            const canPrev = catalog.offset > 0;
+            const canNext = catalog.nextOffset !== undefined;
+            if (prevBtn instanceof HTMLButtonElement) prevBtn.disabled = !canPrev;
+            if (nextBtn instanceof HTMLButtonElement) nextBtn.disabled = !canNext;
             const hasFilter = Boolean(
                 modelsSearchQuery
                 || modelsProviderFilter
                 || modelsMinPrice !== undefined
                 || modelsMaxPrice !== undefined,
             );
+            if (pagerEl instanceof HTMLElement) {
+                pagerEl.dataset.singlePage = !canPrev && !canNext ? "true" : "false";
+                pagerEl.dataset.emptyUnfiltered = catalog.total === 0 && !hasFilter ? "true" : "false";
+            }
             const emptyMessage = hasFilter
                 ? "No matching configured models."
                 : "No configured models available. Set a provider API key in Service › Models or the daemon environment.";

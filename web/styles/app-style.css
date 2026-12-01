@@ -1,6 +1,5 @@
 @layer style {
     :root {
-        --otm-font-family: var(--otm-font-family-monospace);
         --otm-primary: light-dark(#148800, #4eb31b);
         --otm-primary-hover: light-dark(#106d00, #72cc46);
         --otm-primary-underline: light-dark(rgb(20 136 0 / 50%), rgb(78 179 27 / 50%));
@@ -9,10 +8,22 @@
         --otm-primary-focus: rgb(20 136 0 / 50%);
         --otm-primary-inverse: #fff;
         --otm-text-selection-color: rgb(20 136 0 / 25%);
-        --otm-secondary-background: #525f7a;
-        --otm-secondary-hover-background: light-dark(#48536b, #5d6b89);
-        --otm-secondary-inverse: #fff;
+        --otm-secondary-background: light-dark(#eef1f5, #252c38);
+        --otm-secondary-hover-background: light-dark(#e2e7ee, #303949);
+        --otm-secondary-inverse: var(--otm-color);
         --otm-secondary-focus: light-dark(rgb(93 107 137 / 25%), rgb(144 158 190 / 25%));
+
+        /* Semantic surfaces, hairlines, button tones, and status badges. */
+        --plurnk-surface-subtle: light-dark(#f6f8fa, #181d25);
+        --plurnk-surface-hover: light-dark(#edf1f5, #222936);
+        --plurnk-border-subtle: color-mix(in srgb, var(--otm-muted-border-color) 65%, transparent);
+        --plurnk-secondary-border: light-dark(#cbd5e1, #384354);
+        --plurnk-quiet-border: var(--otm-muted-border-color);
+        --plurnk-danger-ink: light-dark(#b91c1c, #f87171);
+        --plurnk-danger-border: light-dark(#fca5a5, #7f1d1d);
+        --plurnk-danger-hover-bg: light-dark(#fef2f2, #3b1518);
+        --plurnk-danger-hover-border: light-dark(#dc2626, #ef4444);
+        --plurnk-danger-focus: light-dark(rgb(185 28 28 / 28%), rgb(248 113 113 / 35%));
 
         /* {§web-conversation-surfaces} Resolve theme surfaces before per-entry overrides. */
         --plurnk-user-surface: color-mix(in srgb, var(--otm-primary) 12%, var(--otm-card-background-color));
@@ -33,7 +44,7 @@
         --plurnk-diff-hunk-color: light-dark(#1c4480, #9ec5ff);
         --plurnk-diff-meta-color: light-dark(#464e5c, #b4bdcd);
 
-        /* {§web-workspace-settings} Semantic alert/callout surfaces for info, success, warning, and error banners. */
+        /* {§web-workspace-settings} Semantic alert/callout and status-badge surfaces. */
         --plurnk-info-border: light-dark(#2563eb, #60a5fa);
         --plurnk-info-surface: color-mix(in srgb, var(--plurnk-info-border) 10%, var(--otm-card-background-color));
         --plurnk-success-border: var(--otm-primary);
@@ -42,6 +53,31 @@
         --plurnk-warning-surface: color-mix(in srgb, var(--plurnk-actor) 12%, var(--otm-card-background-color));
         --plurnk-error-border: light-dark(#b91c1c, #f87171);
         --plurnk-error-surface: color-mix(in srgb, var(--plurnk-error-border) 12%, var(--otm-card-background-color));
+        --plurnk-badge-ok-bg: color-mix(in srgb, var(--otm-primary) 13%, var(--otm-card-background-color));
+        --plurnk-badge-ok-ink: light-dark(#0e6b00, #7ee787);
+        --plurnk-badge-ok-border: color-mix(in srgb, var(--otm-primary) 32%, transparent);
+        --plurnk-badge-warn-bg: color-mix(in srgb, var(--plurnk-actor) 14%, var(--otm-card-background-color));
+        --plurnk-badge-warn-ink: light-dark(#9a3412, #fbbf24);
+        --plurnk-badge-warn-border: color-mix(in srgb, var(--plurnk-actor) 35%, transparent);
+        --plurnk-badge-danger-bg: color-mix(in srgb, var(--plurnk-error-border) 13%, var(--otm-card-background-color));
+        --plurnk-badge-danger-ink: var(--plurnk-danger-ink);
+        --plurnk-badge-danger-border: color-mix(in srgb, var(--plurnk-error-border) 35%, transparent);
+        --plurnk-badge-muted-bg: var(--plurnk-surface-subtle);
+        --plurnk-badge-muted-ink: var(--otm-muted-color);
+        --plurnk-badge-muted-border: var(--plurnk-border-subtle);
+        --plurnk-badge-accent-bg: var(--plurnk-user-surface);
+        --plurnk-badge-accent-ink: var(--otm-primary);
+        --plurnk-badge-accent-border: var(--plurnk-user-border);
+    }
+
+    code,
+    kbd,
+    samp {
+        font-size: 0.875em;
+    }
+
+    pre code {
+        font-size: 0.875rem;
     }
 
     article {
@@ -90,14 +126,14 @@
         --otm-primary-inverse: var(--otm-muted-color);
     }
 
-    /* {§web-session-input} Cancellation and secondary controls use the secondary control palette. */
-    button[form="session-stop"],
-    button[form="workspace-archive"],
-    button[form="session-archive"] {
+    /* {§web-session-input} Cancellation controls use the secondary control palette. */
+    button[form="session-stop"] {
         --otm-primary-background: var(--otm-secondary-background);
         --otm-primary-hover-background: var(--otm-secondary-hover-background);
         --otm-primary-inverse: var(--otm-secondary-inverse);
         --otm-primary-focus: var(--otm-secondary-focus);
+
+        border-color: var(--plurnk-secondary-border);
     }
 
     fieldset[role="group"] > :not(:first-child) {

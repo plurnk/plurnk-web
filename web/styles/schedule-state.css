@@ -121,21 +121,11 @@
         font-size: 0.875em;
     }
 
-    [data-schedule-catchup-wrap] > select,
-    [data-schedule-preview-btn],
-    [data-schedule-add-step] {
+    [data-schedule-catchup-wrap] > select {
         inline-size: auto;
         margin: 0;
         padding: calc(var(--otm-form-element-spacing-block) * 0.35) calc(var(--otm-form-element-spacing-inline) * 0.65);
         font-size: 0.875em;
-    }
-
-    [data-schedule-reset] {
-        --otm-primary-background: transparent;
-        --otm-primary-border: var(--otm-muted-border-color);
-        --otm-primary-hover-background: var(--plurnk-user-surface);
-        --otm-primary-hover-border: var(--otm-muted-border-color);
-        --otm-primary-inverse: var(--otm-color);
     }
 
     [data-schedule-steps-header] {

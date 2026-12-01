@@ -277,10 +277,16 @@ export function mountCollectionBar(panel, { label, onChange, signal, stateOption
             }
             const prevBtn = $(bar, "[data-collection-prev]");
             const nextBtn = $(bar, "[data-collection-next]");
+            const pagerEl = $(bar, "[data-collection-pagination]");
             if (prevBtn instanceof HTMLButtonElement) prevBtn.disabled = !info.canPrev;
             if (nextBtn instanceof HTMLButtonElement) nextBtn.disabled = !info.canNext;
+            const filtered = Boolean(query || state !== defaultState);
+            if (pagerEl instanceof HTMLElement) {
+                pagerEl.dataset.singlePage = !info.canPrev && !info.canNext ? "true" : "false";
+                pagerEl.dataset.emptyUnfiltered = info.total === 0 && !filtered ? "true" : "false";
+            }
             the(bar, { "collection-summary": info.summary });
-            the(panel, { "collection-filtered": query || state !== defaultState ? "true" : "false" });
+            the(panel, { "collection-filtered": filtered ? "true" : "false" });
             return { clamped: false };
         },
         resetOffset() {
@@ -360,6 +366,7 @@ export function mountCandidatePager(panel, { onPageChange }) {
             const nextBtn = $(pager, "[data-candidate-next]");
             if (prevBtn instanceof HTMLButtonElement) prevBtn.disabled = !info.canPrev;
             if (nextBtn instanceof HTMLButtonElement) nextBtn.disabled = !info.canNext;
+            pager.dataset.singlePage = !info.canPrev && !info.canNext ? "true" : "false";
             the(pager, { "candidate-summary": info.summary });
             pager.hidden = info.count === 0 && pageIndex === 0 && info.nextCursor === undefined;
         },

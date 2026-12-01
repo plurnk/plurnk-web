@@ -1,8 +1,7 @@
 @layer structure {
     :root {
-        --otm-line-height: 1.25;
-        --otm-form-element-spacing-block: 0.75rem;
-        --otm-form-element-spacing-inline: 1rem;
+        --otm-form-element-spacing-block: 0.5rem;
+        --otm-form-element-spacing-inline: 0.85rem;
         --plurnk-chat-measure: 58rem;
         --plurnk-search-measure: 72rem;
     }
