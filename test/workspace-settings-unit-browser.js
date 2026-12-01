@@ -126,7 +126,7 @@ export default async function verifyWorkspaceSettingsUnit(t) {
                                 ...serviceConfigStore.keys(),
                                 ...(scope === "workspace" ? workspaceConfigStore.keys() : []),
                             ]);
-                        return [...keys].map((key) => {
+                        const entries = [...keys].map((key) => {
                             if (scope === "session" && sessionConfigStore.has(key)) {
                                 const hasWs = workspaceConfigStore.has(key);
                                 const hasSvc = serviceConfigStore.has(key);
@@ -179,6 +179,27 @@ export default async function verifyWorkspaceSettingsUnit(t) {
                                 editable: true,
                             };
                         });
+                        if (scope === "service") {
+                            entries.push(
+                                {
+                                    key: "PLURNK_PORT",
+                                    value: "1066",
+                                    secret: false,
+                                    origin: "host",
+                                    source: "host",
+                                    editable: false,
+                                },
+                                {
+                                    key: "PLURNK_MODELS_RETRY_MAX",
+                                    value: "4",
+                                    secret: false,
+                                    origin: "host",
+                                    source: "host",
+                                    editable: true,
+                                },
+                            );
+                        }
+                        return entries;
                     };
                     /** @type {any[]} */
                     let workspaceEnv = [
@@ -1131,10 +1152,18 @@ export default async function verifyWorkspaceSettingsUnit(t) {
                     await svcPanel.locator("[data-workspaces-rows] tr", { hasText: "retired-ws" }).getByRole("button", { name: "Archive", exact: true }).click();
                     await page.waitForFunction(() => document.querySelectorAll('#workspace-settings [data-workspaces-rows] tr').length === 2);
 
-                    // Override PLURNK_SERVICE_MAX_TURNS at Service › Environment (/settings/env)
+                    // Override PLURNK_SERVICE_MAX_TURNS at Service › Environment (/settings/env) and verify opt-in Show read-only toggle
                     await settingsArticle.locator('[data-service-subnav] a[data-settings-section="env"]').click();
                     await page.waitForURL((url) => new URL(url).pathname === "/settings/env" && new URL(url).search === "");
                     await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null && document.querySelector('#workspace-settings tr[data-env-alias="PLURNK_SERVICE_MAX_TURNS"]') !== null);
+                    assert.equal(await settingsArticle.locator('tr[data-env-alias="PLURNK_PORT"]').count(), 0, "Service › Environment hides read-only host-locked PLURNK_PORT by default");
+                    const svcShowReadOnly = settingsArticle.locator("input[data-env-show-readonly]");
+                    await svcShowReadOnly.check();
+                    await settingsArticle.locator('tr[data-env-alias="PLURNK_PORT"]').waitFor({ state: "visible" });
+                    assert.equal(await settingsArticle.locator('tr[data-env-alias="PLURNK_PORT"]').getAttribute("data-env-readonly"), "true");
+                    assert.equal(await settingsArticle.locator('tr[data-env-alias="PLURNK_PORT"] [data-text="env-status"]').textContent(), "locked (host)");
+                    await svcShowReadOnly.uncheck();
+                    assert.equal(await settingsArticle.locator('tr[data-env-alias="PLURNK_PORT"]').count(), 0, "Unchecking Show read-only hides PLURNK_PORT again");
                     const svcMaxTurnsRow = settingsArticle.locator('tr[data-env-alias="PLURNK_SERVICE_MAX_TURNS"]');
                     await svcMaxTurnsRow.locator("[data-env-override]").click();
                     await svcMaxTurnsRow.locator("input[data-env-inline-input]").fill("25");
@@ -1142,11 +1171,18 @@ export default async function verifyWorkspaceSettingsUnit(t) {
                     await page.waitForFunction(() => (document.querySelector('#workspace-settings [data-text="ws-settings-message"]')?.textContent ?? "").includes("PLURNK_SERVICE_MAX_TURNS: 25"));
                     assert.equal(serviceConfigStore.get("PLURNK_SERVICE_MAX_TURNS"), "25");
 
-                    // Select workspace "conversation" via dropdown -> Workspace › Environment (/settings/env?workspace=conversation), verify inherited Service group + Workspace override & Reset, then Workspace entity tab
+                    // Select workspace "conversation" via dropdown -> Workspace › Environment (/settings/env?workspace=conversation), verify scope filtering + opt-in Show read-only + Workspace override & Reset, then Workspace entity tab
                     await settingsArticle.locator("select[data-scope-workspace-select]").selectOption("conversation");
                     await page.waitForURL((url) => new URL(url).pathname === "/settings/env" && new URL(url).searchParams.get("workspace") === "conversation");
                     await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null);
                     assert.equal(await settingsArticle.locator('section[data-env-scope-group="service"] tr[data-env-alias="PLURNK_SERVICE_MAX_TURNS"] [data-text="env-value"]').textContent(), "25", "Workspace › Environment groups PLURNK_SERVICE_MAX_TURNS under Service");
+                    assert.equal(await settingsArticle.locator('tr[data-env-alias="PLURNK_MODELS_RETRY_MAX"]').count(), 0, "Workspace › Environment hides service-only keys by default");
+                    await settingsArticle.locator("input[data-env-show-readonly]").check();
+                    await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null && document.querySelector('#workspace-settings tr[data-env-alias="PLURNK_MODELS_RETRY_MAX"]') !== null);
+                    assert.equal(await settingsArticle.locator('tr[data-env-alias="PLURNK_MODELS_RETRY_MAX"]').getAttribute("data-env-readonly"), "true");
+                    assert.equal(await settingsArticle.locator('tr[data-env-alias="PLURNK_MODELS_RETRY_MAX"] [data-text="env-status"]').textContent(), "inherited (host · service-only)");
+                    assert.equal(await settingsArticle.locator('tr[data-env-alias="PLURNK_PORT"] [data-text="env-status"]').textContent(), "locked (host)");
+                    await settingsArticle.locator("input[data-env-show-readonly]").uncheck();
                     const wsProposalsRow = settingsArticle.locator('tr[data-env-alias="PLURNK_SERVICE_PROPOSALS"]');
                     await wsProposalsRow.locator("[data-env-override]").click();
                     await wsProposalsRow.locator("select[data-env-inline-select]").selectOption("accept");
@@ -1515,6 +1551,7 @@ export default async function verifyWorkspaceSettingsUnit(t) {
                     // Drill back into Workspace scope via workspace dropdown, then verify multi-key per-server MCP secrets at both Service and Workspace scopes
                     await settingsArticle.locator("select[data-scope-workspace-select]").selectOption("conversation");
                     await page.waitForURL((url) => new URL(url).pathname === "/settings/env" && new URL(url).searchParams.get("workspace") === "conversation");
+                    await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null);
                     await settingsArticle.getByRole("link", { name: "MCP", exact: true }).click();
                     await page.waitForURL((url) => new URL(url).pathname === "/settings/mcp");
                     await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null);
@@ -1972,15 +2009,20 @@ export default async function verifyWorkspaceSettingsUnit(t) {
                     await page.waitForURL((url) => new URL(url).pathname === "/settings/service");
                     await page.waitForFunction(() => document.querySelectorAll("#workspace-settings [data-workspaces-rows] tr").length === 2);
 
-                    // Drill down via dropdowns into Workspace › Environment -> Session › Environment (#user) and verify session.config.* + read-only non-session keys + masked subprocess tokens
+                    // Drill down via dropdowns into Workspace › Environment -> Session › Environment (#user) and verify scope filtering, layout geometry, opt-in faded Show read-only, and inline override
                     await settingsArticle.locator("select[data-scope-workspace-select]").selectOption("conversation");
                     await page.waitForURL((url) => new URL(url).pathname === "/settings/workspaces" && new URL(url).searchParams.get("workspace") === "conversation");
+                    await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null);
                     await settingsArticle.getByRole("link", { name: "Environment", exact: true }).click();
                     await page.waitForURL((url) => new URL(url).pathname === "/settings/env" && new URL(url).searchParams.get("workspace") === "conversation");
                     await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null);
+                    const reqCountBeforeSessionEnv = requests.length;
                     await settingsArticle.locator("select[data-scope-session-select]").selectOption("user");
                     await page.waitForURL((url) => new URL(url).pathname === "/settings/env" && new URL(url).searchParams.get("session") === "user");
-                    await page.waitForFunction(() => document.querySelector('#workspace-settings [data-settings-panel="env"] tr[data-env-alias="SESS_TOKEN"]') !== null);
+                    await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null && document.querySelector('#workspace-settings [data-settings-panel="env"] tr[data-env-alias="SESS_TOKEN"]') !== null);
+                    const initialSessEnvKinds = requests.slice(reqCountBeforeSessionEnv).map((r) => r.params?.kind).filter(Boolean);
+                    assert.equal(initialSessEnvKinds.includes("service.config.list"), false, "Session › Environment skips service.config.list until Show read-only is enabled");
+                    assert.equal(initialSessEnvKinds.includes("workspace.config.list"), false, "Session › Environment skips workspace.config.list until Show read-only is enabled");
                     assert.doesNotMatch(await envSection.textContent(), /ws-secret-value|sess-secret-value/u);
                     assert.equal(
                         await envSection.locator('tr[data-env-alias="WS_TOKEN"] [data-env-unset]').isVisible(),
@@ -1988,16 +2030,67 @@ export default async function verifyWorkspaceSettingsUnit(t) {
                         "Session scope hides Unset on workspace-owned env rows",
                     );
                     assert.equal(
-                        await envSection.locator('tr[data-env-alias="PLURNK_SERVICE_MAX_TURNS"] [data-env-override]').isVisible(),
-                        false,
-                        "Session scope hides Override on non-session-cascaded PLURNK_SERVICE_MAX_TURNS",
+                        await envSection.locator('tr[data-env-alias="PLURNK_SERVICE_MAX_TURNS"]').count(),
+                        0,
+                        "Session scope hides non-session-cascaded PLURNK_SERVICE_MAX_TURNS until Show read-only is checked",
                     );
+
+                    // Desktop scope-bar and inline-editor layout invariants (1280×800) + mobile non-crushed workspace badge (390×844)
+                    await page.setViewportSize({ width: 1280, height: 800 });
+                    const scopeBarMetrics = await page.evaluate(() => {
+                        const bar = document.querySelector("#workspace-settings [data-service-scope-bar]")?.getBoundingClientRect();
+                        const wsSel = document.querySelector("#workspace-settings select[data-scope-workspace-select]")?.getBoundingClientRect();
+                        const sessSel = document.querySelector("#workspace-settings select[data-scope-session-select]")?.getBoundingClientRect();
+                        return {
+                            barHeight: bar?.height ?? 999,
+                            wsSelectWidth: wsSel?.width ?? 999,
+                            sessSelectWidth: sessSel?.width ?? 999,
+                        };
+                    });
+                    assert.ok(scopeBarMetrics.barHeight < 64, `Session scope bar stays single-row on desktop (${JSON.stringify(scopeBarMetrics)})`);
+                    assert.ok(scopeBarMetrics.wsSelectWidth <= 44 && scopeBarMetrics.sessSelectWidth <= 44, `Bound scope dropdown carets stay compact (${JSON.stringify(scopeBarMetrics)})`);
+
                     const sessProposalsRow = envSection.locator('tr[data-env-alias="PLURNK_SERVICE_PROPOSALS"]');
                     await sessProposalsRow.locator("[data-env-override]").click();
+                    const inlineEditMetrics = await sessProposalsRow.evaluate((tr) => {
+                        const save = tr.querySelector("[data-env-inline-save]")?.getBoundingClientRect();
+                        const cancel = tr.querySelector("[data-env-inline-cancel]")?.getBoundingClientRect();
+                        const tableWrap = tr.closest("figure")?.getBoundingClientRect();
+                        return {
+                            saveVisible: Boolean(save && save.width > 0 && save.right <= window.innerWidth),
+                            cancelVisible: Boolean(cancel && cancel.width > 0 && cancel.right <= window.innerWidth),
+                            fitsTableWrap: Boolean(cancel && tableWrap && cancel.right <= tableWrap.right + 2),
+                        };
+                    });
+                    assert.equal(inlineEditMetrics.saveVisible, true, `Inline Save button stays inside viewport (${JSON.stringify(inlineEditMetrics)})`);
+                    assert.equal(inlineEditMetrics.cancelVisible, true, `Inline Cancel button stays inside viewport (${JSON.stringify(inlineEditMetrics)})`);
+                    assert.equal(inlineEditMetrics.fitsTableWrap, true, `Inline editor fits inside table container without clipping (${JSON.stringify(inlineEditMetrics)})`);
                     await sessProposalsRow.locator("select[data-env-inline-select]").selectOption("accept");
                     await sessProposalsRow.locator("[data-env-inline-save]").click();
                     await page.waitForFunction(() => (document.querySelector("#workspace-settings [data-text='ws-settings-message']")?.textContent ?? "").includes("PLURNK_SERVICE_PROPOSALS: accept"));
                     assert.equal(activeSessionMode, "accept");
+
+                    await page.setViewportSize({ width: 390, height: 844 });
+                    const mobileScopeLinkWidth = await page.evaluate(() =>
+                        document.querySelector('#workspace-settings [data-scope-link="workspace"]')?.getBoundingClientRect().width ?? 0);
+                    assert.ok(mobileScopeLinkWidth >= 80, `Mobile workspace breadcrumb pill stays readable without crushing (width=${mobileScopeLinkWidth})`);
+                    await page.setViewportSize({ width: 1280, height: 800 });
+
+                    // Opt-in Show read-only lazily fetches workspace & service config tiers and renders inherited rows faded with truthful provenance
+                    await envSection.locator("input[data-env-show-readonly]").check();
+                    await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null && document.querySelector('#workspace-settings [data-settings-panel="env"] tr[data-env-alias="PLURNK_SERVICE_MAX_TURNS"]') !== null);
+                    const readOnlyRow = envSection.locator('tr[data-env-alias="PLURNK_SERVICE_MAX_TURNS"]');
+                    assert.equal(await readOnlyRow.getAttribute("data-env-readonly"), "true");
+                    assert.equal(await readOnlyRow.locator("[data-env-override]").isVisible(), false, "Session scope hides Override on non-session-cascaded PLURNK_SERVICE_MAX_TURNS");
+                    assert.equal(await readOnlyRow.locator('[data-text="env-status"]').textContent(), "inherited (service · workspace-only)");
+                    const readOnlyOpacity = await readOnlyRow.evaluate((el) => Number.parseFloat(getComputedStyle(el).opacity));
+                    assert.ok(readOnlyOpacity < 0.8 && readOnlyOpacity > 0.3, `Read-only row renders visibly faded (opacity=${readOnlyOpacity})`);
+                    assert.equal(await envSection.locator('tr[data-env-alias="PLURNK_MODELS_RETRY_MAX"] [data-text="env-status"]').textContent(), "inherited (host · service-only)");
+                    assert.equal(await envSection.locator('tr[data-env-alias="PLURNK_PORT"] [data-text="env-status"]').textContent(), "locked (host)");
+                    const reqCountBeforeUncheck = requests.length;
+                    await envSection.locator("input[data-env-show-readonly]").uncheck();
+                    assert.equal(await envSection.locator('tr[data-env-alias="PLURNK_SERVICE_MAX_TURNS"]').count(), 0);
+                    assert.equal(requests.length, reqCountBeforeUncheck, "Unchecking Show read-only re-renders locally without extra RPCs");
 
                     // 3. Daemon confinement policy reflection:
                     //    (a) projectRoot="none", missing families ["schedule", "env"], MCP streamable-http+publicOnly, skills mcp-only
@@ -2011,7 +2104,7 @@ export default async function verifyWorkspaceSettingsUnit(t) {
                     await settingsArticle.waitFor({ state: "visible" });
                     await page.waitForFunction(() => {
                         const schedLink = document.querySelector('#workspace-settings [data-service-subnav] [data-settings-section="schedule"]');
-                        return schedLink?.parentElement?.hidden === true;
+                        return schedLink?.parentElement?.hidden === true && document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null;
                     });
                     assert.equal(await settingsArticle.locator('[data-service-subnav] [data-settings-section="schedule"]').isVisible(), false, "unregistered schedule family sub-tab is hidden");
                     assert.equal(await settingsArticle.locator('[data-service-subnav] [data-settings-section="env"]').isVisible(), false, "unregistered env family sub-tab is hidden");
@@ -2071,7 +2164,10 @@ export default async function verifyWorkspaceSettingsUnit(t) {
                     });
                     await settingsArticle.getByRole("link", { name: "MCP", exact: true }).click();
                     await page.waitForURL((url) => new URL(url).pathname === "/settings/mcp");
-                    await page.waitForFunction(() => document.querySelector('#workspace-settings details[data-family-disclosure="mcp"]')?.hasAttribute("hidden") === true);
+                    await page.waitForFunction(() =>
+                        document.querySelector('#workspace-settings details[data-family-disclosure="mcp"]')?.hasAttribute("hidden") === true
+                        && document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null,
+                    );
                     assert.equal(await mcpDisclosure.isVisible(), false, "empty workspaceTransports hides + Add server disclosure");
                     assert.equal(await mcpPanel.locator("[data-family-rows] tr").count(), 4, "existing MCP servers remain visible when workspace creation is disabled");
                     assert.equal(await settingsArticle.locator('[data-settings-section="members"]').isVisible(), true, "confined rooted workspace keeps Members tab visible");

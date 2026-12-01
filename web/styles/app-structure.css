@@ -318,6 +318,10 @@
     }
 
     /* {§web-workspace-settings} Dedicated workspace settings and about page layout. */
+    #workspace-settings {
+        position: relative;
+    }
+
     #workspace-settings > header {
         display: flex;
         align-items: center;

@@ -5,7 +5,7 @@ import { acpOrigin, notificationsUrl } from "./endpoints.js";
 import { hasActiveOidcGrant, onOidcGrantChange, recoverFromUnauthorized } from "./oidc.js";
 import { isRetryableObservationFailure } from "./passive-reconnect.js";
 
-export const NOTIFICATION_EVENT_LIST = [
+const NOTIFICATION_EVENT_LIST = [
     "notifications/snapshot",
     "notifications/resync",
     "config/changed",
@@ -29,17 +29,54 @@ export const NOTIFICATION_EVENT_LIST = [
     "notice/event",
 ];
 
+// {§web-session-directory} Bounded timers for cross-tab follower settlement and plain-HTTP LAN leader leases.
+const FOLLOWER_AUTH_SETTLE_MS = 250;
+const LEASE_TTL_MS = 8_000;
+const LEASE_RENEW_MS = 3_000;
+
 /** @typedef {"connecting" | "connected" | "disconnected" | "signed-out" | "closed"} NotificationState */
 
 /**
  * @typedef {{
- *   onNotification?: (payload: Record<string, unknown>) => void,
- *   onStateChange?: (state: NotificationState) => void,
+ *   readonly workspaceId?: number,
+ *   readonly onNotification?: (payload: Record<string, unknown>) => void,
+ *   readonly onStateChange?: (state: NotificationState) => void,
+ *   deliveredSnapshot: boolean,
  * }} NotificationListener
  */
 
 /** @param {unknown} value @returns {value is Record<string, unknown>} */
 const isRecord = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+
+/**
+ * Check whether a daemon-wide `/notifications` envelope applies to a listener scoped to `workspaceId`.
+ * @param {Record<string, unknown>} payload
+ * @param {number | undefined} workspaceId
+ * @returns {boolean}
+ */
+function matchesListenerWorkspace(payload, workspaceId) {
+    if (workspaceId === undefined) return true;
+    const event = typeof payload.event === "string" ? payload.event : "";
+    if (
+        event === "notifications/snapshot"
+        || event === "notifications/resync"
+        || event === "workspace/created"
+        || event === "workspace/renamed"
+        || event === "workspace/archived"
+    ) {
+        return true;
+    }
+    const notifWsId = payload.workspaceId;
+    return notifWsId === null || notifWsId === undefined || notifWsId === workspaceId;
+}
+
+/** @returns {string} */
+function createTabId() {
+    if (typeof crypto === "object" && typeof crypto.randomUUID === "function") {
+        return crypto.randomUUID();
+    }
+    return `tab-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+}
 
 /**
  * @typedef {{
@@ -48,14 +85,16 @@ const isRecord = (value) => typeof value === "object" && value !== null && !Arra
  *   listeners: Set<NotificationListener>,
  *   initialAuthSettled: Promise<void>,
  *   close: () => void,
- * }} SharedStreamEntry
+ * }} SharedHubEntry
  */
 
-/** @type {Map<string, SharedStreamEntry>} */
-const activeStreams = new Map();
+/** @type {Map<string, SharedHubEntry>} */
+const activeHubs = new Map();
 
 /**
- * {§web-session-directory} {§web-workspace-tabs} Shared reference-counted `/notifications` Watch SSE subscription per scope on `acpOrigin()`.
+ * {§web-session-directory} {§web-workspace-tabs} Browser-wide shared `/notifications` Watch SSE subscription per `acpOrigin()`.
+ * Coordinates across open tabs via `BroadcastChannel` + Web Locks (or `localStorage` lease on non-secure LAN HTTP)
+ * so unlimited open tabs share one `/notifications` SSE socket per origin.
  * @param {{
  *   workspaceId?: number,
  *   onNotification?: (payload: Record<string, unknown>) => void,
@@ -63,31 +102,99 @@ const activeStreams = new Map();
  * }} options
  */
 export function subscribeWorkspaceNotifications({ workspaceId, onNotification, onStateChange }) {
-    const scopeKey = `${acpOrigin()}:${workspaceId ?? "daemon"}`;
-    let entry = activeStreams.get(scopeKey);
-    if (!entry) {
+    const origin = acpOrigin();
+    let hub = activeHubs.get(origin);
+    if (!hub) {
         const listeners = /** @type {Set<NotificationListener>} */ (new Set());
         /** @type {NotificationState} */
         let currentState = "connecting";
-        const { promise: initialAuthSettled, resolve: resolveInitialAuth } = Promise.withResolvers();
-        /** @param {NotificationState} next */
-        const setState = (next) => {
-            if (currentState === next) return;
-            currentState = next;
-            if (entry) entry.state = next;
-            for (const listener of listeners) listener.onStateChange?.(next);
+        let authSettled = false;
+        const { promise: initialAuthSettled, resolve: rawResolveInitialAuth } = Promise.withResolvers();
+        const resolveInitialAuth = () => {
+            if (authSettled) return;
+            authSettled = true;
+            if (syncFallbackTimer !== null) {
+                clearTimeout(syncFallbackTimer);
+                syncFallbackTimer = null;
+            }
+            rawResolveInitialAuth(undefined);
         };
-        const endpoint = workspaceId === undefined
-            ? notificationsUrl()
-            : notificationsUrl(`/${encodeURIComponent(String(workspaceId))}`);
+
+        const endpoint = notificationsUrl();
+        const channelName = `plurnk:notifications:v1:${origin}`;
+        const leaseKey = `plurnk_notif_lease:${origin}`;
+        const tabId = createTabId();
+        const hasBroadcastChannel = typeof BroadcastChannel === "function";
+        const hasWebLocks = hasBroadcastChannel && typeof navigator === "object" && typeof navigator.locks?.request === "function";
+        /** @type {BroadcastChannel | null} */
+        const channel = hasBroadcastChannel ? new BroadcastChannel(channelName) : null;
+
         /** @type {{ close: () => void } | null} */
         let stream = null;
         let disposed = false;
+        let hidden = false;
+        let isLeader = false;
+        /** @type {(() => void) | null} */
+        let releaseLeaderLock = null;
+        /** @type {AbortController | null} */
+        let electionController = null;
+        /** @type {ReturnType<typeof setInterval> | null} */
+        let leaseTimer = null;
+        /** @type {ReturnType<typeof setTimeout> | null} */
+        let syncFallbackTimer = null;
+
+        /** @param {Record<string, unknown>} msg */
+        const post = (msg) => {
+            if (!channel || disposed) return;
+            try {
+                channel.postMessage(msg);
+            } catch {
+                // Ignore closed-channel races during teardown.
+            }
+        };
+
+        /**
+         * @param {NotificationState} next
+         * @param {{ broadcast?: boolean }} [opts]
+         */
+        const setState = (next, { broadcast = false } = {}) => {
+            if (currentState !== next) {
+                currentState = next;
+                if (hub) hub.state = next;
+                for (const listener of listeners) listener.onStateChange?.(next);
+            }
+            if (broadcast && isLeader && next !== "closed") {
+                post({ type: "state", from: tabId, state: next });
+            }
+            if (next !== "connecting") {
+                resolveInitialAuth();
+            }
+        };
+
+        /**
+         * @param {Record<string, unknown>} payload
+         * @param {{ broadcast?: boolean }} [opts]
+         */
+        const dispatchPayload = (payload, { broadcast = false } = {}) => {
+            const isSnapshot = payload.event === "notifications/snapshot";
+            if (isSnapshot && hub) {
+                hub.latestSnapshot = payload;
+            }
+            for (const listener of listeners) {
+                if (!matchesListenerWorkspace(payload, listener.workspaceId)) continue;
+                if (isSnapshot) listener.deliveredSnapshot = true;
+                listener.onNotification?.(payload);
+            }
+            if (broadcast && isLeader) {
+                post({ type: "event", from: tabId, payload });
+            }
+            resolveInitialAuth();
+        };
 
         const startStream = () => {
             stream?.close();
-            if (disposed) return;
-            setState("connecting");
+            if (disposed || hidden) return;
+            setState("connecting", { broadcast: true });
             const instance = sse(endpoint, {
                 types: NOTIFICATION_EVENT_LIST,
                 headers: async (signal) => {
@@ -97,80 +204,270 @@ export function subscribeWorkspaceNotifications({ workspaceId, onNotification, o
                         }
                         return await accessHeaders(signal);
                     } finally {
-                        resolveInitialAuth(undefined);
+                        resolveInitialAuth();
                     }
                 },
                 onUp: () => {
-                    if (!disposed) setState("connected");
+                    if (!disposed && isLeader) setState("connected", { broadcast: true });
                 },
                 onMessage: (_type, payload) => {
-                    if (disposed) return;
+                    if (disposed || !isLeader) return;
                     if (!isRecord(payload) || typeof payload.event !== "string" || !isRecord(payload.data)) {
                         instance.close();
-                        setState("disconnected");
+                        setState("disconnected", { broadcast: true });
                         return;
                     }
-                    if (payload.event === "notifications/snapshot" && entry) {
-                        entry.latestSnapshot = payload;
-                    }
-                    for (const listener of listeners) listener.onNotification?.(payload);
+                    dispatchPayload(payload, { broadcast: true });
                 },
                 onError: (error) => {
-                    if (disposed) return;
+                    if (disposed || !isLeader) return;
                     const signedOut = Reflect.get(Object(error), "status") === 401;
                     if (signedOut) {
                         instance.close();
                         void recoverFromUnauthorized({ redirectOnDiscovery: false }).then((recovery) => {
-                            if (disposed) return;
+                            if (disposed || !isLeader) return;
                             if (recovery.status === "refreshed") {
                                 startStream();
                             } else {
-                                setState("signed-out");
+                                setState("signed-out", { broadcast: true });
                             }
                         });
                         return;
                     }
                     if (!isRetryableObservationFailure(error)) {
                         instance.close();
-                        setState("disconnected");
+                        setState("disconnected", { broadcast: true });
                         return;
                     }
-                    setState("disconnected");
+                    setState("disconnected", { broadcast: true });
                 },
                 onDown: (error) => {
-                    if (disposed) return;
+                    if (disposed || !isLeader) return;
                     const signedOut = currentState === "signed-out" || Reflect.get(Object(error), "status") === 401;
-                    setState(signedOut ? "signed-out" : "disconnected");
+                    setState(signedOut ? "signed-out" : "disconnected", { broadcast: true });
                 },
             });
             stream = instance;
         };
 
+        /** @returns {{ owner: string, expiresAt: number } | null} */
+        const readLease = () => {
+            try {
+                const raw = localStorage.getItem(leaseKey);
+                if (!raw) return null;
+                const parsed = JSON.parse(raw);
+                if (isRecord(parsed) && typeof parsed.owner === "string" && typeof parsed.expiresAt === "number") {
+                    return { owner: parsed.owner, expiresAt: parsed.expiresAt };
+                }
+            } catch {
+                // Storage unavailable or malformed.
+            }
+            return null;
+        };
+
+        const writeLease = () => {
+            try {
+                localStorage.setItem(leaseKey, JSON.stringify({ owner: tabId, expiresAt: Date.now() + LEASE_TTL_MS }));
+                return true;
+            } catch {
+                return false;
+            }
+        };
+
+        const clearOwnLease = () => {
+            try {
+                const current = readLease();
+                if (current?.owner === tabId) localStorage.removeItem(leaseKey);
+            } catch {
+                // Ignore storage errors.
+            }
+        };
+
+        const becomeLeader = () => {
+            if (disposed || hidden || isLeader) return;
+            isLeader = true;
+            startStream();
+        };
+
+        const stepDown = () => {
+            const wasLeader = isLeader;
+            isLeader = false;
+            stream?.close();
+            stream = null;
+            if (leaseTimer !== null) {
+                clearInterval(leaseTimer);
+                leaseTimer = null;
+            }
+            if (electionController !== null) {
+                electionController.abort();
+                electionController = null;
+            }
+            if (releaseLeaderLock !== null) {
+                const release = releaseLeaderLock;
+                releaseLeaderLock = null;
+                release();
+            }
+            if (wasLeader && !hasWebLocks && hasBroadcastChannel) {
+                clearOwnLease();
+                post({ type: "bye", from: tabId });
+            }
+        };
+
+        const tryClaimFallbackLease = () => {
+            if (disposed || hidden) return;
+            if (isLeader) {
+                writeLease();
+                return;
+            }
+            const current = readLease();
+            if (current === null || current.expiresAt <= Date.now() || current.owner === tabId) {
+                if (writeLease()) {
+                    const verify = readLease();
+                    if (verify === null || verify.owner === tabId) {
+                        becomeLeader();
+                    }
+                } else {
+                    becomeLeader();
+                }
+            }
+        };
+
+        const startCoordination = () => {
+            if (disposed || hidden) return;
+            if (!hasBroadcastChannel) {
+                becomeLeader();
+                return;
+            }
+            if (!authSettled && syncFallbackTimer === null) {
+                syncFallbackTimer = setTimeout(() => {
+                    syncFallbackTimer = null;
+                    resolveInitialAuth();
+                }, FOLLOWER_AUTH_SETTLE_MS);
+            }
+            post({ type: "hello", from: tabId });
+            if (hasWebLocks) {
+                electionController?.abort();
+                const controller = new AbortController();
+                electionController = controller;
+                void navigator.locks.request(channelName, { signal: controller.signal }, () => new Promise((resolve) => {
+                    if (disposed || hidden || controller.signal.aborted) {
+                        resolve(undefined);
+                        return;
+                    }
+                    releaseLeaderLock = () => resolve(undefined);
+                    becomeLeader();
+                })).catch(() => {
+                    // AbortError when tab hides or unsubscribes before acquiring leadership.
+                });
+                return;
+            }
+            tryClaimFallbackLease();
+            if (leaseTimer === null) {
+                leaseTimer = setInterval(tryClaimFallbackLease, LEASE_RENEW_MS);
+            }
+        };
+
+        const offChannel = channel
+            ? on.target(channel, "message", (rawEvent) => {
+                if (disposed || hidden || !(rawEvent instanceof MessageEvent) || !isRecord(rawEvent.data)) return;
+                const msg = rawEvent.data;
+                if (msg.from === tabId) return;
+                if (msg.type === "hello") {
+                    if (isLeader) {
+                        post({
+                            type: "sync",
+                            from: tabId,
+                            state: currentState,
+                            snapshot: hub?.latestSnapshot ?? null,
+                        });
+                    }
+                    return;
+                }
+                if (msg.type === "sync" && !isLeader) {
+                    const nextState = msg.state === "connecting" || msg.state === "connected" || msg.state === "disconnected" || msg.state === "signed-out"
+                        ? msg.state
+                        : "connecting";
+                    setState(nextState);
+                    if (isRecord(msg.snapshot) && typeof msg.snapshot.event === "string" && isRecord(msg.snapshot.data)) {
+                        if (hub) hub.latestSnapshot = msg.snapshot;
+                        for (const listener of listeners) {
+                            if (listener.deliveredSnapshot || !matchesListenerWorkspace(msg.snapshot, listener.workspaceId)) continue;
+                            listener.deliveredSnapshot = true;
+                            listener.onNotification?.(msg.snapshot);
+                        }
+                        resolveInitialAuth();
+                    }
+                    return;
+                }
+                if (msg.type === "event" && !isLeader && isRecord(msg.payload) && typeof msg.payload.event === "string" && isRecord(msg.payload.data)) {
+                    dispatchPayload(msg.payload);
+                    return;
+                }
+                if (msg.type === "state" && !isLeader) {
+                    if (msg.state === "connecting" || msg.state === "connected" || msg.state === "disconnected" || msg.state === "signed-out") {
+                        setState(msg.state);
+                    }
+                    return;
+                }
+                if (msg.type === "reconnect" && isLeader) {
+                    if (currentState === "signed-out" || stream === null) {
+                        startStream();
+                    }
+                    return;
+                }
+                if (msg.type === "sign-out" && isLeader && !hasActiveOidcGrant()) {
+                    stream?.close();
+                    stream = null;
+                    if (hub) hub.latestSnapshot = null;
+                    setState("signed-out", { broadcast: true });
+                    return;
+                }
+                if (msg.type === "bye" && !isLeader && !hasWebLocks) {
+                    tryClaimFallbackLease();
+                }
+            })
+            : () => {};
+
         const offGrantChange = onOidcGrantChange(() => {
-            if (disposed) return;
+            if (disposed || hidden) return;
             if (!hasActiveOidcGrant()) {
-                stream?.close();
-                stream = null;
-                if (entry) entry.latestSnapshot = null;
-                setState("signed-out");
+                if (isLeader) {
+                    stream?.close();
+                    stream = null;
+                    if (hub) hub.latestSnapshot = null;
+                    setState("signed-out", { broadcast: true });
+                } else {
+                    if (hub) hub.latestSnapshot = null;
+                    setState("signed-out");
+                    post({ type: "sign-out", from: tabId });
+                }
+            } else if (isLeader && stream === null) {
+                startStream();
+            } else if (!isLeader) {
+                post({ type: "reconnect", from: tabId });
             }
         });
 
         const offPageHide = on.target(window, "pagehide", () => {
             if (disposed) return;
-            stream?.close();
-            stream = null;
-            if (entry) entry.latestSnapshot = null;
+            hidden = true;
+            if (syncFallbackTimer !== null) {
+                clearTimeout(syncFallbackTimer);
+                syncFallbackTimer = null;
+            }
+            stepDown();
+            if (hub) hub.latestSnapshot = null;
             setState("closed");
         });
         const offPageShow = on.target(window, "pageshow", (event) => {
             if (disposed) return;
             if (event instanceof PageTransitionEvent && event.persisted) {
-                startStream();
+                hidden = false;
+                startCoordination();
             }
         });
 
-        entry = {
+        hub = {
             state: currentState,
             latestSnapshot: null,
             listeners,
@@ -178,28 +475,40 @@ export function subscribeWorkspaceNotifications({ workspaceId, onNotification, o
             close() {
                 if (disposed) return;
                 disposed = true;
+                if (syncFallbackTimer !== null) {
+                    clearTimeout(syncFallbackTimer);
+                    syncFallbackTimer = null;
+                }
+                offChannel();
                 offGrantChange();
                 offPageHide();
                 offPageShow();
-                stream?.close();
-                stream = null;
-                activeStreams.delete(scopeKey);
+                stepDown();
+                channel?.close();
+                activeHubs.delete(origin);
+                resolveInitialAuth();
             },
         };
-        activeStreams.set(scopeKey, entry);
-        startStream();
+        activeHubs.set(origin, hub);
+        startCoordination();
     }
 
-    const hadPriorSnapshot = entry.latestSnapshot;
+    const hadPriorSnapshot = hub.latestSnapshot;
     /** @type {NotificationListener} */
-    const listener = { onNotification, onStateChange };
-    entry.listeners.add(listener);
-    onStateChange?.(entry.state);
-    if (hadPriorSnapshot !== null) {
+    const listener = {
+        workspaceId,
+        onNotification,
+        onStateChange,
+        deliveredSnapshot: false,
+    };
+    hub.listeners.add(listener);
+    onStateChange?.(hub.state);
+    if (hadPriorSnapshot !== null && matchesListenerWorkspace(hadPriorSnapshot, workspaceId)) {
+        listener.deliveredSnapshot = true;
         onNotification?.(hadPriorSnapshot);
     }
 
-    const shared = entry;
+    const shared = hub;
     return {
         get state() {
             return shared.state;

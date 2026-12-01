@@ -405,7 +405,13 @@
                 <div data-candidate-pager-outlet></div>
                 <div data-ws-env-form-outlet></div>
             </details>
-            <input type="search" data-env-filter aria-label="Filter environment variables" placeholder="Filter environment variables…" autocomplete="off" spellcheck="false">
+            <div data-env-controls>
+                <input type="search" data-env-filter aria-label="Filter environment variables" placeholder="Filter environment variables…" autocomplete="off" spellcheck="false">
+                <label data-env-show-readonly-toggle>
+                    <input type="checkbox" data-env-show-readonly>
+                    <span data-i18n="ws-settings-env-show-readonly">Show read-only</span>
+                </label>
+            </div>
             <p data-env-empty data-i18n="ws-settings-env-empty">No matching environment variables.</p>
             <div data-ws-env-outlet></div>
         </section>

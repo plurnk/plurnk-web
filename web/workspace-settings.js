@@ -41,7 +41,7 @@ const SUBSYSTEM_TEMPLATE_SECTIONS = new Set(["models", "mcp", "skills", "persona
 const SERVICE_CAPABLE_SECTIONS = new Set(["models", "mcp", "skills", "personas", "env"]);
 
 /** @param {unknown} value @returns {value is SettingsSection} */
-export const isSettingsSection = (value) =>
+const isSettingsSection = (value) =>
     typeof value === "string" && /** @type {readonly string[]} */ (SECTIONS).includes(value);
 
 /**

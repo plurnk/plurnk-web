@@ -620,7 +620,7 @@ test("{§web-package} packed module on the candidate daemon", { timeout: 600_000
 
                     checkBrowser([
                         Object.assign(httpFailure("/acp", 401), { optional: true }),
-                        Object.assign(httpFailure("/notifications/1", 401), { optional: true }),
+                        Object.assign(httpFailure("/notifications", 401), { optional: true }),
                         networkFailure("/acp"),
                         Object.assign(networkFailure("/notifications"), { optional: true }),
                     ]);
