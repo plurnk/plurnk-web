@@ -740,10 +740,51 @@ export async function sessionEffort(call, selection) {
  *   readonly providerName: string,
  *   readonly ready: boolean,
  *   readonly readiness: string,
+ *   readonly requiredKeys: readonly string[],
  *   readonly credentialKeys: readonly ProviderCredentialKey[],
  *   readonly baseUrlKey?: ProviderCredentialKey,
  * }} ModelProviderSummary
  */
+
+/** @param {unknown} raw @returns {{ readonly text: string, readonly requiredKeys: readonly string[] }} */
+function parseProviderReadiness(raw) {
+    if (typeof raw === "string") {
+        return { text: raw.trim(), requiredKeys: [] };
+    }
+    if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+        return { text: "", requiredKeys: [] };
+    }
+    const rec = /** @type {Record<string, unknown>} */ (raw);
+    if (rec.ready === true) {
+        return { text: "Ready", requiredKeys: [] };
+    }
+    if (!Array.isArray(rec.causes) || rec.causes.length === 0) {
+        return { text: "", requiredKeys: [] };
+    }
+    /** @type {string[]} */
+    const parts = [];
+    /** @type {Set<string>} */
+    const requiredKeys = new Set();
+    for (const cause of rec.causes) {
+        if (typeof cause !== "object" || cause === null || Array.isArray(cause)) continue;
+        const alts = /** @type {Record<string, unknown>} */ (cause).alternatives;
+        if (!Array.isArray(alts)) continue;
+        /** @type {string[]} */
+        const altTexts = [];
+        for (const group of alts) {
+            if (!Array.isArray(group)) continue;
+            const names = group.filter((item) => typeof item === "string" && item.length > 0);
+            if (names.length === 0) continue;
+            for (const name of names) requiredKeys.add(name);
+            altTexts.push(names.join(" + "));
+        }
+        if (altTexts.length > 0) parts.push(altTexts.join(" or "));
+    }
+    return {
+        text: parts.length > 0 ? `Missing ${parts.join("; ")}` : "",
+        requiredKeys: [...requiredKeys],
+    };
+}
 
 /** @param {unknown} raw @returns {ProviderCredentialKey | null} */
 function parseProviderKey(raw) {
@@ -790,11 +831,13 @@ export async function listModelProviders(call, signal) {
             ? entry.credentialKeys.map(parseProviderKey).filter(/** @returns {v is ProviderCredentialKey} */ (v) => v !== null)
             : [];
         const baseUrlKey = parseProviderKey(entry.baseUrlKey) ?? undefined;
+        const parsedReadiness = parseProviderReadiness(entry.readiness);
         out.push({
             provider: entry.provider,
             providerName: typeof entry.providerName === "string" && entry.providerName ? entry.providerName : entry.provider,
             ready: entry.ready === true,
-            readiness: typeof entry.readiness === "string" ? entry.readiness : "",
+            readiness: parsedReadiness.text,
+            requiredKeys: parsedReadiness.requiredKeys,
             credentialKeys,
             ...(baseUrlKey === undefined ? {} : { baseUrlKey }),
         });

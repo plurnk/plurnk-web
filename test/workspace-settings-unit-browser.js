@@ -590,19 +590,116 @@ export default async function verifyWorkspaceSettingsUnit(t) {
                             case "models.providers":
                                 return {
                                     result: {
-                                        providers: [{
-                                            provider: "openrouter",
-                                            providerName: "OpenRouter",
-                                            ready: providerConfigured,
-                                            readiness: providerConfigured ? "ready" : "Missing OPENROUTER_API_KEY",
-                                            credentialKeys: [{
-                                                key: "OPENROUTER_API_KEY",
-                                                secret: true,
-                                                configured: providerConfigured,
-                                                ...(providerConfigured ? { origin: "service" } : {}),
-                                                editable: true,
-                                            }],
-                                        }],
+                                        providers: [
+                                            {
+                                                provider: "302ai",
+                                                providerName: "302.AI",
+                                                ready: false,
+                                                readiness: {
+                                                    ready: false,
+                                                    causes: [{ kind: "credential", alternatives: [["302AI_API_KEY"]] }],
+                                                },
+                                                credentialKeys: [{
+                                                    key: "302AI_API_KEY",
+                                                    secret: true,
+                                                    configured: false,
+                                                    editable: false,
+                                                }],
+                                                baseUrlKey: {
+                                                    key: "PLURNK_PROVIDERS_PROVIDER_302AI_BASE_URL",
+                                                    secret: false,
+                                                    configured: false,
+                                                    editable: true,
+                                                },
+                                            },
+                                            {
+                                                provider: "alibaba",
+                                                providerName: "Alibaba",
+                                                ready: true,
+                                                readiness: { ready: true, causes: [] },
+                                                credentialKeys: [{
+                                                    key: "DASHSCOPE_API_KEY",
+                                                    secret: true,
+                                                    configured: true,
+                                                    origin: "host",
+                                                    editable: true,
+                                                }],
+                                                baseUrlKey: {
+                                                    key: "PLURNK_PROVIDERS_PROVIDER_ALIBABA_BASE_URL",
+                                                    secret: false,
+                                                    configured: false,
+                                                    editable: true,
+                                                },
+                                            },
+                                            {
+                                                provider: "baichuan",
+                                                providerName: "baichuan",
+                                                ready: false,
+                                                readiness: {
+                                                    ready: false,
+                                                    causes: [{ kind: "credential", alternatives: [["BAICHUAN_API_KEY"]] }],
+                                                },
+                                                credentialKeys: [{
+                                                    key: "BAICHUAN_API_KEY",
+                                                    secret: true,
+                                                    configured: false,
+                                                    editable: true,
+                                                }],
+                                                baseUrlKey: {
+                                                    key: "PLURNK_PROVIDERS_PROVIDER_BAICHUAN_BASE_URL",
+                                                    secret: false,
+                                                    configured: true,
+                                                    origin: "default",
+                                                    value: "https://api.baichuan-ai.com/v1",
+                                                    editable: true,
+                                                },
+                                            },
+                                            {
+                                                provider: "openai",
+                                                providerName: "OpenAI",
+                                                ready: true,
+                                                readiness: { ready: true, causes: [] },
+                                                credentialKeys: [{
+                                                    key: "OPENAI_API_KEY",
+                                                    secret: true,
+                                                    configured: true,
+                                                    origin: "host",
+                                                    editable: true,
+                                                }],
+                                                baseUrlKey: {
+                                                    key: "OPENAI_BASE_URL",
+                                                    secret: false,
+                                                    configured: true,
+                                                    origin: "host",
+                                                    value: "https://api.openai.com/v1",
+                                                    editable: true,
+                                                },
+                                            },
+                                            {
+                                                provider: "openrouter",
+                                                providerName: "OpenRouter",
+                                                ready: providerConfigured,
+                                                readiness: providerConfigured
+                                                    ? { ready: true, causes: [] }
+                                                    : {
+                                                        ready: false,
+                                                        causes: [{ kind: "credential", alternatives: [["OPENROUTER_API_KEY"]] }],
+                                                    },
+                                                credentialKeys: [{
+                                                    key: "OPENROUTER_API_KEY",
+                                                    secret: true,
+                                                    configured: providerConfigured,
+                                                    ...(providerConfigured ? { origin: "service" } : {}),
+                                                    editable: true,
+                                                }],
+                                                baseUrlKey: {
+                                                    key: "PLURNK_PROVIDERS_PROVIDER_OPENROUTER_BASE_URL",
+                                                    secret: false,
+                                                    configured: false,
+                                                    editable: true,
+                                                },
+                                            },
+                                        ],
                                     },
                                 };
                             case "service.config.list":
@@ -1995,8 +2092,45 @@ export default async function verifyWorkspaceSettingsUnit(t) {
                     assert.equal(await settingsArticle.locator('[data-scope-segment="session"]').isVisible(), false);
                     const providersDisc = modelsPanel.locator("details[data-providers-disclosure]");
                     assert.equal(await providersDisc.isVisible(), true);
+                    assert.equal(await providersDisc.locator('[data-text="providers-ready-summary"]').textContent(), "(2 ready)");
                     await providersDisc.locator("> summary").click();
-                    const openrouterForm = providersDisc.locator("form[data-provider-key-form]").first();
+                    // Default view shows only ready/configured providers (hiding untouched unconfigured + default-only providers)
+                    assert.deepEqual(
+                        await providersDisc.locator("tr[data-provider-row]").evaluateAll((rows) => rows.map((row) => row.getAttribute("data-provider-id"))),
+                        ["alibaba", "openai"],
+                        "Providers & API keys defaults to ready/configured providers only",
+                    );
+                    const alibabaRow = providersDisc.locator('tr[data-provider-id="alibaba"]');
+                    assert.equal(await alibabaRow.locator('[data-text="provider-key-name"]').allTextContents().then((xs) => xs.join(",")), "DASHSCOPE_API_KEY",
+                        "untouched default BASE_URL key is hidden");
+                    assert.equal(await alibabaRow.locator("[data-provider-key-override]").isVisible(), true, "host-origin key offers Override");
+                    assert.equal(await alibabaRow.locator("[data-provider-key-reset]").isVisible(), false, "host-origin key hides Reset");
+                    assert.equal(await providersDisc.locator('tr[data-provider-id="openai"] [data-text="provider-key-name"]').allTextContents().then((xs) => xs.join(",")),
+                        "OPENAI_API_KEY,OPENAI_BASE_URL",
+                        "configured host BASE_URL surfaces alongside API key");
+
+                    // Opt-in Show unconfigured surfaces all providers sorted ready-first, with parsed readiness causes and zero dead inputs on non-editable keys
+                    await providersDisc.locator("input[data-providers-show-unconfigured]").check();
+                    assert.deepEqual(
+                        await providersDisc.locator("tr[data-provider-row]").evaluateAll((rows) => rows.map((row) => row.getAttribute("data-provider-id"))),
+                        ["alibaba", "openai", "302ai", "baichuan", "openrouter"],
+                    );
+                    const row302 = providersDisc.locator('tr[data-provider-id="302ai"]');
+                    assert.equal(await row302.locator('[data-text="provider-status"]').textContent(), "Missing 302AI_API_KEY");
+                    assert.equal(await row302.locator('[data-text="provider-key-source"]').textContent(), "(read-only)");
+                    assert.equal(await row302.locator("input[data-provider-key-input]").isVisible(), false, "non-editable key renders no dead disabled input");
+                    assert.equal(await row302.locator("[data-provider-key-actions]").isVisible(), false);
+                    assert.equal(await providersDisc.locator('tr[data-provider-id="baichuan"] [data-provider-id-tag]').isVisible(), false,
+                        "provider whose name matches id hides redundant id tag");
+                    await providersDisc.locator("input[data-providers-show-unconfigured]").uncheck();
+
+                    // Live search finds unconfigured OpenRouter, opens compact inline editor, saves to service config, and unlocks Edit + Reset
+                    await providersDisc.locator("input[data-providers-filter]").fill("openrouter");
+                    const openrouterRow = providersDisc.locator('tr[data-provider-id="openrouter"]');
+                    assert.equal(await openrouterRow.locator('[data-text="provider-status"]').textContent(), "Missing OPENROUTER_API_KEY");
+                    await openrouterRow.locator("[data-provider-key-set]").click();
+                    const openrouterForm = openrouterRow.locator("form[data-provider-key-form]");
+                    await openrouterForm.waitFor({ state: "visible" });
                     await openrouterForm.locator("input[data-provider-key-input]").fill("sk-or-unit-test-key");
                     await openrouterForm.getByRole("button", { name: "Save", exact: true }).click();
                     await page.waitForFunction(() => (document.querySelector("#workspace-settings [data-text='ws-settings-message']")?.textContent ?? "").includes("Saved OPENROUTER_API_KEY"));
@@ -2004,6 +2138,30 @@ export default async function verifyWorkspaceSettingsUnit(t) {
                         requests.findLast((r) => r.params?.kind === "service.config.set")?.params?.params,
                         { key: "OPENROUTER_API_KEY", value: "sk-or-unit-test-key" },
                     );
+                    assert.equal(await providersDisc.locator('[data-text="providers-ready-summary"]').textContent(), "(3 ready)");
+                    assert.equal(await openrouterRow.locator('[data-text="provider-status"]').textContent(), "Ready");
+                    assert.equal(await openrouterRow.locator("[data-provider-key-edit]").isVisible(), true);
+                    assert.equal(await openrouterRow.locator("[data-provider-key-reset]").isVisible(), true);
+                    await openrouterRow.locator("[data-provider-key-reset]").click();
+                    await page.waitForFunction(() => (document.querySelector("#workspace-settings [data-text='ws-settings-message']")?.textContent ?? "").includes("Reset OPENROUTER_API_KEY"));
+                    assert.deepEqual(
+                        requests.findLast((r) => r.params?.kind === "service.config.unset")?.params?.params,
+                        { key: "OPENROUTER_API_KEY" },
+                    );
+                    assert.equal(await providersDisc.locator('[data-text="providers-ready-summary"]').textContent(), "(2 ready)");
+                    await providersDisc.locator("input[data-providers-filter]").fill("");
+                    const providersGeom = await page.evaluate(() => {
+                        const disc = document.querySelector("details[data-providers-disclosure]")?.getBoundingClientRect();
+                        const wrap = document.querySelector("[data-providers-wrap]");
+                        const tbl = wrap?.querySelector("table");
+                        const rows = [...document.querySelectorAll("tr[data-provider-row]")].map((r) => r.getBoundingClientRect());
+                        return {
+                            contained: Boolean(disc && rows.every((r) => r.top >= disc.top && r.left >= disc.left - 1 && r.right <= disc.right + 1)),
+                            noOverflow: Boolean(wrap && tbl && tbl.scrollWidth <= wrap.clientWidth + 1),
+                        };
+                    });
+                    assert.equal(providersGeom.contained, true, "all provider rows render cleanly inside disclosure bounds");
+                    assert.equal(providersGeom.noOverflow, true, "desktop provider table fits without horizontal overflow");
 
                     // Service entity tab (/settings/service) renders workspaces directory cleanly
                     await settingsArticle.locator('[data-service-subnav] a[data-settings-section="service"]').click();

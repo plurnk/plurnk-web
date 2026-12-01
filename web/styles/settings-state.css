@@ -243,73 +243,122 @@
     }
 
     #workspace-settings [data-providers-disclosure][open] > :where(summary) {
-        margin-block-end: calc(var(--otm-spacing) * 0.75);
+        margin-block-end: calc(var(--otm-spacing) * 0.65);
     }
 
-    #workspace-settings [data-providers-list] {
-        display: grid;
-        gap: calc(var(--otm-spacing) * 0.6);
-    }
-
-    #workspace-settings [data-provider-card] {
-        margin: 0;
-        padding: calc(var(--otm-spacing) * 0.55) calc(var(--otm-spacing) * 0.75);
-        border: var(--otm-border-width) solid var(--otm-muted-border-color);
-        border-radius: var(--otm-border-radius);
-        background-color: var(--otm-card-background-color);
-    }
-
-    #workspace-settings [data-provider-card] > header {
-        display: flex;
-        flex-wrap: wrap;
-        align-items: baseline;
-        justify-content: space-between;
-        gap: calc(var(--otm-spacing) * 0.5);
-        margin-block-end: calc(var(--otm-spacing) * 0.4);
-        padding: 0;
-        border: 0;
-        background-color: transparent;
-    }
-
-    #workspace-settings [data-provider-card][data-provider-ready="true"] > header > small {
-        color: var(--otm-primary);
-        font-weight: 600;
-    }
-
-    #workspace-settings [data-provider-key-form] {
-        margin: 0;
-    }
-
-    #workspace-settings [data-provider-key-form] + [data-provider-key-form] {
-        margin-block-start: calc(var(--otm-spacing) * 0.4);
-    }
-
-    #workspace-settings [data-provider-key-form] > fieldset {
+    #workspace-settings [data-providers-controls] {
         display: flex;
         flex-wrap: wrap;
         align-items: center;
-        gap: calc(var(--otm-spacing) * 0.4);
-        margin: 0;
+        gap: calc(var(--otm-spacing) * 0.65);
+        margin-block: 0 calc(var(--otm-spacing) * 0.65);
     }
 
-    #workspace-settings [data-provider-key-form] label {
-        flex: 0 0 auto;
-        margin: 0;
-        font-size: 0.875em;
-    }
-
-    #workspace-settings [data-provider-key-form] input[data-provider-key-input] {
-        flex: 1 1 14rem;
+    #workspace-settings [data-providers-controls] > [data-providers-filter] {
+        flex: 1 1 16rem;
         min-inline-size: 0;
         margin: 0;
     }
 
-    #workspace-settings [data-provider-key-form] button {
-        flex: 0 0 auto;
-        inline-size: auto;
+    #workspace-settings [data-providers-show-unconfigured-toggle] {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.4ch;
         margin: 0;
-        padding: calc(var(--otm-form-element-spacing-block) * 0.35) calc(var(--otm-form-element-spacing-inline) * 0.65);
+        font-size: 0.9em;
+        white-space: nowrap;
+        cursor: pointer;
+    }
+
+    #workspace-settings [data-providers-show-unconfigured-toggle] > input[data-providers-show-unconfigured] {
+        margin: 0;
+    }
+
+    #workspace-settings [data-providers-empty] {
+        margin: 0;
+        color: var(--otm-muted-color);
+        font-size: 0.9em;
+    }
+
+    #workspace-settings [data-providers-wrap] {
+        margin: 0;
+    }
+
+    #workspace-settings [data-providers-wrap] > table {
+        margin: 0;
+    }
+
+    #workspace-settings [data-provider-title] {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        gap: 0.35ch 0.6ch;
+    }
+
+    #workspace-settings [data-provider-id-tag] {
+        color: var(--otm-muted-color);
+        font-weight: 400;
+    }
+
+    #workspace-settings tr[data-provider-ready="true"] [data-provider-status-cell] {
+        color: var(--otm-primary);
+        font-weight: 600;
+        white-space: nowrap;
+    }
+
+    #workspace-settings tr[data-provider-ready="false"] [data-provider-status-cell] {
+        color: var(--otm-muted-color);
         font-size: 0.875em;
+    }
+
+    #workspace-settings [data-provider-keys] {
+        display: grid;
+        gap: calc(var(--otm-spacing) * 0.35);
+        margin: 0;
+        padding: 0;
+        list-style: none;
+    }
+
+    #workspace-settings [data-provider-key-item] {
+        display: grid;
+        gap: calc(var(--otm-spacing) * 0.35);
+        margin: 0;
+        list-style: none;
+    }
+
+    #workspace-settings [data-provider-key-summary] {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: calc(var(--otm-spacing) * 0.35) calc(var(--otm-spacing) * 0.5);
+    }
+
+    #workspace-settings [data-provider-key-meta] {
+        display: inline-flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        gap: 0.35ch 0.55ch;
+        min-inline-size: 0;
+        font-size: 0.875em;
+    }
+
+    #workspace-settings [data-provider-key-meta] > small {
+        color: var(--otm-muted-color);
+        overflow-wrap: anywhere;
+    }
+
+    #workspace-settings :is([data-provider-key-actions], [data-provider-key-form]) {
+        margin: 0;
+    }
+
+    #workspace-settings :is([data-provider-key-actions], [data-provider-key-form]) > fieldset {
+        display: flex;
+        flex-wrap: nowrap;
+        align-items: center;
+        gap: calc(var(--otm-spacing) * 0.35);
+        margin: 0;
+        padding: 0;
     }
 
     #workspace-settings [data-mcp-secret-note] {
@@ -438,7 +487,12 @@
             border: 0;
         }
 
-        #workspace-settings :is(td[data-text="env-status"], [data-env-value-display]) {
+        #workspace-settings :is(td[data-text="env-status"], [data-env-value-display], [data-provider-status-cell]) {
+            white-space: nowrap;
+        }
+
+        #workspace-settings :is([data-provider-title], [data-provider-key-summary], [data-provider-key-meta]) {
+            flex-wrap: nowrap;
             white-space: nowrap;
         }
     }
@@ -641,7 +695,7 @@
         }
     }
 
-    #workspace-settings :is([data-session-fork], [data-models-defaults-reset], [data-env-inline-cancel], [data-env-reset]) {
+    #workspace-settings :is([data-session-fork], [data-models-defaults-reset], [data-env-inline-cancel], [data-env-reset], [data-provider-key-cancel], [data-provider-key-reset]) {
         --otm-primary-background: var(--otm-secondary-background);
         --otm-primary-hover-background: var(--otm-secondary-hover-background);
         --otm-primary-inverse: var(--otm-secondary-inverse);
@@ -822,7 +876,8 @@
         margin: 0;
     }
 
-    #workspace-settings [data-env-inline-form] > fieldset > button {
+    #workspace-settings [data-env-inline-form] > fieldset > button,
+    #workspace-settings :is([data-provider-key-actions], [data-provider-key-form]) > fieldset > button {
         flex: 0 0 auto;
         inline-size: auto;
         margin: 0;
@@ -844,6 +899,16 @@
         min-inline-size: 7rem;
         max-inline-size: 18rem;
         margin: 0;
+    }
+
+    #workspace-settings [data-provider-key-form] > fieldset > input[data-provider-key-input] {
+        flex: 1 1 12rem;
+        inline-size: auto;
+        min-inline-size: 8rem;
+        max-inline-size: 22rem;
+        margin: 0;
+        padding: calc(var(--otm-form-element-spacing-block) * 0.35) calc(var(--otm-form-element-spacing-inline) * 0.6);
+        font-size: 0.875em;
     }
 
     /* {§web-session-commands} {§web-workspace-settings} Settings and modal controls reflect explicit state. */
@@ -871,8 +936,16 @@
     #workspace-settings tr[data-model-input-image="false"][data-model-input-audio="false"][data-model-input-pdf="false"] [data-model-modalities],
     #workspace-settings [data-settings-panel="models"][data-panel-scope="service"] tr[data-alias-default="true"] [data-model-use-session],
     #workspace-settings tr[data-alias-removable="false"] [data-model-remove-alias],
-    #workspace-settings [data-provider-key-form][data-key-configured="false"] [data-provider-key-clear],
-    #workspace-settings [data-provider-key-form][data-key-editable="false"] :is([data-provider-key-save], [data-provider-key-clear]),
+    #workspace-settings [data-providers-disclosure][data-providers-count="0"] > [data-providers-wrap],
+    #workspace-settings [data-providers-disclosure]:not([data-providers-count="0"]) > [data-providers-empty],
+    #workspace-settings tr[data-provider-show-id="false"] [data-provider-id-tag],
+    #workspace-settings [data-provider-key-item][data-key-editing="false"] [data-provider-key-form],
+    #workspace-settings [data-provider-key-item][data-key-editing="true"] [data-provider-key-actions],
+    #workspace-settings [data-provider-key-item][data-key-editable="false"] [data-provider-key-actions],
+    #workspace-settings [data-provider-key-item][data-key-settable="false"] [data-provider-key-set],
+    #workspace-settings [data-provider-key-item][data-key-overridable="false"] [data-provider-key-override],
+    #workspace-settings [data-provider-key-item][data-key-editable-here="false"] [data-provider-key-edit],
+    #workspace-settings [data-provider-key-item][data-key-resettable="false"] [data-provider-key-reset],
     #workspace-settings [data-settings-panel="personas"][data-panel-scope="session"] > details[data-family-disclosure="personas"],
     #workspace-settings [data-settings-panel="personas"][data-panel-scope="session"] :is([data-family-enable], [data-family-retry], [data-family-disable], [data-family-remove]),
     #workspace-settings [data-family-count="0"] > [data-family-table-wrap],
