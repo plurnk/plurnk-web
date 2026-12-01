@@ -30,7 +30,7 @@ import {
 /** @typedef {"mcp" | "skills" | "personas" | "env"} DiscoverableFamily */
 /** @typedef {"service" | "workspace" | "session"} FamilyScope */
 /** @typedef {import("./workspace-records.js").WorkspaceSettingsContext} WorkspaceSettingsContext */
-/** @typedef {import("./session-models.js").ConfigEntryView} ConfigEntryView */
+/** @typedef {import("./env-panel.js").EnvConfigEntry} EnvConfigEntry */
 /** @typedef {ReturnType<typeof import("./session-models.js").createModelSearchCache>} ModelSearchCache */
 
 const FAMILIES = /** @type {const} */ (["mcp", "skills", "schedule", "personas", "members"]);
@@ -53,7 +53,7 @@ const COLLECTION_LABELS = /** @type {Readonly<Record<WorkspaceFamily, string>>} 
 });
 
 /** @param {unknown} value @returns {value is WorkspaceFamily} */
-export const isWorkspaceFamily = (value) =>
+const isWorkspaceFamily = (value) =>
     typeof value === "string" && /** @type {readonly string[]} */ (FAMILIES).includes(value);
 
 /** @param {unknown} value @returns {value is DiscoverableFamily} */
@@ -351,7 +351,7 @@ function collapseEnclosingDisclosure(form) {
  *   readonly envPanel: Element | null,
  *   readonly activeFamily?: string,
  *   readonly onRenderScheduleList: (res: unknown) => void,
- *   readonly onRefreshSection: (section: WorkspaceFamily) => Promise<void>,
+ *   readonly onRefreshSection: (section: BrowsableFamily) => Promise<void>,
  * }} host
  */
 export function mountFamilyAndEnvSections(article, {
@@ -386,13 +386,16 @@ export function mountFamilyAndEnvSections(article, {
     let currentSessionPersona = "none";
     /** @type {unknown} */
     let lastEnvRes = null;
-    /** @type {ReadonlyMap<string, ConfigEntryView> | null} */
+    /** @type {ReadonlyMap<string, EnvConfigEntry> | null} */
     let lastEnvConfigEntries = null;
     /** @type {ReadonlySet<string>} */
     let lastEditableConfigKeys = new Set();
     /** @type {ReadonlySet<string>} */
     let lastProviderCredentialKeys = new Set();
     let envFilterQuery = "";
+    let showReadOnlyEnv = false;
+    /** @type {FamilyScope | null} */
+    let loadedReadOnlyScope = null;
     /** @type {import("./env-panel.js").EnvEditTarget | null} */
     let editingEnvTarget = null;
 
@@ -748,6 +751,7 @@ export function mountFamilyAndEnvSections(article, {
         populateEnvPanel(envPanel, lastEnvRes, scope, {
             configEntries: lastEnvConfigEntries,
             filterQuery: envFilterQuery,
+            showReadOnly: showReadOnlyEnv,
             editingTarget: editingEnvTarget,
         });
         if (focusEditor && editingEnvTarget !== null) {
@@ -765,6 +769,7 @@ export function mountFamilyAndEnvSections(article, {
     async function loadEnvSection() {
         const scope = resolvedScopeFor("env");
         const ctx = getContext();
+        const includeReadOnly = showReadOnlyEnv;
         listLookups.get("env")?.abort();
         const req = new AbortController();
         listLookups.set("env", req);
@@ -781,8 +786,10 @@ export function mountFamilyAndEnvSections(article, {
                     requireSession: scope === "session",
                     signal: req.signal,
                 }),
-                listConfigEntries(callCfg, "service", req.signal),
-                scope !== "service" && ctx.workspaceId > 0
+                scope === "service" || includeReadOnly
+                    ? listConfigEntries(callCfg, "service", req.signal)
+                    : Promise.resolve(null),
+                (scope === "workspace" || (scope === "session" && includeReadOnly)) && ctx.workspaceId > 0
                     ? listConfigEntries(callCfg, "workspace", req.signal)
                     : Promise.resolve(null),
                 scope === "session" && ctx.sessionName !== null && ctx.workspaceId > 0
@@ -794,39 +801,52 @@ export function mountFamilyAndEnvSections(article, {
             ]);
             if (req.signal.aborted || ctx.signal.aborted) return;
 
-            /** @type {Map<string, ConfigEntryView> | null} */
+            /** @type {Map<string, EnvConfigEntry> | null} */
             let mergedCfg = null;
             /** @type {Set<string>} */
             const editableKeys = new Set();
 
             if (scope === "service") {
                 if (svcCfg !== null) {
-                    mergedCfg = new Map(svcCfg);
-                    for (const entry of svcCfg.values()) {
-                        if (entry.editable) editableKeys.add(entry.key);
+                    mergedCfg = new Map();
+                    for (const [key, entry] of svcCfg) {
+                        mergedCfg.set(key, entry.editable ? entry : { ...entry, readOnlyReason: "locked" });
+                        if (entry.editable) editableKeys.add(key);
                     }
                 }
             } else if (scope === "workspace") {
                 if (svcCfg !== null || wsCfg !== null) {
                     mergedCfg = new Map();
                     for (const [key, entry] of svcCfg ?? []) {
-                        mergedCfg.set(key, { ...entry, editable: false });
+                        mergedCfg.set(key, {
+                            ...entry,
+                            editable: false,
+                            readOnlyReason: entry.editable ? "service-only" : "locked",
+                        });
                     }
                     for (const [key, entry] of wsCfg ?? []) {
-                        mergedCfg.set(key, entry);
+                        mergedCfg.set(key, entry.editable ? entry : { ...entry, readOnlyReason: "locked" });
                         if (entry.editable) editableKeys.add(key);
                     }
                 }
             } else if (svcCfg !== null || wsCfg !== null || sessCfg !== null) {
                 mergedCfg = new Map();
                 for (const [key, entry] of svcCfg ?? []) {
-                    mergedCfg.set(key, { ...entry, editable: false });
+                    mergedCfg.set(key, {
+                        ...entry,
+                        editable: false,
+                        readOnlyReason: entry.editable ? "service-only" : "locked",
+                    });
                 }
                 for (const [key, entry] of wsCfg ?? []) {
-                    mergedCfg.set(key, { ...entry, editable: false });
+                    mergedCfg.set(key, {
+                        ...entry,
+                        editable: false,
+                        readOnlyReason: entry.editable ? "workspace-only" : "locked",
+                    });
                 }
                 for (const [key, entry] of sessCfg ?? []) {
-                    mergedCfg.set(key, entry);
+                    mergedCfg.set(key, entry.editable ? entry : { ...entry, readOnlyReason: "locked" });
                     if (entry.editable) editableKeys.add(key);
                 }
             }
@@ -846,6 +866,7 @@ export function mountFamilyAndEnvSections(article, {
             lastEnvConfigEntries = mergedCfg;
             lastEditableConfigKeys = editableKeys;
             lastProviderCredentialKeys = credKeys;
+            loadedReadOnlyScope = includeReadOnly || scope === "service" ? scope : null;
             rerenderEnvPanel(false);
             const envSectionEl = $(article, '[data-settings-panel="env"]');
             if (envSectionEl instanceof HTMLElement) envSectionEl.dataset.panelScope = scope;
@@ -1119,6 +1140,17 @@ export function mountFamilyAndEnvSections(article, {
     on(article, "input", "input[data-env-filter]", (_event, input) => {
         if (!(input instanceof HTMLInputElement)) return;
         envFilterQuery = input.value;
+        rerenderEnvPanel(false);
+    });
+
+    on(article, "change", "input[data-env-show-readonly]", (_event, checkbox) => {
+        if (!(checkbox instanceof HTMLInputElement)) return;
+        showReadOnlyEnv = checkbox.checked;
+        const scope = resolvedScopeFor("env");
+        if (showReadOnlyEnv && scope !== "service" && loadedReadOnlyScope !== scope) {
+            void onRefreshSection("env");
+            return;
+        }
         rerenderEnvPanel(false);
     });
 

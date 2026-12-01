@@ -5,6 +5,8 @@ import { isRecord } from "./session-translator.js";
 /** @typedef {import("./session-models.js").ConfigEntryView} ConfigEntryView */
 /** @typedef {"service" | "workspace" | "session"} EnvScope */
 /** @typedef {"session" | "workspace" | "service" | "host" | "default"} EnvOrigin */
+/** @typedef {"service-only" | "workspace-only" | "locked"} ConfigReadOnlyReason */
+/** @typedef {ConfigEntryView & { readonly readOnlyReason?: ConfigReadOnlyReason }} EnvConfigEntry */
 
 /**
  * @typedef {{
@@ -22,7 +24,7 @@ const SCOPE_GROUPS = /** @type {const} */ ([
 ]);
 
 /** @type {ReadonlyMap<string, readonly string[]>} */
-export const CONFIG_ENUM_OPTIONS = new Map(/** @type {readonly (readonly [string, readonly string[]])[]} */ ([
+const CONFIG_ENUM_OPTIONS = new Map(/** @type {readonly (readonly [string, readonly string[]])[]} */ ([
     ["PLURNK_SERVICE_PROPOSALS", ["review", "accept", "reject"]],
     ["PLURNK_SERVICE_GIT_ALLOWED", ["1", "0"]],
     ["PLURNK_SERVICE_GIT_AUTO", ["1", "0"]],
@@ -39,7 +41,7 @@ export const CONFIG_ENUM_OPTIONS = new Map(/** @type {readonly (readonly [string
  * @param {unknown} res
  * @param {EnvScope} fallbackOrigin
  */
-export function extractEnvEntries(res, fallbackOrigin) {
+function extractEnvEntries(res, fallbackOrigin) {
     if (!isRecord(res)) return [];
     const list = Array.isArray(res.definitions) ? res.definitions : [];
     return list.flatMap((item) => {
@@ -59,7 +61,7 @@ export function extractEnvEntries(res, fallbackOrigin) {
 }
 
 /**
- * @param {ConfigEntryView} entry
+ * @param {EnvConfigEntry} entry
  * @returns {string}
  */
 function formatConfigDisplayValue(entry) {
@@ -70,12 +72,25 @@ function formatConfigDisplayValue(entry) {
 }
 
 /**
- * @param {ConfigEntryView} entry
+ * @param {EnvConfigEntry} entry
  * @returns {string}
  */
 function formatConfigRowStatus(entry) {
     if (!entry.editable) {
-        return entry.origin === "host" ? "locked (host)" : `read-only (${entry.origin})`;
+        if (entry.readOnlyReason === "service-only") {
+            if (entry.origin === "host") return "inherited (host · service-only)";
+            if (entry.origin === "service") return "inherited (service)";
+            return "default (service-only)";
+        }
+        if (entry.readOnlyReason === "workspace-only") {
+            if (entry.origin === "workspace") return "inherited (workspace)";
+            if (entry.origin === "service") return "inherited (service · workspace-only)";
+            if (entry.origin === "host") return "inherited (host · workspace-only)";
+            return "default (workspace-only)";
+        }
+        if (entry.origin === "host") return "locked (host)";
+        if (entry.origin === "default") return "default (read-only)";
+        return `read-only (${entry.origin})`;
     }
     if (entry.shadows) {
         const shadowedVal = entry.shadows.value === "<redacted>"
@@ -90,18 +105,22 @@ function formatConfigRowStatus(entry) {
 
 /**
  * {§web-session-commands} {§web-workspace-settings} Reconciles a scope-grouped `#command-env` cascade panel in place.
+ * By default renders scope-editable configuration entries and subprocess variables; when `showReadOnly` is true,
+ * appends non-editable / inherited read-only entries styled faded (`data-env-readonly="true"`).
  * @param {Element} panel
  * @param {unknown} res
  * @param {EnvScope} listScope
  * @param {{
- *   readonly configEntries?: ReadonlyMap<string, ConfigEntryView> | null,
+ *   readonly configEntries?: ReadonlyMap<string, EnvConfigEntry> | null,
  *   readonly filterQuery?: string,
+ *   readonly showReadOnly?: boolean,
  *   readonly editingTarget?: EnvEditTarget | null,
  * }} [options]
  */
 export function populateEnvPanel(panel, res, listScope, {
     configEntries = null,
     filterQuery = "",
+    showReadOnly = false,
     editingTarget = null,
 } = {}) {
     const groupsBox = $(panel, "[data-env-groups]");
@@ -118,6 +137,7 @@ export function populateEnvPanel(panel, res, listScope, {
      *   readonly rawValue: string,
      *   readonly secret: boolean,
      *   readonly statusText: string,
+     *   readonly readOnly: boolean,
      *   readonly overridable: boolean,
      *   readonly editableHere: boolean,
      *   readonly resettable: boolean,
@@ -133,6 +153,10 @@ export function populateEnvPanel(panel, res, listScope, {
         for (const entry of configEntries.values()) {
             const origin = entry.origin;
             const atCurrentScope = origin === listScope;
+            const readOnly = !entry.editable;
+            if (readOnly && !atCurrentScope && !showReadOnly) {
+                continue;
+            }
             combined.push({
                 alias: entry.key,
                 kind: "config",
@@ -141,6 +165,7 @@ export function populateEnvPanel(panel, res, listScope, {
                 rawValue: entry.secret ? "" : entry.value,
                 secret: entry.secret,
                 statusText: formatConfigRowStatus(entry),
+                readOnly,
                 overridable: !atCurrentScope && entry.editable,
                 editableHere: atCurrentScope && entry.editable,
                 resettable: atCurrentScope && entry.editable,
@@ -151,7 +176,7 @@ export function populateEnvPanel(panel, res, listScope, {
     }
 
     for (const entry of subprocessEntries) {
-        if (entry.origin === "host" && configEntries?.has(entry.alias)) {
+        if (entry.origin === "host" && configEntries?.has(entry.alias) === true) {
             continue;
         }
         const atCurrentScope = entry.origin === listScope;
@@ -163,6 +188,7 @@ export function populateEnvPanel(panel, res, listScope, {
             rawValue: "",
             secret: true,
             statusText: entry.source ? `${entry.state} (${entry.source})` : entry.state,
+            readOnly: false,
             overridable: !atCurrentScope,
             editableHere: atCurrentScope,
             resettable: false,
@@ -207,6 +233,7 @@ export function populateEnvPanel(panel, res, listScope, {
                 "env-alias": row.alias,
                 "env-kind": row.kind,
                 "env-origin": row.origin,
+                "env-readonly": row.readOnly ? "true" : "false",
                 "env-value": row.displayValue,
                 "env-status": row.statusText,
                 "env-overridable": row.overridable ? "true" : "false",

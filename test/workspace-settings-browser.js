@@ -207,6 +207,7 @@ export default async function verifyWorkspaceSettings({ t, withDaemon }) {
             await page.waitForURL((url) => new URL(url).pathname === "/settings/env" && new URL(url).searchParams.get("session") === "session1");
             await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null);
             assert.equal(resumedSessions.length, 0, "Session › Environment hydrates via session.config.list without calling session/resume");
+            assert.equal(await settingsArticle.locator('[data-settings-panel="env"] tr[data-env-alias="PLURNK_SERVICE_MAX_TURNS"]').count(), 0, "Session › Environment hides read-only workspace keys by default");
             const proposalsRow = settingsArticle.locator('[data-settings-panel="env"] tr[data-env-alias="PLURNK_SERVICE_PROPOSALS"]');
             await proposalsRow.waitFor({ state: "visible" });
             await proposalsRow.locator("[data-env-override]").click();
@@ -216,6 +217,10 @@ export default async function verifyWorkspaceSettings({ t, withDaemon }) {
             assert.equal(await settingsArticle.locator('[data-settings-panel="env"] section[data-env-scope-group="session"] tr[data-env-alias="PLURNK_SERVICE_PROPOSALS"] [data-text="env-value"]').textContent(), "accept");
             await proposalsRow.locator("[data-env-reset]").click();
             await page.waitForFunction(() => (document.querySelector("#workspace-settings [data-text='ws-settings-message']")?.textContent ?? "").includes("PLURNK_SERVICE_PROPOSALS  reset"));
+            await settingsArticle.locator('[data-settings-panel="env"] input[data-env-show-readonly]').check();
+            await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null && document.querySelector('#workspace-settings [data-settings-panel="env"] tr[data-env-alias="PLURNK_SERVICE_MAX_TURNS"]') !== null);
+            assert.equal(await settingsArticle.locator('[data-settings-panel="env"] tr[data-env-alias="PLURNK_SERVICE_MAX_TURNS"]').getAttribute("data-env-readonly"), "true");
+            await settingsArticle.locator('[data-settings-panel="env"] input[data-env-show-readonly]').uncheck();
 
             // Schedule & Macro Control Panel (Workspace scope): clicking workspace badge travels up to Workspace › Environment (unselecting session), then Schedule!
             await settingsArticle.locator('[data-scope-link="workspace"]').click();
@@ -261,6 +266,105 @@ export default async function verifyWorkspaceSettings({ t, withDaemon }) {
             assert.equal(await receiptBox.getAttribute("data-receipt-status"), "ok");
             assert.equal(await receiptBox.locator("[data-receipt-step]").count(), 2);
             assert.match(await receiptBox.textContent(), /plurnk\.edit[\s\S]*201[\s\S]*plurnk\.sh[\s\S]*200[\s\S]*live-macro-ok/u);
+
+            checkBrowser();
+        } finally {
+            await browser.close();
+        }
+    });
+
+    await t.test("{§web-workspace-settings} {§web-workspace-tabs} 7 concurrent browser tabs share one /notifications SSE leader with failover and load Session Environment without HTTP/1.1 deadlock", { timeout: 60_000 }, async () => {
+        const { model, base } = await acquireSharedDaemon(withDaemon, false);
+        model.reset();
+        const workspace = `ws-multitab-${crypto.randomUUID()}`;
+        const setup = createAgent(base, "session1");
+        const { result: modelRes } = await setup.send({
+            workspace,
+            action: { kind: "session/set_config_option", configId: "model", value: "browser" },
+        });
+        assert.equal(modelRes.ok, true);
+        setup.close();
+
+        const browser = await launchBrowser(chromium);
+        try {
+            const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+            const checkBrowser = browserDiagnostics(context);
+            let notificationOpens = 0;
+            /** @type {(() => void) | null} */
+            let onNextNotificationOpen = null;
+            context.on("request", (req) => {
+                const url = new URL(req.url());
+                if (req.method() === "GET" && (url.pathname === "/notifications" || url.pathname.startsWith("/notifications/"))) {
+                    notificationOpens += 1;
+                    if (onNextNotificationOpen !== null) {
+                        const notify = onNextNotificationOpen;
+                        onNextNotificationOpen = null;
+                        notify();
+                    }
+                }
+            });
+
+            // 1. Open leader workbench tab and wait for its WebSocket and shared /notifications leader stream to connect.
+            const leaderPage = await context.newPage();
+            leaderPage.setDefaultTimeout(10_000);
+            await leaderPage.goto(new URL(directoryPath({ kind: "session", workspace, session: "session1" }), base).href);
+            await leaderPage.waitForFunction(() => document.querySelector("#session-status")?.dataset.connection === "connected");
+            await leaderPage.waitForFunction(() => document.querySelector("#workspace-tabs")?.getAttribute("data-tab-count") === "1");
+            const opensAfterLeader = notificationOpens;
+            assert.equal(opensAfterLeader, 1, `Leader tab opens exactly 1 /notifications SSE stream (got ${opensAfterLeader})`);
+
+            // 2. Open 6 additional tabs simultaneously (7 total — exceeding HTTP/1.1's 6-connection per-origin limit!),
+            //    including two Session › Environment tabs that also toggle Show read-only concurrently.
+            const followerUrls = [
+                "/settings/service",
+                `/settings/workspaces?workspace=${encodeURIComponent(workspace)}`,
+                `/settings/models?workspace=${encodeURIComponent(workspace)}&session=session1`,
+                `/settings/env?workspace=${encodeURIComponent(workspace)}`,
+                `/settings/env?workspace=${encodeURIComponent(workspace)}&session=session1`,
+                `/settings/env?workspace=${encodeURIComponent(workspace)}&session=session1`,
+            ];
+            const followerPages = await Promise.all(followerUrls.map(async (path) => {
+                const p = await context.newPage();
+                p.setDefaultTimeout(10_000);
+                await p.goto(new URL(path, base).href);
+                return p;
+            }));
+            await Promise.all(followerPages.map((p) =>
+                p.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null),
+            ));
+            assert.equal(
+                notificationOpens,
+                opensAfterLeader,
+                `6 follower tabs open 0 extra /notifications SSE sockets (before=${opensAfterLeader}, after=${notificationOpens})`,
+            );
+
+            // Both Session › Environment tabs render PLURNK_SERVICE_PROPOSALS and lazily load read-only keys without deadlock!
+            for (const envPage of followerPages.slice(-2)) {
+                await envPage.locator('#workspace-settings [data-settings-panel="env"] tr[data-env-alias="PLURNK_SERVICE_PROPOSALS"]').waitFor({ state: "visible" });
+                await envPage.locator('#workspace-settings [data-settings-panel="env"] input[data-env-show-readonly]').check();
+            }
+            await Promise.all(followerPages.slice(-2).map((envPage) =>
+                envPage.waitForFunction(() =>
+                    document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null
+                    && document.querySelector('#workspace-settings [data-settings-panel="env"] tr[data-env-alias="PLURNK_SERVICE_MAX_TURNS"]')?.getAttribute("data-env-readonly") === "true",
+                ),
+            ));
+
+            // 3. Closing the leader tab promotes a follower seamlessly to own the single shared /notifications stream.
+            const failoverTimeoutMs = 8_000;
+            const failoverOpened = new Promise((resolve, reject) => {
+                const timer = setTimeout(() => {
+                    onNextNotificationOpen = null;
+                    reject(new Error(`Timed out waiting for promoted follower to open /notifications (total=${notificationOpens})`));
+                }, failoverTimeoutMs);
+                onNextNotificationOpen = () => {
+                    clearTimeout(timer);
+                    resolve(undefined);
+                };
+            });
+            await leaderPage.close();
+            await failoverOpened;
+            assert.equal(notificationOpens, opensAfterLeader + 1, `Closing leader tab promotes exactly one follower to reopen /notifications (total=${notificationOpens})`);
 
             checkBrowser();
         } finally {
