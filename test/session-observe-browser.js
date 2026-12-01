@@ -415,6 +415,8 @@ export default async function verifySessionObserve(t) {
                         await page.getByRole("radio", { name: "Accept", exact: true }).check();
                         await page.getByRole("button", { name: "Submit responses", exact: true }).click();
                         await page.waitForFunction(() => document.querySelector("#session-status")?.dataset.connection === "connected");
+                        assert.equal(await page.getByRole("form", { name: "Review requests", exact: true }).isVisible(), false,
+                            "confirmed resolution withdraws the review form as soon as live state reports connected");
 
                         // 5. Tall prompt (>35% of clientHeight) frames the bottom ~30% tail of the prompt + the top of the incoming reply.
                         const tallPromptText = Array.from({ length: 24 }, (_, idx) => `Tall prompt line ${idx + 1}: context specification details.`).join("\n");

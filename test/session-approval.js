@@ -510,6 +510,8 @@ export default async function verifySessionApproval({ t, withDaemon: startDaemon
             await page.getByRole("radio", { name: "Accept", exact: true }).check();
             await page.getByRole("button", { name: "Submit responses", exact: true }).click();
             await page.waitForFunction(() => document.querySelector('[data-prompt-work][data-work-running="true"] [data-operation-tally="reasoning"]')?.textContent === "2");
+            assert.equal(await page.getByRole("form", { name: "Review requests", exact: true }).isVisible(), false,
+                "confirmed resolution withdraws the review form before the resumed turn settles");
             assert.equal(model.requests.length, 2, "the accepted operation has released the next model call");
             if (departure === "navigate") {
                 await page.getByRole("banner").getByRole("link", { name: "Search", exact: true }).click();
