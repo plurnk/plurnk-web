@@ -150,18 +150,8 @@
         border-block-start: var(--otm-border-width) solid var(--otm-muted-border-color);
     }
 
-    #workspace-settings :where(nav[aria-label] > ul) {
+    #workspace-settings > header {
         border-block-end: var(--otm-border-width) solid var(--otm-muted-border-color);
-    }
-
-    @media (width >= 48rem) {
-        #workspace-settings {
-            margin-block: var(--otm-spacing);
-            padding: calc(var(--otm-spacing) * 1.1) calc(var(--otm-spacing) * 1.25);
-            border: var(--otm-border-width) solid var(--otm-muted-border-color);
-            border-radius: var(--otm-border-radius);
-            background-color: var(--otm-card-background-color);
-        }
     }
 
     #workspace-tabs :where(ul > li) {
@@ -179,6 +169,9 @@
 
     #workspace-settings :where(nav[aria-label] a) {
         border-block-end: calc(var(--otm-border-width) * 2) solid transparent;
+        color: var(--otm-muted-color);
+        font-size: 0.875rem;
+        font-weight: 500;
         text-decoration: none;
     }
 

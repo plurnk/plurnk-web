@@ -13,7 +13,7 @@ export default async function verifyPageShell(page, { title, kind }) {
     assert.equal(await searchLink.locator("svg").count(), 1);
     assert.equal(await page.getByRole("banner").locator("img").count(), 0, "top bar carries no mascot image");
     assert.equal(await page.locator("[style], [class]").count(), 0);
-    if (kind === "error" || kind === "callback" || kind === "settings") {
+    if (kind === "error" || kind === "callback") {
         const card = page.locator("main > article").first();
         assert.equal(await page.locator("main > article").count(), 1);
         if (kind === "error") {
@@ -30,6 +30,8 @@ export default async function verifyPageShell(page, { title, kind }) {
             assert.notEqual(style.shadow, "none", `${colorScheme}: ${kind} article receives substrate card presentation`);
             assert.notEqual(style.background, "rgba(0, 0, 0, 0)", `${colorScheme}: ${kind} article has a visible surface`);
         }
+    } else if (kind === "settings") {
+        assert.equal(await page.locator("main > section#workspace-settings").count(), 1, "settings mounts full-bleed inside main without an artificial modal article");
     }
     const place = page.locator("header > #header-place");
     for (const width of [320, 768, 1440]) {

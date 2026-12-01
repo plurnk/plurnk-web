@@ -2,8 +2,8 @@
     /* {§web-workspace-settings} Settings navigation, panels, disclosures, row forms, comboboxes, and pagination. */
     #workspace-settings[aria-busy="true"]::before {
         position: absolute;
-        inset-block-start: calc(var(--otm-spacing) * 0.95);
-        inset-inline-end: calc(var(--otm-spacing) * 3.25);
+        inset-block-start: 1.05rem;
+        inset-inline-end: 2.75rem;
         margin: 0;
         pointer-events: none;
     }
@@ -108,7 +108,9 @@
         flex: 0 0 auto;
         align-items: center;
         justify-content: center;
-        padding: 0.25rem 0.5rem;
+        min-inline-size: 2.25rem;
+        min-block-size: 2.25rem;
+        padding: 0.25rem;
         border-radius: var(--otm-border-radius);
         color: var(--otm-muted-color);
         line-height: 1;
@@ -116,21 +118,20 @@
     }
 
     #workspace-settings [data-settings-close]:is(:hover, :focus-visible) {
-        background-color: var(--plurnk-working-surface);
+        background-color: var(--plurnk-surface-hover);
         color: var(--otm-color);
     }
 
     #workspace-settings [data-service-scope-bar]:not([hidden]) {
         display: flex;
-        flex-wrap: wrap;
+        flex-wrap: nowrap;
         align-items: center;
         justify-content: flex-start;
-        gap: calc(var(--otm-spacing) * 0.35);
-        margin-block: 0 calc(var(--otm-spacing) * 0.65);
-        padding: calc(var(--otm-spacing) * 0.35) calc(var(--otm-spacing) * 0.55);
-        border: var(--otm-border-width) solid var(--otm-muted-border-color);
-        border-radius: var(--otm-border-radius);
-        background-color: var(--plurnk-working-surface);
+        gap: 0.3rem;
+        margin-block: 0 0.25rem;
+        padding: 0.2rem 0;
+        overflow-x: auto;
+        scrollbar-width: none;
     }
 
     #workspace-settings [data-scope-sep] {
@@ -142,6 +143,7 @@
 
     #workspace-settings [data-scope-segment]:not([hidden]) {
         display: inline-flex;
+        flex: 0 0 auto;
         align-items: stretch;
         min-inline-size: 0;
         max-inline-size: 100%;
@@ -149,22 +151,23 @@
 
     #workspace-settings [data-scope-link]:not([hidden]) {
         display: inline-flex;
+        flex: 0 0 auto;
         align-items: center;
-        gap: 0.35ch;
+        gap: 0.3rem;
         min-inline-size: 0;
-        min-block-size: 2.5rem;
-        padding: calc(var(--otm-form-element-spacing-block) * 0.35) calc(var(--otm-form-element-spacing-inline) * 0.65);
+        min-block-size: 2rem;
+        padding: 0.2rem 0.6rem;
         border: var(--otm-border-width) solid var(--otm-muted-border-color);
         border-radius: var(--otm-border-radius);
         background-color: var(--otm-card-background-color);
         color: var(--otm-color);
-        font-size: 0.875em;
+        font-size: 0.85rem;
         text-decoration: none;
         white-space: nowrap;
     }
 
     #workspace-settings [data-scope-link]:is(:hover, :focus-visible) {
-        background-color: var(--plurnk-working-surface);
+        background-color: var(--plurnk-surface-hover);
         text-decoration: none;
     }
 
@@ -178,7 +181,8 @@
     #workspace-settings [data-scope-segment][data-scope-active="true"] > [data-scope-link] {
         border-color: var(--otm-primary);
         background-color: var(--plurnk-user-surface);
-        font-weight: 700;
+        color: var(--otm-color);
+        font-weight: 600;
     }
 
     #workspace-settings [data-scope-segment]:has(> [data-scope-link]:not([hidden])) > [data-scope-link] {
@@ -188,14 +192,14 @@
 
     #workspace-settings :is([data-scope-workspace-select], [data-scope-session-select]) {
         inline-size: auto;
-        max-inline-size: min(20rem, 100%);
-        min-block-size: 2.5rem;
+        max-inline-size: min(16rem, 60vw);
+        min-block-size: 2rem;
         margin: 0;
-        padding: calc(var(--otm-form-element-spacing-block) * 0.35) 1.85rem calc(var(--otm-form-element-spacing-block) * 0.35) calc(var(--otm-form-element-spacing-inline) * 0.65);
+        padding: 0.2rem 1.75rem 0.2rem 0.6rem;
         overflow: hidden;
         border-color: var(--otm-muted-border-color);
         background-color: var(--otm-card-background-color);
-        font-size: 0.875em;
+        font-size: 0.85rem;
         text-align: start;
         text-overflow: ellipsis;
         cursor: pointer;
@@ -207,9 +211,9 @@
     }
 
     #workspace-settings [data-scope-segment]:has(> [data-scope-link]:not([hidden])) > :is([data-scope-workspace-select], [data-scope-session-select]) {
-        inline-size: 2.25rem;
-        min-inline-size: 2.25rem;
-        max-inline-size: 2.25rem;
+        inline-size: 2rem;
+        min-inline-size: 2rem;
+        max-inline-size: 2rem;
         margin-inline-start: calc(var(--otm-border-width) * -1);
         padding: 0;
         border-start-start-radius: 0;
@@ -405,12 +409,12 @@
         font-size: 0.85em;
     }
 
-    #workspace-settings :is([data-settings-nav], [data-service-subnav]) {
-        border-block-end: var(--otm-border-width) solid var(--otm-muted-border-color);
+    #workspace-settings [data-service-subnav-wrap] {
+        margin-block: 0 0.85rem;
     }
 
-    #workspace-settings [data-settings-nav] {
-        margin-block-end: calc(var(--otm-spacing) * 0.75);
+    #workspace-settings [data-service-subnav] {
+        border-block-end: var(--otm-border-width) solid var(--otm-muted-border-color);
     }
 
     #workspace-settings [data-settings-nav] > li:has(> [data-settings-section="help"]) {
@@ -419,35 +423,25 @@
 
     #workspace-settings :is([data-settings-nav], [data-service-subnav]) a {
         min-block-size: 2.5rem;
-        border-block-end: calc(var(--otm-border-width) * 2) solid transparent;
+        margin-block-end: calc(var(--otm-border-width) * -1);
+        border-block-end: 2px solid transparent;
         text-decoration: none;
     }
 
     #workspace-settings :is([data-settings-nav], [data-service-subnav]) a[aria-current="page"] {
         border-block-end-color: var(--otm-primary);
-        font-weight: 700;
+        color: var(--otm-color);
+        font-weight: 600;
     }
 
     #workspace-settings :is([data-settings-nav], [data-service-subnav]) a:is(:hover, :focus-visible) {
-        text-decoration: underline;
+        color: var(--otm-color);
+        text-decoration: none;
     }
 
-    /* {§web-workspace-settings} Render terse touch-friendly emoji-only sub-tabs (and compact top tabs) below 48rem while preserving accessible link names. */
+    /* {§web-workspace-settings} Below 48rem, fold redundant brand mark to sr-only and keep scrollable labeled tabs touch-friendly. */
     @media (width <= 48rem) {
-        #workspace-settings [data-settings-nav] a {
-            padding-inline: calc(var(--otm-spacing) * 0.45);
-        }
-
-        #workspace-settings [data-service-subnav] a {
-            position: relative;
-            justify-content: center;
-            gap: 0;
-            min-inline-size: 2.5rem;
-            min-block-size: 2.5rem;
-            padding-inline: calc(var(--otm-spacing) * 0.45);
-        }
-
-        #workspace-settings [data-service-subnav] [data-tab-label] {
+        #workspace-settings > header[data-settings-chrome] > h1 {
             position: absolute;
             inline-size: 1px;
             block-size: 1px;
@@ -457,6 +451,14 @@
             clip-path: inset(50%);
             white-space: nowrap;
             border: 0;
+        }
+
+        #workspace-settings > header[data-settings-chrome] {
+            gap: 0.25rem;
+        }
+
+        #workspace-settings :is([data-settings-nav], [data-service-subnav]) a {
+            padding-inline: 0.55rem;
         }
 
         #workspace-settings :is(td[data-text="env-status"], [data-env-value-display], [data-provider-status-cell]) {
@@ -472,18 +474,17 @@
     [data-panel-toolbar] {
         display: flex;
         flex-wrap: wrap;
-        align-items: center;
+        align-items: baseline;
         justify-content: space-between;
-        gap: calc(var(--otm-spacing) * 0.65);
-        margin-block: 0 var(--otm-spacing);
+        gap: 0.5rem;
+        margin-block: 0 0.75rem;
     }
 
     [data-panel-toolbar] > :where(h2) {
-        display: inline-flex;
-        align-items: center;
-        gap: 0.5ch;
         margin: 0;
-        font-size: 1.05rem;
+        font-size: 1.125rem;
+        font-weight: 600;
+        letter-spacing: -0.01em;
     }
 
     #workspace-settings [data-model-modalities] {

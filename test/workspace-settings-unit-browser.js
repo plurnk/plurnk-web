@@ -2059,25 +2059,28 @@ export default async function verifyWorkspaceSettingsUnit(t) {
                         "text-only model omits modality badges entirely",
                     );
                     assert.equal(
-                        await modelsPanel.locator("h2 [data-panel-glyph]").textContent(),
-                        "🎲",
-                        "Models panel h2 displays leading 🎲 glyph",
+                        await modelsPanel.locator("h2").textContent(),
+                        "Models",
+                        "Models panel h2 displays crisp text heading without decorative emoji clutter",
                     );
                     await page.setViewportSize({ width: 375, height: 812 });
-                    const mobileModelsTab = page.locator("#workspace-settings [data-service-subnav]").getByRole("link", { name: /Models/u });
+                    const mobileModelsTab = page.locator("#workspace-settings [data-service-subnav]").getByRole("link", { name: "Models", exact: true });
                     const mobileTabMetrics = await mobileModelsTab.evaluate((el) => {
                         const rect = el.getBoundingClientRect();
                         const label = el.querySelector("[data-tab-label]");
                         const labelRect = label ? label.getBoundingClientRect() : null;
+                        const scopeRect = document.querySelector("#workspace-settings [data-service-scope-bar]")?.getBoundingClientRect();
                         return {
                             width: rect.width,
                             height: rect.height,
                             labelWidth: labelRect ? labelRect.width : -1,
                             labelHeight: labelRect ? labelRect.height : -1,
+                            scopeHeight: scopeRect ? scopeRect.height : 999,
                         };
                     });
                     assert.ok(mobileTabMetrics.width >= 40 && mobileTabMetrics.height >= 40, `mobile Settings tab has touch-friendly >=40px target (${JSON.stringify(mobileTabMetrics)})`);
-                    assert.ok(mobileTabMetrics.labelWidth <= 1 && mobileTabMetrics.labelHeight <= 1, `mobile Settings tab visually clips label to emoji-only pill (${JSON.stringify(mobileTabMetrics)})`);
+                    assert.ok(mobileTabMetrics.labelWidth > 20 && mobileTabMetrics.labelHeight > 10, `mobile Settings sub-tab preserves readable visible label instead of mystery emoji-only pill (${JSON.stringify(mobileTabMetrics)})`);
+                    assert.ok(mobileTabMetrics.scopeHeight < 52, `mobile scope breadcrumb stays on a single horizontal row (${JSON.stringify(mobileTabMetrics)})`);
                     await page.setViewportSize({ width: 1280, height: 800 });
                     await catalogSearch.fill("");
                     await page.waitForFunction(() => document.querySelector('#workspace-settings [data-settings-panel="models"] [data-text="model-total"]')?.textContent === "120");

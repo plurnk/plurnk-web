@@ -207,7 +207,7 @@ export async function createWorkspaceSettingsController(article, getContext, {
         const choices = [
             {
                 value: "",
-                label: hasBoundWs ? "▾" : "☁️ Select workspace…",
+                label: hasBoundWs ? "▾" : "Workspace…",
                 hidden: hasBoundWs,
                 disabled: !hasBoundWs,
             },
@@ -248,7 +248,7 @@ export async function createWorkspaceSettingsController(article, getContext, {
         const choices = [
             {
                 value: "",
-                label: hasBoundSess ? "▾" : "💬 Select session…",
+                label: hasBoundSess ? "▾" : "Session…",
                 hidden: hasBoundSess,
                 disabled: !hasBoundSess,
             },
@@ -593,19 +593,9 @@ export async function createWorkspaceSettingsController(article, getContext, {
             navigateClose();
         });
 
-        const settingsMain = article.closest('main[data-page="settings"]');
-        const offBackdrop = on.target(document, "click", (event) => {
-            if (!(event instanceof MouseEvent) || event.button !== 0 || event.defaultPrevented) return;
-            if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-            if (settingsMain && event.target === settingsMain) {
-                navigateClose();
-            }
-        });
-
         on.target(getContext().signal, "abort", () => {
             offPolicy();
             offEscape();
-            offBackdrop();
             sessionController?.dispose();
             modelsHelpAboutController?.dispose();
             familiesEnvController?.dispose();
@@ -822,14 +812,7 @@ export default async function observeWorkspaceSettings(main) {
                 if (!sec) continue;
                 const nextHref = subtabHref(sec, resolvedScope, scopeCtx) ?? `/settings/${sec}`;
                 if (subLink.getAttribute("href") !== nextHref) subLink.setAttribute("href", nextHref);
-                if (sec === "workspaces" && marker?.icon) {
-                    the(subLink, { "subtab-workspace-glyph": marker.icon });
-                }
             }
-        }
-        const wsHeading = $(article, '[data-settings-panel="workspaces"] h2');
-        if (wsHeading instanceof HTMLElement && marker?.icon) {
-            the(wsHeading, "panel-workspace-glyph", marker.icon);
         }
 
         const backLink = $("[data-settings-back]");
