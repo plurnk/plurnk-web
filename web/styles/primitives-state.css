@@ -1,73 +1,80 @@
 @layer state {
-    /* {§web-document} {§web-workspace-settings} Shared zero-class UI primitives: button tones, badges, toolbars, pagination, and responsive entity lists. */
+    /* {§web-document} {§web-workspace-settings} Shared semantic UI primitives: contextual action hierarchy, badges, toolbars, pagination, and responsive entity lists. */
 
-    /* 1. Four-tier semantic button grammar (Primary is OTM default; Secondary, Quiet, and Danger override here). */
-    :is(button, a)[data-tone="secondary"] {
-        --otm-primary-background: var(--otm-secondary-background);
-        --otm-primary-hover-background: var(--otm-secondary-hover-background);
-        --otm-primary-inverse: var(--otm-secondary-inverse);
-        --otm-primary-focus: var(--otm-secondary-focus);
-
-        border-color: var(--plurnk-secondary-border);
-        color: var(--otm-secondary-inverse);
-    }
-
-    :is(button, a)[data-tone="secondary"]:is(:hover, :active) {
-        border-color: var(--otm-muted-color);
-        color: var(--otm-secondary-inverse);
-    }
-
-    :is(button, a)[data-tone="quiet"] {
-        --otm-primary-background: transparent;
-        --otm-primary-hover-background: var(--plurnk-surface-hover);
-        --otm-primary-inverse: var(--otm-color);
-        --otm-primary-focus: var(--otm-secondary-focus);
-
-        border-color: var(--plurnk-quiet-border);
-        color: var(--otm-color);
-    }
-
-    :is(button, a)[data-tone="quiet"]:is(:hover, :active) {
-        border-color: var(--otm-muted-color);
-        color: var(--otm-color);
-    }
-
-    button[data-tone="danger"] {
-        --otm-primary-background: transparent;
-        --otm-primary-hover-background: var(--plurnk-danger-hover-bg);
-        --otm-primary-inverse: var(--plurnk-danger-ink);
-        --otm-primary-focus: var(--plurnk-danger-focus);
-
-        border-color: var(--plurnk-danger-border);
-        color: var(--plurnk-danger-ink);
-    }
-
-    button[data-tone="danger"]:is(:hover, :active) {
-        border-color: var(--plurnk-danger-hover-border);
-        color: var(--plurnk-danger-ink);
-    }
-
-    a[data-tone] {
+    /* 1. Contextual & domain-semantic action hierarchy built on OTM 0.17.0 native <button type> + --otm-secondary-* / --otm-danger-* tokens. */
+    a[data-create-cancel] {
         display: inline-flex;
         align-items: center;
         justify-content: center;
         gap: 0.4rem;
         padding-block: var(--otm-form-element-spacing-block);
         padding-inline: var(--otm-form-element-spacing-inline);
-        border: var(--otm-border-width) solid var(--plurnk-quiet-border);
+        border: var(--otm-border-width) solid var(--otm-secondary-border);
         border-radius: var(--otm-border-radius);
-        background-color: var(--otm-primary-background);
+        background-color: transparent;
+        color: var(--otm-color);
         font-weight: 500;
         line-height: var(--otm-line-height);
         text-decoration: none;
     }
 
-    a[data-tone]:is(:hover, :focus-visible) {
-        background-color: var(--otm-primary-hover-background);
+    a[data-create-cancel]:is(:hover, :focus-visible) {
+        border-color: var(--otm-secondary-hover-border);
+        background-color: var(--plurnk-surface-hover);
+        color: var(--otm-color);
         text-decoration: none;
     }
 
-    :is(button, a)[data-size="sm"] {
+    button:is([data-schedule-add-step], [data-mcp-add-secret-row]),
+    [data-toolbar] > button {
+        flex: 0 0 auto;
+        inline-size: auto;
+        margin: 0;
+    }
+
+    button:is([data-schedule-add-step], [data-mcp-add-secret-row]) {
+        min-block-size: 2rem;
+        padding: 0.2rem 0.6rem;
+        font-size: 0.8125rem;
+        font-weight: 500;
+        line-height: 1.35;
+        white-space: nowrap;
+    }
+
+    button[type="button"]:is(
+        [data-schedule-cancel-edit],
+        [data-receipt-dismiss],
+        [data-step-up],
+        [data-step-down],
+        [data-step-duplicate],
+        [data-mcp-remove-secret-row]
+    ) {
+        --otm-secondary-background: transparent;
+        --otm-secondary-hover-background: var(--plurnk-surface-hover);
+    }
+
+    button[type="button"][data-step-remove] {
+        --otm-secondary-background: transparent;
+        --otm-secondary-hover-background: var(--otm-danger-hover-background);
+        --otm-secondary-border: var(--otm-danger-border);
+        --otm-secondary-hover-border: var(--otm-danger);
+        --otm-secondary: var(--otm-danger);
+        --otm-secondary-focus: var(--otm-danger-focus);
+    }
+
+    :is(
+        ul[data-entity-list],
+        [data-models-catalog-wrap] tbody,
+        [data-pagination] [data-page-controls],
+        [data-schedule-receipt],
+        [data-schedule-step] header,
+        [data-schedule-editing-banner],
+        [data-schedule-preview-controls],
+        [data-mcp-secret-row],
+        [data-mcp-configured-keys],
+        [data-candidate-rows],
+        form[data-inline-unarchive]
+    ) button {
         inline-size: auto;
         min-block-size: 2rem;
         margin: 0;
@@ -79,10 +86,100 @@
     }
 
     @media (width <= 48rem), (pointer: coarse) {
-        :is(button, a)[data-size="sm"] {
+        button:is([data-schedule-add-step], [data-mcp-add-secret-row]),
+        :is(
+            ul[data-entity-list],
+            [data-models-catalog-wrap] tbody,
+            [data-pagination] [data-page-controls],
+            [data-schedule-receipt],
+            [data-schedule-step] header,
+            [data-schedule-editing-banner],
+            [data-schedule-preview-controls],
+            [data-mcp-secret-row],
+            [data-mcp-configured-keys],
+            [data-candidate-rows],
+            form[data-inline-unarchive]
+        ) button {
             min-block-size: 2.35rem;
             padding: 0.3rem 0.7rem;
         }
+    }
+
+    button[type="submit"]:is(
+        [form="workspace-archive"],
+        [form="workspace-unarchive"],
+        [form="session-archive"],
+        [form="session-unarchive"],
+        [data-env-reset],
+        [data-provider-key-reset],
+        [data-live-submit]
+    ),
+    :is([data-family-discover-form], [data-models-search-form]) button[type="submit"] {
+        --otm-primary-background: var(--otm-secondary-background);
+        --otm-primary-hover-background: var(--otm-secondary-hover-background);
+        --otm-primary-inverse: var(--otm-secondary);
+        --otm-primary-focus: var(--otm-secondary-focus);
+
+        border-color: var(--otm-secondary-border);
+        color: var(--otm-secondary);
+    }
+
+    button[type="submit"]:is([data-family-remove], [data-model-remove-alias], [data-env-unset]),
+    [data-mcp-secret-unset-form] button[type="submit"] {
+        --otm-primary-background: transparent;
+        --otm-primary-hover-background: var(--otm-danger-hover-background);
+        --otm-primary-inverse: var(--otm-danger);
+        --otm-primary-focus: var(--otm-danger-focus);
+
+        border-color: var(--otm-danger-border);
+        color: var(--otm-danger);
+    }
+
+    button[type="submit"]:is(
+        [form="workspace-archive"],
+        [form="workspace-unarchive"],
+        [form="session-archive"],
+        [form="session-unarchive"],
+        [data-env-reset],
+        [data-provider-key-reset],
+        [data-live-submit]
+    ):is(:hover, :active),
+    :is([data-family-discover-form], [data-models-search-form]) button[type="submit"]:is(:hover, :active) {
+        border-color: var(--otm-secondary-hover-border);
+        color: var(--otm-secondary);
+    }
+
+    button[type="submit"]:is([data-family-remove], [data-model-remove-alias], [data-env-unset]):is(:hover, :active),
+    [data-mcp-secret-unset-form] button[type="submit"]:is(:hover, :active) {
+        border-color: var(--otm-danger);
+        color: var(--otm-danger);
+    }
+
+    :is(
+        ul[data-entity-list] [data-entity-actions],
+        [data-provider-key-actions],
+        [data-models-catalog-wrap] tbody,
+        [data-candidate-add-form],
+        form[data-inline-unarchive]
+    ) button[type="submit"]:not([data-env-reset], [data-provider-key-reset], [data-family-remove], [data-model-remove-alias], [data-env-unset]) {
+        --otm-primary-background: transparent;
+        --otm-primary-hover-background: var(--plurnk-surface-hover);
+        --otm-primary-inverse: var(--otm-color);
+        --otm-primary-focus: var(--otm-secondary-focus);
+
+        border-color: var(--otm-secondary-border);
+        color: var(--otm-color);
+    }
+
+    :is(
+        ul[data-entity-list] [data-entity-actions],
+        [data-provider-key-actions],
+        [data-models-catalog-wrap] tbody,
+        [data-candidate-add-form],
+        form[data-inline-unarchive]
+    ) button[type="submit"]:not([data-env-reset], [data-provider-key-reset], [data-family-remove], [data-model-remove-alias], [data-env-unset]):is(:hover, :active) {
+        border-color: var(--otm-secondary-hover-border);
+        color: var(--otm-color);
     }
 
     /* 2. Semantic status badges. */
@@ -171,12 +268,6 @@
     }
 
     [data-toolbar] > label > input[type="checkbox"] {
-        margin: 0;
-    }
-
-    [data-toolbar] > button {
-        flex: 0 0 auto;
-        inline-size: auto;
         margin: 0;
     }
 

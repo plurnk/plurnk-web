@@ -160,9 +160,11 @@
     }
 
     button[data-jump-bottom] {
-        --otm-primary-background: var(--otm-card-background-color);
-        --otm-primary-hover-background: var(--plurnk-working-surface);
-        --otm-primary-inverse: var(--otm-primary);
+        --otm-secondary-background: var(--otm-card-background-color);
+        --otm-secondary-hover-background: var(--plurnk-working-surface);
+        --otm-secondary-border: var(--otm-primary);
+        --otm-secondary-hover-border: var(--otm-primary);
+        --otm-secondary: var(--otm-primary);
 
         display: inline-flex;
         align-items: center;

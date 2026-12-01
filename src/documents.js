@@ -375,7 +375,7 @@ export default class Documents {
                 + '<fieldset data-bind="disabled:ws-settings-busy">'
                 + '<input type="text" name="name" value="" placeholder="Workspace name (optional)" aria-label="Workspace name" autocomplete="off" spellcheck="false">'
                 + projectControls
-                + '<footer><a href="/settings/service" data-create-cancel data-tone="quiet" data-i18n="cancel">Cancel</a><button type="submit" data-i18n="create-workspace">Create workspace</button></footer>'
+                + '<footer><a href="/settings/service" data-create-cancel data-i18n="cancel">Cancel</a><button type="submit" data-i18n="create-workspace">Create workspace</button></footer>'
                 + "</fieldset></form>"
                 + "</section>";
         }
@@ -386,7 +386,7 @@ export default class Documents {
             + `<input type="hidden" name="workspace" value="${escapeHtml(workspaceName)}" data-bind="value:workspace-name">`
             + `<input type="hidden" name="session" value="${escapeHtml(sessionName)}" data-bind="value:active-session-name">`
             + `<input type="text" name="name" value="${escapeHtml(workspaceName)}" placeholder="Workspace name" aria-label="Rename workspace" required>`
-            + '<footer><button type="submit" form="workspace-archive" data-workspace-archive-btn data-tone="secondary" data-i18n="archive">Archive</button><button type="submit" form="workspace-unarchive" data-workspace-unarchive-btn data-tone="secondary" hidden data-i18n="unarchive">Unarchive</button><button type="submit" data-i18n="rename">Rename</button></footer>'
+            + '<footer><button type="submit" form="workspace-archive" data-workspace-archive-btn data-i18n="archive">Archive</button><button type="submit" form="workspace-unarchive" data-workspace-unarchive-btn hidden data-i18n="unarchive">Unarchive</button><button type="submit" data-i18n="rename">Rename</button></footer>'
             + "</form>"
             + '<form id="workspace-archive" data-workspace-archive-form>'
             + `<input type="hidden" name="workspace" value="${escapeHtml(workspaceName)}" data-bind="value:workspace-name">`
@@ -427,7 +427,7 @@ export default class Documents {
                 + `<input type="hidden" name="workspace" value="${escapeHtml(workspaceName)}" data-bind="value:workspace-name">`
                 + '<input type="text" name="name" value="" placeholder="Session name (optional)" aria-label="Session name" autocomplete="off" spellcheck="false">'
                 + '<input type="text" name="title" value="" placeholder="Session title (optional)" aria-label="Session title" autocomplete="off">'
-                + `<footer><a href="${escapeHtml(cancelHref)}" data-create-cancel data-tone="quiet" data-i18n="cancel">Cancel</a><button type="submit" data-i18n="create-session">Create session</button></footer>`
+                + `<footer><a href="${escapeHtml(cancelHref)}" data-create-cancel data-i18n="cancel">Cancel</a><button type="submit" data-i18n="create-session">Create session</button></footer>`
                 + "</fieldset></form>"
                 + "</section>";
         }
@@ -438,7 +438,7 @@ export default class Documents {
             + `<input type="hidden" name="workspace" value="${escapeHtml(workspaceName)}" data-bind="value:workspace-name">`
             + `<input type="hidden" name="session" value="${escapeHtml(sessionName)}" data-bind="value:active-session-name">`
             + '<input type="text" name="title" value="" placeholder="Session title" aria-label="Session title" autocomplete="off" required>'
-            + '<footer><button type="submit" form="session-archive" data-session-archive-btn data-tone="secondary" data-i18n="archive">Archive</button><button type="submit" form="session-unarchive" data-session-unarchive-btn data-tone="secondary" hidden data-i18n="unarchive">Unarchive</button><button type="button" data-session-fork data-tone="secondary" data-i18n="fork">Fork</button><button type="submit" data-i18n="save-title">Save title</button></footer>'
+            + '<footer><button type="submit" form="session-archive" data-session-archive-btn data-i18n="archive">Archive</button><button type="submit" form="session-unarchive" data-session-unarchive-btn hidden data-i18n="unarchive">Unarchive</button><button type="button" data-session-fork data-i18n="fork">Fork</button><button type="submit" data-i18n="save-title">Save title</button></footer>'
             + "</form>"
             + '<form id="session-archive" data-session-archive-form>'
             + `<input type="hidden" name="workspace" value="${escapeHtml(workspaceName)}" data-bind="value:workspace-name">`

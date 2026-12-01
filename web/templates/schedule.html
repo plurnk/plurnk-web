@@ -12,7 +12,7 @@
                     <p data-schedule-editing-banner>
                         <strong data-i18n="ws-settings-editing-schedule">Editing schedule:</strong>
                         <code data-text="schedule-editing-alias"></code>
-                        <button type="button" data-schedule-cancel-edit data-tone="quiet" data-size="sm" data-i18n="cancel">Cancel</button>
+                        <button type="button" data-schedule-cancel-edit data-i18n="cancel">Cancel</button>
                     </p>
                     <div data-schedule-identity-grid>
                         <label>
@@ -112,7 +112,7 @@
                                     <option value="false" data-i18n="ws-settings-catchup-off">Skip missed</option>
                                 </select>
                             </label>
-                            <button type="button" data-schedule-preview-btn data-tone="secondary" data-size="sm" data-i18n="ws-settings-preview-rule">Preview</button>
+                            <button type="button" data-schedule-preview-btn data-i18n="ws-settings-preview-rule">Preview</button>
                         </div>
                     </div>
                     <div data-schedule-prompt-fields>
@@ -139,12 +139,12 @@
                     <div data-schedule-run-fields>
                         <div data-schedule-steps-header>
                             <strong data-i18n="ws-settings-schedule-steps-heading">Tool steps (executed sequentially in _plurnk)</strong>
-                            <button type="button" data-schedule-add-step data-tone="secondary" data-size="sm" data-i18n="ws-settings-schedule-add-step">+ Add step</button>
+                            <button type="button" data-schedule-add-step data-i18n="ws-settings-schedule-add-step">+ Add step</button>
                         </div>
                         <ol data-schedule-steps-list></ol>
                     </div>
                     <footer>
-                        <button type="button" data-schedule-reset data-tone="secondary" data-i18n="ws-settings-schedule-reset">Reset</button>
+                        <button type="button" data-schedule-reset data-i18n="ws-settings-schedule-reset">Reset</button>
                         <button type="submit" data-i18n="ws-settings-save-schedule">Save schedule</button>
                     </footer>
                 </fieldset>
@@ -159,8 +159,8 @@
                     <small data-text="receipt-meta"></small>
                 </p>
                 <div data-receipt-header-actions>
-                    <button type="button" data-receipt-reopen data-tone="secondary" data-size="sm" hidden data-i18n="ws-settings-schedule-reopen">Reopen</button>
-                    <button type="button" data-receipt-dismiss data-tone="quiet" data-size="sm" aria-label="Dismiss receipt" data-i18n="dismiss">Dismiss</button>
+                    <button type="button" data-receipt-reopen hidden data-i18n="ws-settings-schedule-reopen">Reopen</button>
+                    <button type="button" data-receipt-dismiss aria-label="Dismiss receipt" data-i18n="dismiss">Dismiss</button>
                 </div>
             </header>
             <p data-receipt-summary data-text="receipt-summary"></p>
@@ -202,14 +202,14 @@
                     <form data-schedule-row-form>
                         <fieldset data-bind="disabled:ws-settings-busy">
                             <input type="hidden" name="alias" data-bind="value:sched-alias">
-                            <button type="submit" name="operation" value="run" data-schedule-run data-tone="quiet" data-size="sm" data-i18n="ws-settings-schedule-run-now">Run now</button>
-                            <button type="submit" name="operation" value="edit" data-schedule-edit data-tone="quiet" data-size="sm" data-i18n="edit">Edit</button>
-                            <button type="submit" name="operation" value="done" data-schedule-mark-done data-tone="quiet" data-size="sm" data-i18n="ws-settings-schedule-done">Done</button>
-                            <button type="submit" name="operation" value="reopen" data-schedule-reopen data-tone="quiet" data-size="sm" data-i18n="ws-settings-schedule-reopen">Reopen</button>
-                            <button type="submit" name="operation" value="enable" data-family-enable data-tone="quiet" data-size="sm" data-i18n="env-enable">Enable</button>
-                            <button type="submit" name="operation" value="enable" data-family-retry data-tone="quiet" data-size="sm" data-i18n="retry-body">Retry</button>
-                            <button type="submit" name="operation" value="disable" data-family-disable data-tone="quiet" data-size="sm" data-i18n="env-disable">Disable</button>
-                            <button type="submit" name="operation" value="remove" data-family-remove data-tone="danger" data-size="sm" data-i18n="ws-settings-remove">Remove</button>
+                            <button type="submit" name="operation" value="run" data-schedule-run data-i18n="ws-settings-schedule-run-now">Run now</button>
+                            <button type="submit" name="operation" value="edit" data-schedule-edit data-i18n="edit">Edit</button>
+                            <button type="submit" name="operation" value="done" data-schedule-mark-done data-i18n="ws-settings-schedule-done">Done</button>
+                            <button type="submit" name="operation" value="reopen" data-schedule-reopen data-i18n="ws-settings-schedule-reopen">Reopen</button>
+                            <button type="submit" name="operation" value="enable" data-family-enable data-i18n="env-enable">Enable</button>
+                            <button type="submit" name="operation" value="enable" data-family-retry data-i18n="retry-body">Retry</button>
+                            <button type="submit" name="operation" value="disable" data-family-disable data-i18n="env-disable">Disable</button>
+                            <button type="submit" name="operation" value="remove" data-family-remove data-i18n="ws-settings-remove">Remove</button>
                         </fieldset>
                     </form>
                 </div>
@@ -222,10 +222,10 @@
         <header data-step-header>
             <strong data-text="step-number">Step 1</strong>
             <div data-step-controls>
-                <button type="button" data-step-up data-tone="quiet" data-size="sm" aria-label="Move step up" title="Move up">↑</button>
-                <button type="button" data-step-down data-tone="quiet" data-size="sm" aria-label="Move step down" title="Move down">↓</button>
-                <button type="button" data-step-duplicate data-tone="quiet" data-size="sm" data-i18n="ws-settings-step-duplicate">Duplicate</button>
-                <button type="button" data-step-remove data-tone="danger" data-size="sm" data-i18n="ws-settings-remove">Remove</button>
+                <button type="button" data-step-up aria-label="Move step up" title="Move up">↑</button>
+                <button type="button" data-step-down aria-label="Move step down" title="Move down">↓</button>
+                <button type="button" data-step-duplicate data-i18n="ws-settings-step-duplicate">Duplicate</button>
+                <button type="button" data-step-remove data-i18n="ws-settings-remove">Remove</button>
             </div>
         </header>
         <div data-step-tool-grid>

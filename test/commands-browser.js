@@ -93,8 +93,12 @@ export default async function verifyCommands(t) {
                         await page.emulateMedia({ colorScheme });
                         assert.equal(await stop.evaluate((button) => {
                             const style = getComputedStyle(button);
-                            return ["background", "hover-background", "inverse", "focus"]
-                                .every((token) => style.getPropertyValue(`--otm-primary-${token}`).trim() === style.getPropertyValue(`--otm-secondary-${token}`).trim());
+                            return [
+                                ["--otm-primary-background", "--otm-secondary-background"],
+                                ["--otm-primary-hover-background", "--otm-secondary-hover-background"],
+                                ["--otm-primary-inverse", "--otm-secondary"],
+                                ["--otm-primary-focus", "--otm-secondary-focus"],
+                            ].every(([primary, secondary]) => style.getPropertyValue(primary).trim() === style.getPropertyValue(secondary).trim());
                         }), true, "Stop inherits the secondary control palette, including hover and focus");
                     }
                     for (const width of [320, 1280]) {
