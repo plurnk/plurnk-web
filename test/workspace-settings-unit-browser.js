@@ -1637,6 +1637,7 @@ export default async function verifyWorkspaceSettingsUnit(t) {
                     await page.goto(new URL("/settings/about?workspace=conversation", fixture.url).href);
                     await page.waitForURL((url) => new URL(url).pathname === "/settings/help" && new URL(url).hash === "#about");
                     await aboutPanel.waitFor({ state: "visible" });
+                    await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null);
 
                     // 2. Session mode (sessionName = "user"): `/personas list` navigates directly to /settings/personas?workspace=conversation&session=user (Workspace scope)
                     await page.goto(fixture.url);
@@ -2007,7 +2008,7 @@ export default async function verifyWorkspaceSettingsUnit(t) {
                     // Service entity tab (/settings/service) renders workspaces directory cleanly
                     await settingsArticle.locator('[data-service-subnav] a[data-settings-section="service"]').click();
                     await page.waitForURL((url) => new URL(url).pathname === "/settings/service");
-                    await page.waitForFunction(() => document.querySelectorAll("#workspace-settings [data-workspaces-rows] tr").length === 2);
+                    await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null && document.querySelectorAll("#workspace-settings [data-workspaces-rows] tr").length === 2);
 
                     // Drill down via dropdowns into Workspace › Environment -> Session › Environment (#user) and verify scope filtering, layout geometry, opt-in faded Show read-only, and inline override
                     await settingsArticle.locator("select[data-scope-workspace-select]").selectOption("conversation");

@@ -1071,21 +1071,27 @@ export default async function observeWorkspaceSettings(main) {
         syncNavigationLinks(currentWorkspaceName, sessionName);
     }
 
-    const controller = await createWorkspaceSettingsController(article, () => ({
-        workspaceId,
-        workspaceName: currentWorkspaceName,
-        sessionName,
-        hasProjectRoot,
-        signal: pageLifetime.signal,
-    }), {
-        activeSection,
-        initialQuery: queryParams.get("q") ?? "",
-        initialHelpFilter: queryParams.get("cmd") ?? "",
-        initialLoading: tracksInitialLoad,
-        openCreate,
-        preloadedWorkspaces,
-        preloadedSessions,
-    });
+    let controller;
+    try {
+        controller = await createWorkspaceSettingsController(article, () => ({
+            workspaceId,
+            workspaceName: currentWorkspaceName,
+            sessionName,
+            hasProjectRoot,
+            signal: pageLifetime.signal,
+        }), {
+            activeSection,
+            initialQuery: queryParams.get("q") ?? "",
+            initialHelpFilter: queryParams.get("cmd") ?? "",
+            initialLoading: tracksInitialLoad,
+            openCreate,
+            preloadedWorkspaces,
+            preloadedSessions,
+        });
+    } catch (error) {
+        if (pageLifetime.signal.aborted) return;
+        throw error;
+    }
     if (pageLifetime.signal.aborted) return;
 
     controller.open();
@@ -1093,15 +1099,21 @@ export default async function observeWorkspaceSettings(main) {
     if (activeSection === "search") {
         const searchPanel = $(article, '[data-settings-panel="search"]');
         if (searchPanel instanceof HTMLElement) {
-            const { default: observeOverview } = await import("./overview.js");
-            const overviewHandle = observeOverview(searchPanel, {
-                connectionTarget: main,
-                contextWorkspace: currentWorkspaceName,
-                contextSession: sessionName,
-            });
-            on.target(pageLifetime.signal, "abort", () => {
-                overviewHandle.dispose();
-            });
+            try {
+                const { default: observeOverview } = await import("./overview.js");
+                if (pageLifetime.signal.aborted) return;
+                const overviewHandle = observeOverview(searchPanel, {
+                    connectionTarget: main,
+                    contextWorkspace: currentWorkspaceName,
+                    contextSession: sessionName,
+                });
+                on.target(pageLifetime.signal, "abort", () => {
+                    overviewHandle.dispose();
+                });
+            } catch (error) {
+                if (pageLifetime.signal.aborted) return;
+                throw error;
+            }
         }
         return;
     }
