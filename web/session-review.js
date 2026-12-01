@@ -217,6 +217,7 @@ export default function reviewRequests(controls) {
         form,
         /** @param {readonly SessionGate[]} gates */
         present(gates) {
+            if (gates.length === 0 && current.length === 0) return "unsupported";
             current = gates;
             supported = gates.length > 0 && gates.every((gate) => {
                 if (gate.method === "session/request_permission") {

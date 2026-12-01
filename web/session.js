@@ -363,9 +363,11 @@ export default function observeSession(element, { main: suppliedMain = $("#main"
                         reconnect.reset();
                         if (passiveRetry) {
                             passiveRetry = false;
-                            if (agent.pendingGates.length === 0) review.present([]);
                         }
-                        if (!holding) connection("connected", "Connected");
+                        if (!holding) {
+                            if (agent.pendingGates.length === 0) review.present([]);
+                            connection("connected", "Connected");
+                        }
                     },
                     onSettled: ({ stopReason }) => {
                         terminal = stopReason !== "interrupt";
