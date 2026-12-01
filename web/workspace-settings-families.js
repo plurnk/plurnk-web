@@ -540,11 +540,7 @@ export function mountFamilyAndEnvSections(article, {
                     : typeof item.problem.title === "string" ? item.problem.title : "")
                 : "";
             const isSelectedSessionPersona = family === "personas" && scope === "session" && alias === currentSessionPersona;
-            const statusText = isSelectedSessionPersona
-                ? "active (selected)"
-                : problemDetail
-                    ? `${state}: ${problemDetail}`
-                    : state;
+            const statusText = isSelectedSessionPersona ? "active (selected)" : state;
             const badgeTone = isSelectedSessionPersona
                 ? "accent"
                 : state === "active"
@@ -582,6 +578,8 @@ export function mountFamilyAndEnvSections(article, {
                 "family-origin-detail": origin,
                 "family-summary": detailsText,
                 "family-details-full": detailsText || "—",
+                "family-has-problem": problemDetail ? "true" : "false",
+                "family-problem-detail": problemDetail,
                 "family-status": statusText,
                 "family-badge": badgeTone,
                 "family-removable": scope !== "session" && origin === scope ? "true" : "false",

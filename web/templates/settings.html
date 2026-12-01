@@ -69,7 +69,7 @@
                 </fieldset>
             </form>
             <details data-providers-disclosure hidden data-providers-count="0">
-                <summary><span aria-hidden="true">🔑</span> <span data-i18n="ws-settings-providers-heading">Providers &amp; API keys</span> <small data-text="providers-ready-summary"></small></summary>
+                <summary><span data-i18n="ws-settings-providers-heading">Providers &amp; API keys</span> <small data-text="providers-ready-summary"></small></summary>
                 <div data-providers-controls data-toolbar>
                     <input type="search" data-providers-filter data-bind="placeholder:providers-filter-placeholder" aria-label="Filter providers or env keys" placeholder="Search providers or env keys…" autocomplete="off" spellcheck="false">
                     <label data-providers-show-unconfigured-toggle>
@@ -447,7 +447,7 @@
     </li>
 </template>
 <template id="workspace-family-row">
-    <li data-otm-scope data-entity-item data-family-removable="true" data-family-state="active" data-family-auth="false" data-family-secrets-capable="false" data-family-session-usable="false">
+    <li data-otm-scope data-entity-item data-family-removable="true" data-family-state="active" data-family-auth="false" data-family-secrets-capable="false" data-family-session-usable="false" data-family-has-problem="false">
         <details data-entity-disclosure>
             <summary>
                 <span data-entity-primary>
@@ -466,6 +466,10 @@
                     <div>
                         <dt data-i18n="ws-settings-col-details">Details</dt>
                         <dd data-mono data-text="family-details-full"></dd>
+                    </div>
+                    <div data-family-problem-fact>
+                        <dt data-i18n="ws-settings-col-problem">Problem</dt>
+                        <dd data-text="family-problem-detail"></dd>
                     </div>
                 </dl>
                 <div data-entity-actions>

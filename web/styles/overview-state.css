@@ -1,12 +1,9 @@
 @layer state {
     /* {§web-session-directory} Directory entry lists, inline archive actions, excerpts, and identity layout. */
-    form[data-inline-unarchive],
-    form[data-inline-unarchive] > button {
+    form[data-inline-unarchive] {
         display: inline-flex;
         inline-size: auto;
         margin: 0 0 0 0.5ch;
-        padding: 0.1rem 0.45rem;
-        font-size: 0.85em;
     }
 
     ul:has(> [data-directory-entry]) {
@@ -63,10 +60,27 @@
         white-space: nowrap;
     }
 
+    [data-directory-entry="workspace"] > article > header > small {
+        color: var(--otm-muted-color);
+        font-family: var(--otm-font-family-monospace);
+    }
+
     [data-session-handle],
     [data-session-meta] > time[data-session-time] {
         color: var(--otm-muted-color);
+        font-family: var(--otm-font-family-monospace);
         font-size: 0.85em;
+        white-space: nowrap;
+    }
+
+    [data-session-meta] > time[data-session-time] {
+        font-variant-numeric: tabular-nums;
+    }
+
+    [data-session-handle],
+    [data-session-meta],
+    [data-session-identity] > small:is([data-session-gates], [data-session-children]) {
+        flex: 0 0 auto;
     }
 
     [data-session-meta] {
@@ -78,6 +92,18 @@
 
     [data-session-identity] > small:is([data-session-gates], [data-session-children]) {
         margin-inline-start: 0.35ch;
+        white-space: nowrap;
+    }
+
+    @media (width >= 36rem) {
+        :is(header, summary) > [data-session-identity] {
+            flex-wrap: nowrap;
+            gap: 0.5ch;
+        }
+
+        [data-session-link] {
+            max-inline-size: none;
+        }
     }
 
     /* {§web-session-directory} The directory and live statusline share one lifecycle vocabulary. */

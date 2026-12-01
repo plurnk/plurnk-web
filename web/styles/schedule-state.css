@@ -215,18 +215,19 @@
         border-color: var(--plurnk-diff-del-color);
     }
 
-    [data-schedule-receipt] :where(> header) {
+    [data-schedule-receipt] > header {
         display: flex;
         flex-wrap: wrap;
         align-items: center;
         justify-content: space-between;
         gap: calc(var(--otm-spacing) * 0.5);
-        margin-block-end: calc(var(--otm-spacing) * 0.45);
+        margin: 0 0 calc(var(--otm-spacing) * 0.45);
         padding: 0;
+        border-block-end: 0;
         background-color: transparent;
     }
 
-    [data-schedule-receipt] :where(> header > p) {
+    [data-schedule-receipt] > header > p {
         display: flex;
         flex-wrap: wrap;
         align-items: baseline;

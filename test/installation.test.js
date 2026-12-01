@@ -188,7 +188,7 @@ test("{§web-package} packed module on the candidate daemon", { timeout: 600_000
                                     scheme: root.colorScheme,
                                     padding: parseFloat(getComputedStyle(document.querySelector("main")).paddingTop),
                                     font: getComputedStyle(document.querySelector("main")).fontFamily,
-                                    sans: root.getPropertyValue("--otm-font-family-sans").trim(),
+                                    sans: root.getPropertyValue("--otm-font-family").trim(),
                                     codeFont,
                                     monospace: root.getPropertyValue("--otm-font-family-monospace").trim(),
                                 };

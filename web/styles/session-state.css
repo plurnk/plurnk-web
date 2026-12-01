@@ -132,6 +132,8 @@
         gap: calc(var(--otm-spacing) * 0.65);
         min-inline-size: 0;
         margin-inline-start: auto;
+        font-family: var(--otm-font-family-monospace);
+        font-variant-numeric: tabular-nums;
     }
 
     #session-status [data-status-line] {

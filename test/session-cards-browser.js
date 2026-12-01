@@ -412,6 +412,17 @@ export default async function verifySessionCards(t) {
                 assert.equal(await cardHead("parent").locator("time[data-session-time]").textContent(), "2m ago");
                 assert.equal(await cardHead("done").locator("time[data-session-time]").textContent(), "just now");
                 assert.equal(await cardHead("done").locator("[data-session-excerpt]").textContent(), "Delivered reply preview…");
+                const identityGeom = await cardHead("done").evaluate((el) => {
+                    const headline = el.querySelector("[data-session-headline]")?.getBoundingClientRect();
+                    const handle = el.querySelector("[data-session-handle]")?.getBoundingClientRect();
+                    const time = el.querySelector("time[data-session-time]")?.getBoundingClientRect();
+                    return {
+                        aligned: Boolean(headline && handle && time && Math.abs(headline.top - handle.top) <= 6 && Math.abs(headline.top - time.top) <= 6),
+                        noOverflow: document.documentElement.scrollWidth <= innerWidth,
+                    };
+                });
+                assert.equal(identityGeom.aligned, true, "desktop session header aligns headline, #handle, and timestamp on one line");
+                assert.equal(identityGeom.noOverflow, true, "desktop directory page has zero horizontal overflow");
 
                 // Filter controls: status + live /acp loop-prompt search + archived inline Unarchive
                 await page.locator("#search-controls select[data-overview-scope]").selectOption("active");

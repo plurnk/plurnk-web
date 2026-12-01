@@ -60,6 +60,7 @@ test("{§web-build} development reloads HTML and hot-updates CSS without the dae
             "on_the_money/css/schemes/green",
             "./app-structure.css",
             "./app-style.css",
+            "./primitives-state.css",
             "./overview-state.css",
             "./conversation-state.css",
             "./session-state.css",
