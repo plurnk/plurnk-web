@@ -169,42 +169,53 @@
         </article>
         <div data-collection-bar-outlet></div>
         <p data-family-empty data-i18n="ws-settings-schedule-empty">No schedules or macros configured.</p>
-        <figure data-family-table-wrap>
-            <table>
-                <thead><tr>
-                    <th scope="col" data-i18n="ws-settings-col-alias">Alias</th>
-                    <th scope="col" data-i18n="ws-settings-col-schedule">Schedule</th>
-                    <th scope="col" data-i18n="ws-settings-col-target-steps">Action</th>
-                    <th scope="col" data-i18n="ws-settings-col-state">Status</th>
-                    <th scope="col" data-i18n="ws-settings-col-actions">Actions</th>
-                </tr></thead>
-                <tbody data-family-rows></tbody>
-            </table>
-        </figure>
+        <ul data-entity-list="disclosure" data-family-rows></ul>
     </section>
 </template>
 <template id="workspace-schedule-row">
-    <tr data-family-removable="true" data-family-state="active" data-schedule-obligation="open" data-schedule-can-run="true" data-schedule-row-kind="prompt">
-        <th scope="row"><code data-text="sched-alias">alias</code> <small data-schedule-kind-pill data-text="sched-kind">Prompt</small></th>
-        <td><span data-text="sched-rule-text"></span><small data-schedule-next-line data-text="sched-next"></small></td>
-        <td data-text="sched-action"></td>
-        <td><span data-text="sched-status">open</span><small data-schedule-fired-line data-text="sched-meta"></small></td>
-        <td>
-            <form data-schedule-row-form>
-                <fieldset data-bind="disabled:ws-settings-busy">
-                    <input type="hidden" name="alias" data-bind="value:sched-alias">
-                    <button type="submit" name="operation" value="run" data-schedule-run data-tone="quiet" data-size="sm" data-i18n="ws-settings-schedule-run-now">Run now</button>
-                    <button type="submit" name="operation" value="edit" data-schedule-edit data-tone="quiet" data-size="sm" data-i18n="edit">Edit</button>
-                    <button type="submit" name="operation" value="done" data-schedule-mark-done data-tone="quiet" data-size="sm" data-i18n="ws-settings-schedule-done">Done</button>
-                    <button type="submit" name="operation" value="reopen" data-schedule-reopen data-tone="quiet" data-size="sm" data-i18n="ws-settings-schedule-reopen">Reopen</button>
-                    <button type="submit" name="operation" value="enable" data-family-enable data-tone="quiet" data-size="sm" data-i18n="env-enable">Enable</button>
-                    <button type="submit" name="operation" value="enable" data-family-retry data-tone="quiet" data-size="sm" data-i18n="retry-body">Retry</button>
-                    <button type="submit" name="operation" value="disable" data-family-disable data-tone="quiet" data-size="sm" data-i18n="env-disable">Disable</button>
-                    <button type="submit" name="operation" value="remove" data-family-remove data-tone="danger" data-size="sm" data-i18n="ws-settings-remove">Remove</button>
-                </fieldset>
-            </form>
-        </td>
-    </tr>
+    <li data-otm-scope data-entity-item data-family-removable="true" data-family-state="active" data-schedule-obligation="open" data-schedule-can-run="true" data-schedule-row-kind="prompt">
+        <details data-entity-disclosure>
+            <summary>
+                <span data-entity-primary>
+                    <code data-text="sched-alias">alias</code>
+                    <span data-badge="muted" data-bind="data-badge:sched-kind-badge" data-schedule-kind-pill data-text="sched-kind">Prompt</span>
+                </span>
+                <span data-entity-subtitle><span data-text="sched-rule-text"></span> · <span data-text="sched-action"></span></span>
+                <span data-entity-status><span data-badge="ok" data-bind="data-badge:sched-status-badge" data-text="sched-status">open</span></span>
+            </summary>
+            <div data-entity-body>
+                <dl data-entity-facts>
+                    <div>
+                        <dt data-i18n="ws-settings-col-schedule">Schedule</dt>
+                        <dd><span data-text="sched-rule-detail"></span><small data-schedule-next-line data-text="sched-next"></small></dd>
+                    </div>
+                    <div>
+                        <dt data-i18n="ws-settings-col-target-steps">Action</dt>
+                        <dd data-text="sched-action-detail"></dd>
+                    </div>
+                    <div data-schedule-meta-fact>
+                        <dt data-i18n="ws-settings-col-state">Status</dt>
+                        <dd><span data-text="sched-status-detail">open</span><small data-schedule-fired-line data-text="sched-meta"></small></dd>
+                    </div>
+                </dl>
+                <div data-entity-actions>
+                    <form data-schedule-row-form>
+                        <fieldset data-bind="disabled:ws-settings-busy">
+                            <input type="hidden" name="alias" data-bind="value:sched-alias">
+                            <button type="submit" name="operation" value="run" data-schedule-run data-tone="quiet" data-size="sm" data-i18n="ws-settings-schedule-run-now">Run now</button>
+                            <button type="submit" name="operation" value="edit" data-schedule-edit data-tone="quiet" data-size="sm" data-i18n="edit">Edit</button>
+                            <button type="submit" name="operation" value="done" data-schedule-mark-done data-tone="quiet" data-size="sm" data-i18n="ws-settings-schedule-done">Done</button>
+                            <button type="submit" name="operation" value="reopen" data-schedule-reopen data-tone="quiet" data-size="sm" data-i18n="ws-settings-schedule-reopen">Reopen</button>
+                            <button type="submit" name="operation" value="enable" data-family-enable data-tone="quiet" data-size="sm" data-i18n="env-enable">Enable</button>
+                            <button type="submit" name="operation" value="enable" data-family-retry data-tone="quiet" data-size="sm" data-i18n="retry-body">Retry</button>
+                            <button type="submit" name="operation" value="disable" data-family-disable data-tone="quiet" data-size="sm" data-i18n="env-disable">Disable</button>
+                            <button type="submit" name="operation" value="remove" data-family-remove data-tone="danger" data-size="sm" data-i18n="ws-settings-remove">Remove</button>
+                        </fieldset>
+                    </form>
+                </div>
+            </div>
+        </details>
+    </li>
 </template>
 <template id="schedule-step-card">
     <li data-schedule-step>

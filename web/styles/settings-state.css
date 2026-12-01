@@ -256,40 +256,25 @@
         font-size: 0.9em;
     }
 
-    #workspace-settings [data-providers-wrap] {
-        margin: 0;
+    #workspace-settings [data-providers-rows] {
+        margin-block-end: 0;
     }
 
-    #workspace-settings [data-providers-wrap] > table {
-        margin: 0;
-    }
-
-    #workspace-settings [data-provider-title] {
-        display: flex;
-        flex-wrap: wrap;
-        align-items: baseline;
-        gap: 0.35ch 0.6ch;
-    }
-
-    #workspace-settings [data-provider-id-tag] {
+    #workspace-settings [data-provider-id-tag],
+    #workspace-settings [data-family-origin-pill],
+    #workspace-settings [data-alias-effort-meta] {
         color: var(--otm-muted-color);
+        font-size: 0.8rem;
         font-weight: 400;
     }
 
-    #workspace-settings tr[data-provider-ready="true"] [data-provider-status-cell] {
-        color: var(--otm-primary);
-        font-weight: 600;
-        white-space: nowrap;
-    }
-
-    #workspace-settings tr[data-provider-ready="false"] [data-provider-status-cell] {
-        color: var(--otm-muted-color);
-        font-size: 0.875em;
+    #workspace-settings [data-alias-effort-meta]::before {
+        content: " · " / "";
     }
 
     #workspace-settings [data-provider-keys] {
         display: grid;
-        gap: calc(var(--otm-spacing) * 0.35);
+        gap: 0.55rem;
         margin: 0;
         padding: 0;
         list-style: none;
@@ -297,7 +282,7 @@
 
     #workspace-settings [data-provider-key-item] {
         display: grid;
-        gap: calc(var(--otm-spacing) * 0.35);
+        gap: 0.4rem;
         margin: 0;
         list-style: none;
     }
@@ -307,16 +292,16 @@
         flex-wrap: wrap;
         align-items: center;
         justify-content: space-between;
-        gap: calc(var(--otm-spacing) * 0.35) calc(var(--otm-spacing) * 0.5);
+        gap: 0.4rem 0.65rem;
     }
 
     #workspace-settings [data-provider-key-meta] {
         display: inline-flex;
         flex-wrap: wrap;
         align-items: baseline;
-        gap: 0.35ch 0.55ch;
+        gap: 0.3rem 0.55rem;
         min-inline-size: 0;
-        font-size: 0.875em;
+        font-size: 0.875rem;
     }
 
     #workspace-settings [data-provider-key-meta] > small {
@@ -330,9 +315,9 @@
 
     #workspace-settings :is([data-provider-key-actions], [data-provider-key-form]) > fieldset {
         display: flex;
-        flex-wrap: nowrap;
+        flex-wrap: wrap;
         align-items: center;
-        gap: calc(var(--otm-spacing) * 0.35);
+        gap: 0.35rem;
         margin: 0;
         padding: 0;
     }
@@ -461,13 +446,86 @@
             padding-inline: 0.55rem;
         }
 
-        #workspace-settings :is(td[data-text="env-status"], [data-env-value-display], [data-provider-status-cell]) {
-            white-space: nowrap;
+        /* Responsive stacked cards for the comparative Model catalog numeric matrix below 48rem. */
+        #workspace-settings [data-models-catalog-wrap] > table,
+        #workspace-settings [data-models-catalog-wrap] tbody {
+            display: block;
         }
 
-        #workspace-settings :is([data-provider-title], [data-provider-key-summary], [data-provider-key-meta]) {
-            flex-wrap: nowrap;
+        #workspace-settings [data-models-catalog-wrap] thead {
+            position: absolute;
+            inline-size: 1px;
+            block-size: 1px;
+            padding: 0;
+            margin: -1px;
+            overflow: hidden;
+            clip-path: inset(50%);
             white-space: nowrap;
+            border: 0;
+        }
+
+        #workspace-settings [data-models-catalog-wrap] tbody > tr {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+            gap: 0.3rem 0.75rem;
+            margin-block-end: 0.6rem;
+            padding: 0.7rem 0.8rem;
+            border: var(--otm-border-width) solid var(--otm-muted-border-color);
+            border-radius: var(--otm-border-radius);
+            background-color: var(--otm-card-background-color);
+        }
+
+        #workspace-settings [data-models-catalog-wrap] :is(th, td) {
+            display: block;
+            padding: 0;
+            border: 0;
+            white-space: normal;
+        }
+
+        #workspace-settings [data-models-catalog-wrap] th[data-col="selector"] {
+            grid-column: 1 / -1;
+            overflow-wrap: anywhere;
+        }
+
+        #workspace-settings [data-models-catalog-wrap] td[data-col="name"] {
+            grid-column: 1 / -1;
+            color: var(--otm-muted-color);
+            font-size: 0.875rem;
+        }
+
+        #workspace-settings [data-models-catalog-wrap] td[data-col="context"] {
+            grid-column: 1;
+            text-align: start;
+            font-size: 0.85rem;
+        }
+
+        #workspace-settings [data-models-catalog-wrap] td[data-col="context"]::before {
+            content: "Context: ";
+            color: var(--otm-muted-color);
+            font-family: var(--otm-font-family-sans);
+            font-size: 0.8rem;
+        }
+
+        #workspace-settings [data-models-catalog-wrap] td[data-col="price"] {
+            grid-column: 2;
+            text-align: end;
+            font-size: 0.85rem;
+        }
+
+        #workspace-settings [data-models-catalog-wrap] td[data-col="price"]::before {
+            content: "Price: ";
+            color: var(--otm-muted-color);
+            font-family: var(--otm-font-family-sans);
+            font-size: 0.8rem;
+        }
+
+        #workspace-settings [data-models-catalog-wrap] td[data-col="actions"] {
+            grid-column: 1 / -1;
+            padding-block-start: 0.35rem;
+        }
+
+        #workspace-settings [data-models-catalog-wrap] [data-model-catalog-row-form] > fieldset {
+            flex-wrap: wrap;
         }
     }
 
@@ -678,57 +736,44 @@
         padding-block: calc(var(--otm-spacing) * 0.25);
     }
 
-    :is([data-family-row-form], [data-env-row-form], [data-model-alias-row-form], [data-model-catalog-row-form], [data-candidate-add-form], [data-workspace-row-form], [data-session-row-form]) {
+    :is([data-model-catalog-row-form], [data-candidate-add-form]) {
         margin: 0;
     }
 
-    :is([data-family-row-form], [data-env-row-form], [data-model-alias-row-form], [data-model-catalog-row-form], [data-candidate-add-form], [data-workspace-row-form], [data-session-row-form]) > :where(fieldset) {
+    :is([data-model-catalog-row-form], [data-candidate-add-form]) > :where(fieldset) {
         display: inline-flex;
         flex-wrap: nowrap;
         align-items: center;
-        gap: calc(var(--otm-spacing) * 0.35);
+        gap: 0.35rem;
         margin: 0;
         padding: 0;
     }
 
-    :is([data-family-row-form], [data-env-row-form], [data-model-alias-row-form], [data-model-catalog-row-form], [data-candidate-add-form], [data-workspace-row-form], [data-session-row-form]) :where(fieldset > button) {
-        flex: 0 0 auto;
-        inline-size: auto;
-        margin: 0;
-        padding: calc(var(--otm-form-element-spacing-block) * 0.35) calc(var(--otm-form-element-spacing-inline) * 0.6);
-        font-size: 0.875em;
+    #workspace-settings :where([data-models-catalog-wrap] th[scope="row"], [data-models-catalog-wrap] td[data-col="actions"]) {
         white-space: nowrap;
     }
 
-    #workspace-settings :where(td[data-text="family-summary"], td[data-text="sess-row-details"], [data-env-value-display]) {
-        overflow-wrap: anywhere;
-    }
-
-    #workspace-settings :where(th[scope="row"], td[data-text="family-origin"], td[data-text="ws-row-state"], td[data-text="sess-row-state"], td:has(> [data-family-row-form]), td:has(> [data-env-row-form]), td:has(> [data-model-alias-row-form]), td:has(> [data-model-catalog-row-form]), td:has(> [data-workspace-row-form]), td:has(> [data-session-row-form])) {
-        white-space: nowrap;
-    }
-
-    tr[data-model-session-usable="false"] :is([data-model-catalog-row-form], [data-model-alias-row-form]),
-    tr[data-ws-row-archived="false"] [data-ws-row-unarchive],
-    tr[data-ws-row-archived="true"] [data-ws-row-archive],
-    tr[data-sess-row-archived="false"] [data-sess-row-unarchive],
-    tr[data-sess-row-archived="true"] [data-sess-row-archive] {
+    :is(tr, li)[data-model-session-usable="false"] :is([data-model-catalog-row-form], [data-model-alias-row-form]),
+    li[data-ws-row-archived="false"] [data-ws-row-unarchive],
+    li[data-ws-row-archived="true"] [data-ws-row-archive],
+    li[data-sess-row-archived="false"] [data-sess-row-unarchive],
+    li[data-sess-row-archived="true"] [data-sess-row-archive] {
         display: none;
     }
 
-    tr:is([data-ws-row-current="true"], [data-sess-row-current="true"]) {
+    #workspace-settings [data-entity-list] > li:is([data-ws-row-current="true"], [data-sess-row-current="true"]) {
         background-color: var(--plurnk-user-surface);
-        font-weight: 700;
+        font-weight: 600;
     }
 
-    #workspace-settings [data-settings-panel="service"][data-collection-count="0"] > [data-workspaces-table-wrap],
+    #workspace-settings [data-settings-panel="service"][data-collection-count="0"] > [data-workspaces-rows],
     #workspace-settings [data-settings-panel="service"]:not([data-collection-count="0"]) > [data-workspaces-empty],
-    #workspace-settings [data-settings-panel="workspaces"][data-collection-count="0"] [data-sessions-table-wrap],
+    #workspace-settings [data-settings-panel="workspaces"][data-collection-count="0"] [data-sessions-rows],
     #workspace-settings [data-settings-panel="workspaces"]:not([data-collection-count="0"]) [data-sessions-empty] {
         display: none;
     }
 
-    #workspace-settings tr[data-env-readonly="true"] {
+    #workspace-settings li[data-env-readonly="true"] {
         opacity: 0.62;
     }
 
@@ -754,16 +799,16 @@
         display: flex;
         flex-wrap: wrap;
         align-items: center;
-        gap: calc(var(--otm-spacing) * 0.4);
+        gap: 0.45rem;
         margin: 0;
         padding: 0;
     }
 
     #workspace-settings [data-env-inline-form] > fieldset {
         display: flex;
-        flex-wrap: nowrap;
+        flex-wrap: wrap;
         align-items: center;
-        gap: calc(var(--otm-spacing) * 0.4);
+        gap: 0.35rem;
         margin: 0;
         padding: 0;
     }
@@ -772,16 +817,6 @@
         flex: 0 0 auto;
         inline-size: auto;
         margin: 0;
-    }
-
-    #workspace-settings [data-env-inline-form] > fieldset > button,
-    #workspace-settings :is([data-provider-key-actions], [data-provider-key-form]) > fieldset > button {
-        flex: 0 0 auto;
-        inline-size: auto;
-        margin: 0;
-        padding: calc(var(--otm-form-element-spacing-block) * 0.35) calc(var(--otm-form-element-spacing-inline) * 0.6);
-        font-size: 0.875em;
-        white-space: nowrap;
     }
 
     #workspace-settings [data-env-set-form] > fieldset > input[name] {
@@ -795,36 +830,48 @@
         flex: 1 1 10rem;
         inline-size: auto;
         min-inline-size: 7rem;
-        max-inline-size: 18rem;
+        max-inline-size: 20rem;
         margin: 0;
+        padding: 0.25rem 0.55rem;
+        font-size: 0.875rem;
+    }
+
+    @media (width >= 48rem) {
+        #workspace-settings li[data-env-editing="true"] > [data-env-value-cell] {
+            grid-column: 2 / -1;
+        }
+
+        #workspace-settings li[data-env-editing="true"] > :is([data-entity-status], [data-entity-actions]) {
+            display: none;
+        }
     }
 
     #workspace-settings [data-provider-key-form] > fieldset > input[data-provider-key-input] {
         flex: 1 1 12rem;
         inline-size: auto;
         min-inline-size: 8rem;
-        max-inline-size: 22rem;
+        max-inline-size: 24rem;
         margin: 0;
-        padding: calc(var(--otm-form-element-spacing-block) * 0.35) calc(var(--otm-form-element-spacing-inline) * 0.6);
-        font-size: 0.875em;
+        padding: 0.25rem 0.55rem;
+        font-size: 0.875rem;
     }
 
-    /* {§web-session-commands} {§web-workspace-settings} Settings and modal controls reflect explicit state. */
+    /* {§web-session-commands} {§web-workspace-settings} Settings controls reflect explicit state. */
     #workspace-settings [data-env-panel][data-env-count="0"] > [data-env-groups],
-    #workspace-settings tr[data-env-editing="false"] [data-env-inline-form],
-    #workspace-settings tr[data-env-editing="true"] :is([data-env-value-display], [data-env-row-form]),
-    #workspace-settings tr[data-env-input-mode="enum"] [data-env-inline-input],
-    #workspace-settings tr[data-env-input-mode="text"] [data-env-inline-select],
-    #workspace-settings tr[data-env-overridable="false"] [data-env-override],
-    #workspace-settings tr[data-env-editable-here="false"] [data-env-edit],
-    #workspace-settings tr[data-env-resettable="false"] [data-env-reset],
-    #workspace-settings tr[data-env-removable="false"] [data-env-unset],
-    #workspace-settings tr:not([data-env-kind="subprocess"]) :is([data-env-enable], [data-env-disable]),
-    #workspace-settings tr[data-env-enabled="true"] [data-env-enable],
-    #workspace-settings tr[data-env-enabled="false"] [data-env-disable],
+    #workspace-settings li[data-env-editing="false"] [data-env-inline-form],
+    #workspace-settings li[data-env-editing="true"] :is([data-env-value-display], [data-env-row-form]),
+    #workspace-settings li[data-env-input-mode="enum"] [data-env-inline-input],
+    #workspace-settings li[data-env-input-mode="text"] [data-env-inline-select],
+    #workspace-settings li[data-env-overridable="false"] [data-env-override],
+    #workspace-settings li[data-env-editable-here="false"] [data-env-edit],
+    #workspace-settings li[data-env-resettable="false"] [data-env-reset],
+    #workspace-settings li[data-env-removable="false"] [data-env-unset],
+    #workspace-settings li:not([data-env-kind="subprocess"]) :is([data-env-enable], [data-env-disable]),
+    #workspace-settings li[data-env-enabled="true"] [data-env-enable],
+    #workspace-settings li[data-env-enabled="false"] [data-env-disable],
     #workspace-settings [data-settings-panel="models"]:not([data-panel-scope="service"]) > :is(details[data-providers-disclosure], details[data-family-disclosure="model-alias"]),
     #workspace-settings [data-settings-panel="models"]:not([data-panel-scope="service"])[data-alias-count="0"] > :is([data-models-aliases-heading], [data-models-aliases-empty]),
-    #workspace-settings [data-settings-panel="models"][data-alias-count="0"] > [data-models-aliases-wrap],
+    #workspace-settings [data-settings-panel="models"][data-alias-count="0"] > [data-models-alias-rows],
     #workspace-settings [data-settings-panel="models"]:not([data-alias-count="0"]) > [data-models-aliases-empty],
     #workspace-settings [data-settings-panel="models"][data-catalog-count="0"] [data-models-catalog-wrap],
     #workspace-settings [data-settings-panel="models"]:not([data-catalog-count="0"]) [data-models-catalog-empty],
@@ -832,11 +879,11 @@
     #workspace-settings tr[data-model-input-audio="false"] [data-model-modality="audio"],
     #workspace-settings tr[data-model-input-pdf="false"] [data-model-modality="pdf"],
     #workspace-settings tr[data-model-input-image="false"][data-model-input-audio="false"][data-model-input-pdf="false"] [data-model-modalities],
-    #workspace-settings [data-settings-panel="models"][data-panel-scope="service"] tr[data-alias-default="true"] [data-model-use-session],
-    #workspace-settings tr[data-alias-removable="false"] [data-model-remove-alias],
-    #workspace-settings [data-providers-disclosure][data-providers-count="0"] > [data-providers-wrap],
+    #workspace-settings [data-settings-panel="models"][data-panel-scope="service"] li[data-alias-default="true"] [data-model-use-session],
+    #workspace-settings li[data-alias-removable="false"] [data-model-remove-alias],
+    #workspace-settings [data-providers-disclosure][data-providers-count="0"] > [data-providers-rows],
     #workspace-settings [data-providers-disclosure]:not([data-providers-count="0"]) > [data-providers-empty],
-    #workspace-settings tr[data-provider-show-id="false"] [data-provider-id-tag],
+    #workspace-settings li[data-provider-show-id="false"] [data-provider-id-tag],
     #workspace-settings [data-provider-key-item][data-key-editing="false"] [data-provider-key-form],
     #workspace-settings [data-provider-key-item][data-key-editing="true"] [data-provider-key-actions],
     #workspace-settings [data-provider-key-item][data-key-editable="false"] [data-provider-key-actions],
@@ -846,17 +893,17 @@
     #workspace-settings [data-provider-key-item][data-key-resettable="false"] [data-provider-key-reset],
     #workspace-settings [data-settings-panel="personas"][data-panel-scope="session"] > details[data-family-disclosure="personas"],
     #workspace-settings [data-settings-panel="personas"][data-panel-scope="session"] :is([data-family-enable], [data-family-retry], [data-family-disable], [data-family-remove]),
-    #workspace-settings [data-family-count="0"] > [data-family-table-wrap],
+    #workspace-settings [data-family-count="0"] > [data-family-rows],
     #workspace-settings [data-settings-panel]:not([data-family-count="0"]) > [data-family-empty],
     #workspace-settings [data-settings-panel="env"]:has([data-env-panel]:not([data-env-count="0"])) > [data-env-empty],
     #workspace-settings [data-candidate-count="0"] [data-candidate-rows],
-    #workspace-settings tr[data-family-state]:not([data-family-state="disabled"]) [data-family-enable],
-    #workspace-settings tr[data-family-state]:not([data-family-state="retryable"]) [data-family-retry],
-    #workspace-settings tr[data-family-state="disabled"] [data-family-disable],
-    #workspace-settings tr[data-family-removable="false"] [data-family-remove],
-    #workspace-settings tr[data-family-auth="false"] [data-family-authorize],
-    #workspace-settings tr[data-family-secrets-capable="false"] [data-family-secrets],
-    #workspace-settings tr[data-family-session-usable="false"] [data-family-use-session],
+    #workspace-settings li[data-family-state]:not([data-family-state="disabled"]) [data-family-enable],
+    #workspace-settings li[data-family-state]:not([data-family-state="retryable"]) [data-family-retry],
+    #workspace-settings li[data-family-state="disabled"] [data-family-disable],
+    #workspace-settings li[data-family-removable="false"] [data-family-remove],
+    #workspace-settings li[data-family-auth="false"] [data-family-authorize],
+    #workspace-settings li[data-family-secrets-capable="false"] [data-family-secrets],
+    #workspace-settings li[data-family-session-usable="false"] [data-family-use-session],
     #workspace-settings [data-candidate-addable="false"] [data-candidate-add-form],
     #workspace-settings [data-mcp-secrets-box][data-mcp-secrets-empty="true"] > [data-mcp-configured-keys],
     #workspace-settings [data-mcp-secrets-box]:not([data-mcp-secrets-empty="true"]) > [data-mcp-secrets-none],

@@ -123,7 +123,7 @@ test("{§web-workspace-settings} {§web-workspace-creation} {§web-workspace-ren
     assert.match(wsHtml, /<form id="workspace-rename" data-workspace-rename-form>/u);
     assert.match(wsHtml, /<form id="workspace-archive" data-workspace-archive-form>/u);
     assert.match(wsHtml, /<form id="workspace-unarchive" data-workspace-unarchive-form>/u);
-    assert.match(wsHtml, /<tbody data-sessions-rows><\/tbody>/u);
+    assert.match(wsHtml, /<ul data-entity-list="flat" data-sessions-rows><\/ul>/u);
     assert.doesNotMatch(wsHtml, /id="session-create"|data-workspaces-rows|data-settings-panel="sessions"|data-about-section/u);
     assert.doesNotMatch(wsHtml, /method="post"/iu);
 
@@ -131,7 +131,7 @@ test("{§web-workspace-settings} {§web-workspace-creation} {§web-workspace-ren
     const svcHtml = documents.settings("service").toString();
     assert.match(svcHtml, /<title data-text="page-title">Service — Plurnk<\/title>/u);
     assert.match(svcHtml, /<section id="service" data-settings-panel="service" aria-label="Service"/u);
-    assert.match(svcHtml, /<tbody data-workspaces-rows><\/tbody>/u);
+    assert.match(svcHtml, /<ul data-entity-list="flat" data-workspaces-rows><\/ul>/u);
     assert.match(svcHtml, /data-scope-segment="session" data-scope-active="false" hidden/u);
     assert.doesNotMatch(svcHtml, /<dl\b|id="workspace-create"|data-active-workspace-card/u);
     const svcSubnavMatch = /<ul data-service-subnav>([\s\S]*?)<\/ul>/u.exec(svcHtml);

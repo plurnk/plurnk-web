@@ -221,21 +221,27 @@ export function populateEnvPanel(panel, res, listScope, {
             "env-group-heading": group.label,
             "env-group-count": `(${group.rows.length})`,
         });
-        const tbody = $(groupEl, "[data-env-group-rows]");
-        if (!tbody) return;
-        $.cloneEach(tbody, "#command-env-row", group.rows, (tr, row) => {
+        const list = $(groupEl, "[data-env-group-rows]");
+        if (!list) return;
+        $.cloneEach(list, "#command-env-row", group.rows, (item, row) => {
             const isEditing = editingTarget !== null
                 && editingTarget.alias === row.alias
                 && editingTarget.kind === row.kind;
             const enumChoices = row.kind === "config" ? CONFIG_ENUM_OPTIONS.get(row.alias) : undefined;
             const inputMode = enumChoices !== undefined ? "enum" : "text";
-            the(tr, {
+            const badgeTone = row.readOnly || !row.enabled || row.origin === "default"
+                ? "muted"
+                : row.statusText.startsWith("active")
+                    ? "ok"
+                    : "muted";
+            the(item, {
                 "env-alias": row.alias,
                 "env-kind": row.kind,
                 "env-origin": row.origin,
                 "env-readonly": row.readOnly ? "true" : "false",
                 "env-value": row.displayValue,
                 "env-status": row.statusText,
+                "env-badge": badgeTone,
                 "env-overridable": row.overridable ? "true" : "false",
                 "env-editable-here": row.editableHere ? "true" : "false",
                 "env-resettable": row.resettable ? "true" : "false",
@@ -245,8 +251,8 @@ export function populateEnvPanel(panel, res, listScope, {
                 "env-input-mode": inputMode,
             });
             if (isEditing) {
-                const inlineSelect = $(tr, "select[data-env-inline-select]");
-                const inlineInput = $(tr, "input[data-env-inline-input]");
+                const inlineSelect = $(item, "select[data-env-inline-select]");
+                const inlineInput = $(item, "input[data-env-inline-input]");
                 if (enumChoices !== undefined && inlineSelect instanceof HTMLSelectElement) {
                     $.cloneEach(inlineSelect, "#setting-option", enumChoices, (optEl, val) => {
                         the(optEl, { "option-value": val, "option-label": val, "option-disabled": null });

@@ -62,7 +62,7 @@ export default async function verifySessionCommands({ t, withDaemon }) {
             await modelsForm.getByRole("combobox", { name: "Reasoning effort", exact: true }).selectOption("low");
             await modelsForm.getByRole("button", { name: "Apply", exact: true }).click();
             await page.waitForFunction(() => document.querySelector("#workspace-settings [data-text=ws-settings-message]")?.textContent?.includes("low") === true);
-            await page.waitForFunction(() => document.querySelectorAll('#workspace-settings [data-settings-panel="models"] [data-models-alias-rows] tr').length >= 1);
+            await page.waitForFunction(() => document.querySelectorAll('#workspace-settings [data-settings-panel="models"] [data-models-alias-rows] > li').length >= 1);
             assert.equal(model.requests.length, 0);
 
             await page.locator("[data-settings-back]").click();
@@ -223,16 +223,16 @@ export default async function verifySessionCommands({ t, withDaemon }) {
             await page.waitForURL((url) => new URL(url).pathname === "/settings/env");
             const envPanel = page.locator('#workspace-settings [data-settings-panel="env"]');
             await envPanel.waitFor({ state: "visible" });
-            await page.waitForFunction(() => document.querySelector('#workspace-settings [data-settings-panel="env"] tr[data-env-alias="MY_VAR"]') !== null);
-            const myVarRow = envPanel.locator('tbody tr[data-env-alias="MY_VAR"]');
-            assert.equal(await envPanel.locator('section[data-env-scope-group="session"] tr[data-env-alias="MY_VAR"]').count(), 1);
+            await page.waitForFunction(() => document.querySelector('#workspace-settings [data-settings-panel="env"] li[data-env-alias="MY_VAR"]') !== null);
+            const myVarRow = envPanel.locator('li[data-env-alias="MY_VAR"]');
+            assert.equal(await envPanel.locator('section[data-env-scope-group="session"] li[data-env-alias="MY_VAR"]').count(), 1);
             assert.equal(await myVarRow.getAttribute("data-env-origin"), "session");
             assert.equal(await myVarRow.locator('[data-text="env-status"]').textContent(), "active");
             assert.doesNotMatch(await envPanel.textContent(), /top-secret-hello/u);
             await myVarRow.getByRole("button", { name: "Disable", exact: true }).click();
-            await page.waitForFunction(() => document.querySelector("#workspace-settings tr[data-env-alias='MY_VAR'] [data-text='env-status']")?.textContent === "disabled");
+            await page.waitForFunction(() => document.querySelector("#workspace-settings li[data-env-alias='MY_VAR'] [data-text='env-status']")?.textContent === "disabled");
             await myVarRow.getByRole("button", { name: "Enable", exact: true }).click();
-            await page.waitForFunction(() => document.querySelector("#workspace-settings tr[data-env-alias='MY_VAR'] [data-text='env-status']")?.textContent === "active");
+            await page.waitForFunction(() => document.querySelector("#workspace-settings li[data-env-alias='MY_VAR'] [data-text='env-status']")?.textContent === "active");
             await page.locator("[data-settings-back]").click();
             await page.waitForFunction(() => document.querySelector("#session-status")?.dataset.connection === "connected");
 

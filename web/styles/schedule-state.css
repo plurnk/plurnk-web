@@ -2,7 +2,8 @@
     /* {§web-workspace-settings} Schedule & Macro Control Panel timing disclosure, step builder, row controls, and receipt drawer. */
     [data-schedule-clock-note] {
         color: var(--otm-muted-color);
-        font-size: 0.85em;
+        font-family: var(--otm-font-family-monospace);
+        font-size: 0.8rem;
     }
 
     [data-schedule-editing-banner] {
@@ -191,50 +192,11 @@
         font-size: 0.8em;
     }
 
-    [data-schedule-kind-pill] {
-        display: inline-block;
-        margin-inline-start: 0.4ch;
-        padding: 0.05rem 0.4rem;
-        border: var(--otm-border-width) solid var(--otm-muted-border-color);
-        border-radius: 999px;
-        background-color: var(--plurnk-pill-surface);
-        color: var(--otm-muted-color);
-        font-size: 0.78em;
-        font-weight: 400;
-    }
-
-    [data-schedule-row-kind="run"] [data-schedule-kind-pill] {
-        border-color: var(--otm-primary);
-        color: var(--otm-primary);
-    }
-
     [data-schedule-next-line],
     [data-schedule-fired-line] {
         display: block;
         color: var(--otm-muted-color);
         font-size: 0.82em;
-    }
-
-    [data-schedule-row-form] {
-        margin: 0;
-    }
-
-    [data-schedule-row-form] > :where(fieldset) {
-        display: inline-flex;
-        flex-wrap: wrap;
-        align-items: center;
-        gap: calc(var(--otm-spacing) * 0.3);
-        margin: 0;
-        padding: 0;
-    }
-
-    [data-schedule-row-form] :where(fieldset > button) {
-        flex: 0 0 auto;
-        inline-size: auto;
-        margin: 0;
-        padding: calc(var(--otm-form-element-spacing-block) * 0.32) calc(var(--otm-form-element-spacing-inline) * 0.55);
-        font-size: 0.85em;
-        white-space: nowrap;
     }
 
     [data-schedule-receipt] {
@@ -353,8 +315,8 @@
     #workspace-settings [data-schedule-save-form]:is([data-schedule-repeat="every-minutes"], [data-schedule-repeat="every-hours"]) [data-schedule-repeat-field="time"],
     #workspace-settings [data-schedule-save-form]:not([data-schedule-repeat="monthly"]) [data-schedule-repeat-field="dom"],
     #workspace-settings [data-schedule-save-form]:not([data-schedule-repeat="weekly"]) [data-schedule-repeat-field="days"],
-    #workspace-settings tr[data-schedule-obligation]:not([data-schedule-obligation="open"]) [data-schedule-mark-done],
-    #workspace-settings tr[data-schedule-obligation="open"] [data-schedule-reopen],
+    #workspace-settings li[data-schedule-obligation]:not([data-schedule-obligation="open"]) [data-schedule-mark-done],
+    #workspace-settings li[data-schedule-obligation="open"] [data-schedule-reopen],
     #workspace-settings [data-schedule-clock-note]:empty,
     #workspace-settings [data-schedule-next-line]:empty,
     #workspace-settings [data-schedule-fired-line]:empty,

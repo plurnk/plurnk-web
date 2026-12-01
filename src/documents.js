@@ -353,13 +353,7 @@ export default class Documents {
             + '<h3 data-i18n="workspaces">Workspaces</h3>'
             + '<div data-collection-bar-outlet></div>'
             + '<p data-workspaces-empty data-i18n="no-workspaces">No matching workspaces.</p>'
-            + '<figure data-workspaces-table-wrap>'
-            + '<table><thead><tr>'
-            + '<th scope="col" data-i18n="ws-settings-col-workspace">Workspace</th>'
-            + '<th scope="col" data-i18n="ws-settings-col-folder">Folder</th>'
-            + '<th scope="col" data-i18n="ws-settings-col-state">State</th>'
-            + '<th scope="col" data-i18n="ws-settings-col-actions">Actions</th>'
-            + '</tr></thead><tbody data-workspaces-rows></tbody></table></figure>'
+            + '<ul data-entity-list="flat" data-workspaces-rows></ul>'
             + "</section>";
     }
 
@@ -405,13 +399,7 @@ export default class Documents {
             + '<h3 data-i18n="sessions">Sessions</h3>'
             + '<div data-collection-bar-outlet></div>'
             + '<p data-sessions-empty data-i18n="no-sessions">No matching sessions.</p>'
-            + '<figure data-sessions-table-wrap>'
-            + '<table><thead><tr>'
-            + '<th scope="col" data-i18n="ws-settings-col-session">Session</th>'
-            + '<th scope="col" data-i18n="ws-settings-col-details">Details</th>'
-            + '<th scope="col" data-i18n="ws-settings-col-state">State</th>'
-            + '<th scope="col" data-i18n="ws-settings-col-actions">Actions</th>'
-            + '</tr></thead><tbody data-sessions-rows></tbody></table></figure>'
+            + '<ul data-entity-list="flat" data-sessions-rows></ul>'
             + "</div>";
         const noWorkspaceNote = `<p data-no-active-workspace data-i18n="no-active-workspace"${workspaceName ? " hidden" : ""}>Select or create a workspace in <a href="/settings/service">Service</a> to manage workspace settings.</p>`;
         return '<section id="workspaces" data-settings-panel="workspaces" aria-label="Workspace" data-collection-count="0">'

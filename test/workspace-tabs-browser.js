@@ -317,10 +317,10 @@ export default async function verifyWorkspaceTabs({ t, withDaemon }) {
             await page.waitForFunction(() => document.querySelector('#workspace-tabs a[data-tab-session="chord-session"]') === null);
             await page.locator("#session-workspace").click();
             await page.waitForURL((url) => new URL(url).pathname === "/settings/workspaces");
-            await page.locator("#workspace-settings [data-sessions-rows] tr").first().waitFor({ state: "visible" });
+            await page.locator("#workspace-settings [data-sessions-rows] > li").first().waitFor({ state: "visible" });
             await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null);
             await page.locator('#workspace-settings [data-settings-panel="workspaces"] [data-collection-filter-form] select[name="state"]').selectOption("archived");
-            const archivedRow = page.locator('#workspace-settings [data-sessions-rows] tr', { hasText: "#chord-session" });
+            const archivedRow = page.locator('#workspace-settings [data-sessions-rows] > li', { hasText: "#chord-session" });
             await archivedRow.waitFor({ state: "visible" });
             assert.equal(await archivedRow.getByRole("button", { name: "Unarchive", exact: true }).isVisible(), true);
 
@@ -349,7 +349,7 @@ export default async function verifyWorkspaceTabs({ t, withDaemon }) {
             assert.ok((await mobilePage.evaluate(() => document.documentElement.scrollWidth)) <= 320, "320px /settings/sessions has no horizontal overflow");
             await mobilePage.locator('#workspace-settings [data-scope-link="workspace"]').click();
             await mobilePage.waitForURL((url) => new URL(url).pathname === "/settings/workspaces");
-            await mobilePage.locator("#workspace-settings [data-sessions-rows] tr").first().waitFor({ state: "visible" });
+            await mobilePage.locator("#workspace-settings [data-sessions-rows] > li").first().waitFor({ state: "visible" });
             assert.ok((await mobilePage.evaluate(() => document.documentElement.scrollWidth)) <= 320, "320px /settings/workspaces has no horizontal overflow");
             await mobilePage.locator('#workspace-settings [data-sessions-rows] a[data-session-link]', { hasText: "#branch" }).click();
             await waitConnectedSession(mobilePage, "branch");

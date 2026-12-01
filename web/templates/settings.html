@@ -78,16 +78,7 @@
                     </label>
                 </div>
                 <p data-providers-empty data-text="providers-empty-message">No ready providers yet. Search above or enable Show unconfigured to add an API key.</p>
-                <figure data-providers-wrap>
-                    <table>
-                        <thead><tr>
-                            <th scope="col" data-i18n="ws-settings-col-provider">Provider</th>
-                            <th scope="col" data-i18n="ws-settings-col-state">State</th>
-                            <th scope="col" data-i18n="ws-settings-col-keys">Keys</th>
-                        </tr></thead>
-                        <tbody data-providers-rows></tbody>
-                    </table>
-                </figure>
+                <ul data-entity-list="disclosure" data-providers-rows></ul>
             </details>
             <h3 data-models-aliases-heading data-i18n="model-aliases">Model aliases</h3>
             <details data-family-disclosure="model-alias">
@@ -103,18 +94,7 @@
                 </form>
             </details>
             <p data-models-aliases-empty data-i18n="no-aliases">No configured aliases.</p>
-            <figure data-models-aliases-wrap>
-                <table>
-                    <thead><tr>
-                        <th scope="col" data-i18n="ws-settings-col-alias">Alias</th>
-                        <th scope="col" data-i18n="model-label">Model</th>
-                        <th scope="col" data-i18n="model-effort">Effort</th>
-                        <th scope="col" data-i18n="ws-settings-col-state">State</th>
-                        <th scope="col" data-i18n="ws-settings-col-actions">Actions</th>
-                    </tr></thead>
-                    <tbody data-models-alias-rows></tbody>
-                </table>
-            </figure>
+            <ul data-entity-list="flat" data-models-alias-rows></ul>
             <h3 data-i18n="model-catalog">Model catalog</h3>
             <form data-models-search-form>
                 <fieldset data-toolbar>
@@ -210,18 +190,7 @@
             </details>
             <div data-collection-bar-outlet></div>
             <p data-family-empty data-i18n="ws-settings-mcp-empty">No MCP servers configured.</p>
-            <figure data-family-table-wrap>
-                <table>
-                    <thead><tr>
-                        <th scope="col" data-i18n="ws-settings-col-alias">Alias</th>
-                        <th scope="col" data-i18n="ws-settings-col-origin">Origin</th>
-                        <th scope="col" data-i18n="ws-settings-col-details">Details</th>
-                        <th scope="col" data-i18n="ws-settings-col-state">State</th>
-                        <th scope="col" data-i18n="ws-settings-col-actions">Actions</th>
-                    </tr></thead>
-                    <tbody data-family-rows></tbody>
-                </table>
-            </figure>
+            <ul data-entity-list="disclosure" data-family-rows></ul>
             <section data-mcp-secrets-box aria-label="MCP server secret keys" data-mcp-secrets-empty="true" hidden>
                 <header data-panel-toolbar>
                     <h3><span data-i18n="ws-settings-mcp-keys-heading">Secret keys for</span> <code data-text="mcp-secrets-alias">server</code> <small>(<span data-text="mcp-secrets-scope">workspace</span>)</small></h3>
@@ -281,18 +250,7 @@
             </details>
             <div data-collection-bar-outlet></div>
             <p data-family-empty data-i18n="ws-settings-skills-empty">No skills configured.</p>
-            <figure data-family-table-wrap>
-                <table>
-                    <thead><tr>
-                        <th scope="col" data-i18n="ws-settings-col-alias">Alias</th>
-                        <th scope="col" data-i18n="ws-settings-col-origin">Origin</th>
-                        <th scope="col" data-i18n="ws-settings-col-details">Details</th>
-                        <th scope="col" data-i18n="ws-settings-col-state">State</th>
-                        <th scope="col" data-i18n="ws-settings-col-actions">Actions</th>
-                    </tr></thead>
-                    <tbody data-family-rows></tbody>
-                </table>
-            </figure>
+            <ul data-entity-list="disclosure" data-family-rows></ul>
         </section>
         <div data-schedule-panel-outlet></div>
         <section data-settings-panel="personas" aria-label="Personas" data-family-count="0" data-candidate-count="0" data-panel-scope="workspace">
@@ -359,18 +317,7 @@
             </details>
             <div data-collection-bar-outlet></div>
             <p data-family-empty data-i18n="ws-settings-personas-empty">No personas configured.</p>
-            <figure data-family-table-wrap>
-                <table>
-                    <thead><tr>
-                        <th scope="col" data-i18n="ws-settings-col-alias">Alias</th>
-                        <th scope="col" data-i18n="ws-settings-col-origin">Origin</th>
-                        <th scope="col" data-i18n="ws-settings-col-details">Details</th>
-                        <th scope="col" data-i18n="ws-settings-col-state">State</th>
-                        <th scope="col" data-i18n="ws-settings-col-actions">Actions</th>
-                    </tr></thead>
-                    <tbody data-family-rows></tbody>
-                </table>
-            </figure>
+            <ul data-entity-list="disclosure" data-family-rows></ul>
         </section>
         <section data-settings-panel="members" aria-label="Files" data-family-count="0" data-candidate-count="0">
             <header data-panel-toolbar>
@@ -393,18 +340,7 @@
             </details>
             <div data-collection-bar-outlet></div>
             <p data-family-empty data-i18n="ws-settings-members-empty">No custom file member rules configured.</p>
-            <figure data-family-table-wrap>
-                <table>
-                    <thead><tr>
-                        <th scope="col" data-i18n="ws-settings-col-alias">Alias</th>
-                        <th scope="col" data-i18n="ws-settings-col-origin">Origin</th>
-                        <th scope="col" data-i18n="ws-settings-col-details">Details</th>
-                        <th scope="col" data-i18n="ws-settings-col-state">State</th>
-                        <th scope="col" data-i18n="ws-settings-col-actions">Actions</th>
-                    </tr></thead>
-                    <tbody data-family-rows></tbody>
-                </table>
-            </figure>
+            <ul data-entity-list="disclosure" data-family-rows></ul>
         </section>
         <section data-settings-panel="env" aria-label="Environment" data-candidate-count="0" data-panel-scope="workspace">
             <header data-panel-toolbar>
@@ -445,18 +381,21 @@
     </div>
 </template>
 <template id="provider-credential-row">
-    <tr data-otm-scope data-provider-row data-provider-id="" data-provider-ready="false" data-provider-show-id="true">
-        <th scope="row">
-            <span data-provider-title>
-                <strong data-text="provider-name">Provider</strong>
-                <small data-provider-id-tag><code data-text="provider-id-label">provider</code></small>
-            </span>
-        </th>
-        <td data-provider-status-cell><span data-text="provider-status">Not configured</span></td>
-        <td data-provider-keys-cell>
-            <ul data-provider-keys></ul>
-        </td>
-    </tr>
+    <li data-otm-scope data-entity-item data-provider-row data-provider-id="" data-provider-ready="false" data-provider-show-id="true">
+        <details data-entity-disclosure>
+            <summary>
+                <span data-entity-primary data-provider-title>
+                    <strong data-text="provider-name">Provider</strong>
+                    <small data-provider-id-tag><code data-text="provider-id-label">provider</code></small>
+                </span>
+                <span data-entity-subtitle data-mono data-text="provider-keys-summary"></span>
+                <span data-entity-status data-provider-status-cell><span data-badge="muted" data-bind="data-badge:provider-badge" data-text="provider-status">Not configured</span></span>
+            </summary>
+            <div data-entity-body>
+                <ul data-provider-keys></ul>
+            </div>
+        </details>
+    </li>
 </template>
 <template id="provider-key-item">
     <li data-otm-scope data-provider-key-item data-key-configured="false" data-key-editable="true" data-key-settable="false" data-key-overridable="false" data-key-editable-here="false" data-key-resettable="false" data-key-editing="false">
@@ -488,12 +427,14 @@
     </li>
 </template>
 <template id="workspace-model-alias-row">
-    <tr data-model-session-usable="false" data-alias-default="false" data-alias-removable="false">
-        <th scope="row"><code data-text="alias-name">alias</code></th>
-        <td><code data-text="alias-route">provider/model</code></td>
-        <td data-text="alias-effort">Unspecified</td>
-        <td data-text="alias-active">Configured</td>
-        <td>
+    <li data-otm-scope data-entity-item data-model-session-usable="false" data-alias-default="false" data-alias-removable="false">
+        <div data-entity-primary><code data-text="alias-name">alias</code></div>
+        <div data-entity-secondary>
+            <code data-text="alias-route">provider/model</code>
+            <small data-alias-effort-meta data-text="alias-effort">Unspecified</small>
+        </div>
+        <div data-entity-status><span data-badge="muted" data-bind="data-badge:alias-badge" data-text="alias-active">Configured</span></div>
+        <div data-entity-actions>
             <form data-model-alias-row-form>
                 <fieldset data-bind="disabled:ws-settings-busy">
                     <input type="hidden" name="alias" data-bind="value:alias-name">
@@ -502,30 +443,48 @@
                     <button type="submit" name="operation" value="remove" data-model-remove-alias data-tone="danger" data-size="sm" data-i18n="ws-settings-remove">Remove</button>
                 </fieldset>
             </form>
-        </td>
-    </tr>
+        </div>
+    </li>
 </template>
 <template id="workspace-family-row">
-    <tr data-family-removable="true" data-family-state="active" data-family-auth="false" data-family-secrets-capable="false" data-family-session-usable="false">
-        <th scope="row"><code data-text="family-alias">alias</code></th>
-        <td data-text="family-origin">workspace</td>
-        <td data-text="family-summary"></td>
-        <td data-text="family-status">active</td>
-        <td>
-            <form data-family-row-form>
-                <fieldset data-bind="disabled:ws-settings-busy">
-                    <input type="hidden" name="alias" data-bind="value:family-alias">
-                    <button type="submit" name="operation" value="select" data-family-use-session data-tone="quiet" data-size="sm" data-i18n="ws-settings-use-in-session">Use in session</button>
-                    <button type="submit" name="operation" value="enable" data-family-enable data-tone="quiet" data-size="sm" data-i18n="env-enable">Enable</button>
-                    <button type="submit" name="operation" value="enable" data-family-retry data-tone="quiet" data-size="sm" data-i18n="retry-body">Retry</button>
-                    <button type="submit" name="operation" value="disable" data-family-disable data-tone="quiet" data-size="sm" data-i18n="env-disable">Disable</button>
-                    <button type="submit" name="operation" value="oauth" data-family-authorize data-tone="quiet" data-size="sm" data-i18n="ws-settings-authorize">Authorize</button>
-                    <button type="submit" name="operation" value="secrets" data-family-secrets data-tone="quiet" data-size="sm" data-text="family-secrets-label">Keys</button>
-                    <button type="submit" name="operation" value="remove" data-family-remove data-tone="danger" data-size="sm" data-i18n="ws-settings-remove">Remove</button>
-                </fieldset>
-            </form>
-        </td>
-    </tr>
+    <li data-otm-scope data-entity-item data-family-removable="true" data-family-state="active" data-family-auth="false" data-family-secrets-capable="false" data-family-session-usable="false">
+        <details data-entity-disclosure>
+            <summary>
+                <span data-entity-primary>
+                    <code data-text="family-alias">alias</code>
+                    <small data-family-origin-pill data-text="family-origin">workspace</small>
+                </span>
+                <span data-entity-subtitle data-mono data-text="family-summary"></span>
+                <span data-entity-status><span data-badge="muted" data-bind="data-badge:family-badge" data-text="family-status">active</span></span>
+            </summary>
+            <div data-entity-body>
+                <dl data-entity-facts>
+                    <div>
+                        <dt data-i18n="ws-settings-col-origin">Origin</dt>
+                        <dd data-text="family-origin-detail">workspace</dd>
+                    </div>
+                    <div>
+                        <dt data-i18n="ws-settings-col-details">Details</dt>
+                        <dd data-mono data-text="family-details-full"></dd>
+                    </div>
+                </dl>
+                <div data-entity-actions>
+                    <form data-family-row-form>
+                        <fieldset data-bind="disabled:ws-settings-busy">
+                            <input type="hidden" name="alias" data-bind="value:family-alias">
+                            <button type="submit" name="operation" value="select" data-family-use-session data-tone="quiet" data-size="sm" data-i18n="ws-settings-use-in-session">Use in session</button>
+                            <button type="submit" name="operation" value="enable" data-family-enable data-tone="quiet" data-size="sm" data-i18n="env-enable">Enable</button>
+                            <button type="submit" name="operation" value="enable" data-family-retry data-tone="quiet" data-size="sm" data-i18n="retry-body">Retry</button>
+                            <button type="submit" name="operation" value="disable" data-family-disable data-tone="quiet" data-size="sm" data-i18n="env-disable">Disable</button>
+                            <button type="submit" name="operation" value="oauth" data-family-authorize data-tone="quiet" data-size="sm" data-i18n="ws-settings-authorize">Authorize</button>
+                            <button type="submit" name="operation" value="secrets" data-family-secrets data-tone="quiet" data-size="sm" data-text="family-secrets-label">Keys</button>
+                            <button type="submit" name="operation" value="remove" data-family-remove data-tone="danger" data-size="sm" data-i18n="ws-settings-remove">Remove</button>
+                        </fieldset>
+                    </form>
+                </div>
+            </div>
+        </details>
+    </li>
 </template>
 <template id="mcp-secret-input-row">
     <div data-mcp-secret-row>
@@ -591,11 +550,11 @@
     </div>
 </template>
 <template id="workspace-directory-row">
-    <tr data-ws-row-archived="false" data-ws-row-current="false">
-        <th scope="row"><a data-bind="href:ws-row-path"><span aria-hidden="true" data-text="ws-row-glyph">☁️</span> <span data-text="ws-row-name">workspace</span></a></th>
-        <td><code data-text="ws-row-folder"></code></td>
-        <td data-text="ws-row-state">Active</td>
-        <td>
+    <li data-otm-scope data-entity-item data-ws-row-archived="false" data-ws-row-current="false">
+        <div data-entity-primary><a data-bind="href:ws-row-path"><span aria-hidden="true" data-text="ws-row-glyph">☁️</span> <span data-text="ws-row-name">workspace</span></a></div>
+        <div data-entity-secondary><code data-text="ws-row-folder"></code></div>
+        <div data-entity-status><span data-badge="ok" data-bind="data-badge:ws-row-badge" data-text="ws-row-state">Active</span></div>
+        <div data-entity-actions>
             <form data-workspace-row-form>
                 <fieldset data-bind="disabled:ws-settings-busy">
                     <input type="hidden" name="workspaceId" data-bind="value:ws-row-id">
@@ -604,15 +563,15 @@
                     <button type="submit" name="operation" value="unarchive" data-ws-row-unarchive data-tone="quiet" data-size="sm" data-i18n="unarchive">Unarchive</button>
                 </fieldset>
             </form>
-        </td>
-    </tr>
+        </div>
+    </li>
 </template>
 <template id="session-directory-row">
-    <tr data-sess-row-archived="false" data-sess-row-current="false" data-session-kind="root">
-        <th scope="row"><a data-session-link data-bind="href:sess-row-path"><span data-text="sess-row-label">#session</span></a></th>
-        <td data-text="sess-row-details"></td>
-        <td data-text="sess-row-state">idle</td>
-        <td>
+    <li data-otm-scope data-entity-item data-sess-row-archived="false" data-sess-row-current="false" data-session-kind="root">
+        <div data-entity-primary><a data-session-link data-bind="href:sess-row-path"><span data-text="sess-row-label">#session</span></a></div>
+        <div data-entity-secondary data-text="sess-row-details"></div>
+        <div data-entity-status><span data-badge="muted" data-bind="data-badge:sess-row-badge" data-text="sess-row-state">idle</span></div>
+        <div data-entity-actions>
             <form data-session-row-form>
                 <fieldset data-bind="disabled:ws-settings-busy">
                     <input type="hidden" name="session" data-bind="value:sess-row-name">
@@ -620,8 +579,8 @@
                     <button type="submit" name="operation" value="unarchive" data-sess-row-unarchive data-tone="quiet" data-size="sm" data-i18n="unarchive">Unarchive</button>
                 </fieldset>
             </form>
-        </td>
-    </tr>
+        </div>
+    </li>
 </template>
 <template id="members-preview-path">
     <li data-members-preview-item><code data-text="preview-path"></code></li>
