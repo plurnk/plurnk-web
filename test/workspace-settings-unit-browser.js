@@ -34,11 +34,10 @@ export default async function verifyWorkspaceSettingsUnit(t) {
                         percent: 86,
                         reclaimableBytes: 12 * 1024 * 1024,
                         breakdown: {
-                            databaseBytes: 30 * 1024 * 1024,
-                            freelistBytes: 10 * 1024 * 1024,
-                            walBytes: 2 * 1024 * 1024,
-                            stateBytes: 4 * 1024 * 1024,
                             filesBytes: 50 * 1024 * 1024,
+                            extendedBytes: 14 * 1024 * 1024,
+                            sessionsBytes: 8 * 1024 * 1024,
+                            otherBytes: 14 * 1024 * 1024,
                         },
                         workspaces: [],
                         largest: [],
@@ -959,9 +958,7 @@ export default async function verifyWorkspaceSettingsUnit(t) {
                                     reclaimableBytes: 0,
                                     breakdown: {
                                         ...storageStatus.breakdown,
-                                        freelistBytes: 0,
-                                        walBytes: 0,
-                                        databaseBytes: Math.max(0, storageStatus.breakdown.databaseBytes - reclaimed),
+                                        otherBytes: Math.max(0, storageStatus.breakdown.otherBytes - reclaimed),
                                     },
                                 };
                                 return {
@@ -975,8 +972,6 @@ export default async function verifyWorkspaceSettingsUnit(t) {
                                         collectedDerivations: 0,
                                         collectedContents: 0,
                                         reclaimedPages: 16,
-                                        walBytesBefore: 2 * 1024 * 1024,
-                                        walBytesAfter: 0,
                                         status: storageStatus,
                                     },
                                 };
@@ -1320,7 +1315,7 @@ export default async function verifyWorkspaceSettingsUnit(t) {
                     await storageCard.waitFor({ state: "visible" });
                     assert.equal(await storageCard.locator('[data-text="storage-state"]').textContent(), "Low space");
                     assert.equal(await storageCard.locator('[data-text="storage-usage"]').textContent(), "86.0 MiB / 100.0 MiB (86%)");
-                    assert.match(await storageCard.locator('[data-text="storage-breakdown"]').textContent(), /DB 30\.0 MiB \(\+10\.0 MiB free\) · WAL 2\.0 MiB · State 4\.0 MiB · Files 50\.0 MiB · Reclaimable 12\.0 MiB/u);
+                    assert.match(await storageCard.locator('[data-text="storage-breakdown"]').textContent(), /Files 50\.0 MiB · Extended 14\.0 MiB · Sessions 8\.0 MiB · Other 14\.0 MiB · Reclaimable 12\.0 MiB/u);
                     const headerStorageBadge = page.locator("header [data-storage-indicator] > a");
                     await headerStorageBadge.waitFor({ state: "visible" });
                     assert.equal(await headerStorageBadge.getAttribute("data-badge"), "warn");

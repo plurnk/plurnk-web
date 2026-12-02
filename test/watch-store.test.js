@@ -213,10 +213,10 @@ test("{§web-search} {§web-workspace-settings} {§web-page-shell} watch-store h
         quotaBytes: 100 * 1024 * 1024,
         percent: 85,
         reclaimableBytes: 4 * 1024 * 1024,
-        breakdown: { databaseBytes: 20 * 1024 * 1024, freelistBytes: 2 * 1024 * 1024, walBytes: 2 * 1024 * 1024, stateBytes: 1024 * 1024, filesBytes: 62 * 1024 * 1024 },
+        breakdown: { filesBytes: 62 * 1024 * 1024, extendedBytes: 12 * 1024 * 1024, sessionsBytes: 8 * 1024 * 1024, otherBytes: 3 * 1024 * 1024 },
         workspaces: [{ name: "beta", archived: false, totalBytes: 62 * 1024 * 1024, quotaBytes: null, percent: null }],
     };
-    assert.match(formatStorageBreakdownLine(statusRaw), /DB 20\.0 MiB \(\+2\.0 MiB free\) · WAL 2\.0 MiB · State 1\.0 MiB · Files 62\.0 MiB · Reclaimable 4\.0 MiB/u);
+    assert.match(formatStorageBreakdownLine(statusRaw), /Files 62\.0 MiB · Extended 12\.0 MiB · Sessions 8\.0 MiB · Other 3\.0 MiB · Reclaimable 4\.0 MiB/u);
     assert.match(formatStorageReport(statusRaw), /Storage: 85\.0 MiB \/ 100\.0 MiB \(85%\) \[pressure\]/u);
     assert.match(formatStorageReport(statusRaw), /beta: 62\.0 MiB/u);
 });

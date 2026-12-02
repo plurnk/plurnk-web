@@ -97,7 +97,7 @@ export function formatStorageUsageLine(summary) {
 }
 
 /**
- * Physical storage breakdown line (`DB … · WAL … · State … · Files … [· Reclaimable …]`).
+ * Domain storage breakdown line (`Files … · Extended … · Sessions … · Other … [· Reclaimable …]`).
  * @param {unknown} raw
  * @returns {string}
  */
@@ -107,15 +107,14 @@ export function formatStorageBreakdownLine(raw) {
     /** @type {string[]} */
     const parts = [];
     if (breakdown !== null) {
-        const dbB = typeof breakdown.databaseBytes === "number" ? breakdown.databaseBytes : 0;
-        const freeB = typeof breakdown.freelistBytes === "number" ? breakdown.freelistBytes : 0;
-        const walB = typeof breakdown.walBytes === "number" ? breakdown.walBytes : 0;
-        const stateB = typeof breakdown.stateBytes === "number" ? breakdown.stateBytes : 0;
         const filesB = typeof breakdown.filesBytes === "number" ? breakdown.filesBytes : 0;
-        parts.push(`DB ${formatBytes(dbB)}${freeB > 0 ? ` (+${formatBytes(freeB)} free)` : ""}`);
-        parts.push(`WAL ${formatBytes(walB)}`);
-        parts.push(`State ${formatBytes(stateB)}`);
+        const extendedB = typeof breakdown.extendedBytes === "number" ? breakdown.extendedBytes : 0;
+        const sessionsB = typeof breakdown.sessionsBytes === "number" ? breakdown.sessionsBytes : 0;
+        const otherB = typeof breakdown.otherBytes === "number" ? breakdown.otherBytes : 0;
         parts.push(`Files ${formatBytes(filesB)}`);
+        parts.push(`Extended ${formatBytes(extendedB)}`);
+        parts.push(`Sessions ${formatBytes(sessionsB)}`);
+        parts.push(`Other ${formatBytes(otherB)}`);
     }
     const reclaimable = typeof raw.reclaimableBytes === "number" ? raw.reclaimableBytes : 0;
     if (reclaimable > 0) {
