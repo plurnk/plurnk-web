@@ -13,6 +13,7 @@ const NOTIFICATION_EVENT_LIST = [
     "workspace/renamed",
     "workspace/archived",
     "workspace/deleted",
+    "workspace/file-changed",
     "storage/changed",
     "functionality/changed",
     "session/created",

@@ -783,6 +783,27 @@ Installation metadata does not create a second server or change ownership of
 References: [installability](https://developer.mozilla.org/en-US/docs/Web/Progressive_web_apps/Guides/Making_PWAs_installable),
 [manifest icons](https://developer.mozilla.org/en-US/docs/Web/Progressive_web_apps/Manifest/Reference/icons).
 
+## §web-workspace-files Collaborative project files (`file:///`)
+
+The `Files` section (`/settings/members`, and docked under {§web-companion-pane}) provides a strict `file:///` project-file browser and collaborative UTF-8/Markdown editor backed by `workspace.files.*` (`_plurnk/action`), streaming `GET/HEAD/PUT /acp/:workspaceId/files`, and Watch SSE `workspace/file-changed`.
+
+| Surface | Contract |
+|---|---|
+| Strict `file:///` boundary | Rooted workspaces (`projectRootKind: "project"`) present the navigable member tree, file actions, collaborative editor, and collapsible `<details data-members-rules>` rules disclosure. Folderless workspaces (`projectRootKind: "headless"`) render an honest empty state (*"This workspace has no project folder"*) without exposing internal Extended Storage (`workspace:///`, `session:///`). |
+| Member browser & transfers | Supports path filtering, subdirectory breadcrumbs, collapsible directories-first tree (flat list when filtering), **Upload** (`<input type="file" multiple>` and drag-and-drop `PUT /acp/:workspaceId/files` with `If-None-Match: *` and `credentials: "same-origin"`), **New file**, **Refresh**, **Download** (`GET /acp/:workspaceId/files?path=...&download=1` with `?access_token=` appended when OIDC is active), **Move / Rename**, **Untrack** (removes workspace membership without deleting the disk file), and confirmation-gated **Delete** (`507`-exempt quota recovery). |
+| Collaborative editor & adaptive preview | Native `<textarea data-file-editor>` (prose measure + spellcheck for Markdown/plain text; monospace for code/config) with dirty indicator, `Ctrl/Cmd+S` **Save**, **Revert**, **Download**, and **Back to files**. Markdown files render through the zero-XSS `web/markdown.js` pipeline (KaTeX, Mermaid, highlight.js); `@container companion (width >= 52rem)` upgrades **Edit \| Preview** into **Edit \| Split \| Preview** (defaulting to **Split**). |
+| Linearized 3-way merge (`node-diff3`) | `web/file-merge.js` wraps `diff3Merge` (`excludeFalseConflicts: true`) with exact EOL/trailing-newline fidelity and cursor-line mapping. On `workspace/file-changed` for the open file (or `412` on save), the editor fetches latest, ignores self-echoes matching `baseRevision.hash`, silently refreshes when clean, applies clean merges while staying dirty for review, and on overlapping conflicts presents a non-destructive 4-action banner (**Insert conflict markers**, **Show diff**, **Keep mine & save**, **Discard mine & load latest**) without ever auto-saving unreviewed merges or silently overwriting local drafts. |
+
+## §web-companion-pane Dockable `[Chat | Companion Pane]`
+
+On wide desktop viewports (`>= 64rem` / `1024px`), `/~/<workspace>` supports docking Settings, Files, and the collaborative file editor beside the live chat session without tearing down the chat WebSocket or moving `#main`/`#session-status`/`#workspace-tabs` out of the document.
+
+| Boundary | Contract |
+|---|---|
+| Adaptive CSS Grid (`>= 64rem`) | Closed by default so chat retains its calm `58rem` centered measure. Opening `#companion-pane` (`data-companion-open="true"` on `<body>`) places chat (`#main`, `#session-status`, `#workspace-tabs`) in column 1, a keyboard- and pointer-accessible `<div id="companion-splitter" role="separator">` in column 2, and `<aside id="companion-pane">` (`container: companion / inline-size`) in column 3 (`26rem` minimum per pane). Expanding `#companion-pane` to `>= 52rem` (or opening full-screen `/settings/members`) automatically engages `[Edit \| Preview]` split, composing `[Chat \| [Edit \| Preview]]` on ultrawides. |
+| Deep-linking & symmetry | URL query `?pane=<section>[&file=<path>]#<session>` encodes docked state and restores across reloads and Back/Forward (`popstate`). Docked chrome offers **Expand (`↗`)** to `/settings/<section>?workspace=<ws>&session=<sess>[&file=<path>]` and **Close (`✕`)**; full-page Settings on `>= 64rem` offers **Dock beside chat (`◫`)** back to `/~/<ws>?pane=<section>[&file=<path>]#<sess>`. Below `64rem`, links navigate to full-page Settings cleanly. |
+| Resize & persistence | Dragging `#companion-splitter` or pressing `ArrowLeft`/`ArrowRight`/`Home`/`End`/`Enter` adjusts discrete `data-split-ratio` steps (`30`..`70` in 5% increments, zero inline style mutation) stored only in tab-ephemeral `sessionStorage`. Clicking a same-workspace file or companion deep link inside chat opens that file directly in the docked editor on `>= 64rem` without tearing down the chat WebSocket. |
+
 ## §web-package Package boundary
 
 The npm archive exports `./module` and `./package.json` and includes the native module,

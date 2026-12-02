@@ -17,6 +17,7 @@ import {
     settingsPath,
     subtabHref,
     subtabsForScope,
+    workbenchPaneHref,
 } from "./directory-addresses.js";
 import { DEFAULT_ACP_URL, DEFAULT_AUTH_CONFIG, escapeHtml } from "./http.js";
 
@@ -315,11 +316,13 @@ export default class Documents {
         const sessionsHref = settingsPath("sessions", { workspace: workspaceName }) ?? "/settings/sessions";
         const newSessionHref = settingsPath("sessions", { workspace: workspaceName, extra: { new: "1" } }) ?? "/settings/sessions?new=1";
         const modelsHref = settingsPath("models", { workspace: workspaceName }) ?? "/settings/models";
+        const filesHref = settingsPath("members", { workspace: workspaceName }) ?? "/settings/members";
 
         const workspaceLink = `<a id="session-workspace" href="${escapeHtml(workspacesHref)}" data-bind="href:workspace-settings-path" aria-label="Workspaces" title="Workspaces">${marker} <span data-text="workspace-name">${escapeHtml(workspaceName)}</span></a>`;
         const sessionLink = `<a id="header-session" href="${escapeHtml(sessionsHref)}" data-bind="href:header-session-settings-path" aria-label="Sessions" title="Sessions" hidden><span data-header-glyph aria-hidden="true" data-text="header-session-icon">💬</span> <span data-header-session-label>#<span data-text="header-session-name"></span></span></a>`;
         const modelLink = `<a id="header-model" href="${escapeHtml(modelsHref)}" data-bind="href:header-models-settings-path title:header-model-label" aria-label="Models" title="Models" hidden><span data-header-glyph aria-hidden="true">🎲</span> <span data-text="header-model">No model</span> <span data-text="header-effort"></span></a>`;
-        const headerLead = `<div id="header-place">${workspaceLink}${sessionLink}${modelLink}</div>`;
+        const filesLink = `<a id="header-files" href="${escapeHtml(filesHref)}" data-bind="href:header-files-settings-path" aria-label="Files" title="Files" hidden><span data-header-glyph aria-hidden="true">📎</span> <span data-header-label data-i18n="ws-settings-tab-files">Files</span></a>`;
+        const headerLead = `<div id="header-place">${workspaceLink}${sessionLink}${modelLink}${filesLink}</div>`;
         const body = '<p id="session-folder" data-project-label=""><span role="img" aria-label="Project folder">🗂️</span> <span data-text="project-label"></span></p>';
         const tabs = `<nav id="workspace-tabs" aria-label="Workspace sessions" data-workspace-name="${escapeHtml(workspaceName)}" data-tab-count="0">`
             + `<a href="${escapeHtml(newSessionHref)}" data-tab-new data-bind="href:new-session-path" aria-label="New session" title="New session (Alt+N)">+</a>`
@@ -578,11 +581,12 @@ export default class Documents {
     }
 
     /**
-     * {§web-workspace-settings} {§web-settings-extensions} {§web-search} Static progressive-disclosure hub shell (`GET /settings/<section>`).
+     * {§web-workspace-settings} {§web-settings-extensions} {§web-search} {§web-workspace-files} {§web-companion-pane} Static progressive-disclosure hub shell (`GET /settings/<section>`).
      * @param {string} section
      * @param {{
      *   readonly workspace?: string,
      *   readonly session?: string | null,
+     *   readonly file?: string,
      *   readonly q?: string,
      *   readonly status?: string,
      *   readonly kind?: string,
@@ -596,6 +600,7 @@ export default class Documents {
         }
         const workspaceName = query.workspace ?? "";
         const sessionName = query.session ?? "";
+        const initialFile = typeof query.file === "string" && query.file.isWellFormed() ? query.file.trim() : "";
         const openCreate = query.openCreate === true;
         const marker = '<span data-header-glyph role="img" aria-label="Folderless workspace" data-bind="aria-label:workspace-icon-label" data-text="workspace-icon">☁️</span>';
         const backPath = workspaceName
@@ -690,11 +695,22 @@ export default class Documents {
             + '<button type="button" data-feedback-dismiss aria-label="Dismiss message" title="Dismiss">✕</button>'
             + "</aside>";
         const closeHref = backPath ?? "/";
+        const dockHref = !openCreate && workspaceName && activeExtension === null && section !== "service"
+            ? workbenchPaneHref({
+                workspace: workspaceName,
+                session: sessionName || null,
+                pane: section,
+                file: section === "members" && initialFile ? initialFile : null,
+            })
+            : null;
+        const dockLink = dockHref !== null
+            ? `<a href="${escapeHtml(dockHref)}" data-settings-dock data-bind="href:workspace-dock-path" aria-label="Dock beside chat" title="Dock beside chat">◫</a>`
+            : "";
         const closeLink = `<a href="${escapeHtml(closeHref)}" data-settings-close data-bind="href:workspace-back-path" aria-label="Close settings" title="Close settings (Esc)">✕</a>`;
         const initialBusy = !(section === "search" && !workspaceName) ? ' aria-busy="true"' : "";
         const scopeAttr = effectiveScope !== null ? ` data-active-scope="${effectiveScope}"` : "";
         const body = `<section id="workspace-settings" data-active-section="${escapeHtml(section)}" data-section-label="${escapeHtml(sectionLabel)}"${scopeAttr} aria-labelledby="workspace-settings-title"${initialBusy} data-bind="aria-busy:ws-settings-loading">`
-            + `<header data-settings-chrome><h1 id="workspace-settings-title">${headingMark}<span>${escapeHtml(this.#brand.appName)}</span></h1>${navHtml}${closeLink}</header>`
+            + `<header data-settings-chrome><h1 id="workspace-settings-title">${headingMark}<span>${escapeHtml(this.#brand.appName)}</span></h1>${navHtml}${dockLink}${closeLink}</header>`
             + secondLayerHtml
             + feedbackBanner
             + panelHtml
@@ -703,6 +719,7 @@ export default class Documents {
         const mainAttributes = ` data-settings-section="${escapeHtml(section)}"`
             + (workspaceName ? ` data-workspace-name="${escapeHtml(workspaceName)}"` : "")
             + (sessionName ? ` data-session-name="${escapeHtml(sessionName)}"` : "")
+            + (section === "members" && initialFile ? ` data-initial-file="${escapeHtml(initialFile)}"` : "")
             + (openCreate ? ' data-open-create="true"' : "")
             + (section === "search" ? ' data-connection="initial"' : "");
         const title = workspaceName ? `${workspaceName} · ${sectionLabel}` : sectionLabel;

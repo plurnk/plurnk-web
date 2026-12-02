@@ -1192,6 +1192,26 @@ export default async function verifyWorkspaceSettingsUnit(t) {
                                 personaDefs = [...personaDefs.filter((d) => d.alias !== alias), { alias, origin: "workspace", state: "active", definition: def }];
                                 return { result: { status: 201 } };
                             }
+                            case "workspace.files.list":
+                                return {
+                                    result: {
+                                        projectRootKind: "project",
+                                        items: [
+                                            {
+                                                path: "README.md",
+                                                sizeBytes: 12,
+                                                mimetype: "text/markdown",
+                                                editable: true,
+                                                writable: true,
+                                                origin: "git",
+                                                mtimeMs: 1_700_000_000_000,
+                                                revision: { hash: "h-readme", fingerprint: "1:12:1" },
+                                            },
+                                        ],
+                                        offset: 0,
+                                        total: 1,
+                                    },
+                                };
                             case "workspace.members.list":
                                 return pageFamilyList("members", memberDefs, params);
                             case "workspace.members.discover": {
@@ -1756,12 +1776,14 @@ export default async function verifyWorkspaceSettingsUnit(t) {
                     await scheduleDisclosure.getByRole("button", { name: "Cancel", exact: true }).click();
                     await scheduleDisclosure.locator("> summary").click();
 
-                    // Files (/settings/members): + Add rules is first interactive element (no policy card), debounced inline live preview, and row Remove ({ file })
+                    // Files (/settings/members): file browser leads with collapsible Membership rules disclosure, debounced inline live preview, and row Remove ({ file })
                     await settingsArticle.getByRole("link", { name: "Files", exact: true }).click();
                     await page.waitForURL((url) => new URL(url).pathname === "/settings/members");
                     await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null);
                     const membersPanel = settingsArticle.locator('[data-settings-panel="members"]');
-                    assert.equal(await membersPanel.locator(":scope > header + details[data-family-disclosure='members']").count(), 1, "Files panel leads directly with + Add rules");
+                    assert.equal(await membersPanel.locator('[data-files-browser]').isVisible(), true, "Files panel leads with the project file browser");
+                    const rulesDetails = membersPanel.locator("details[data-members-rules]");
+                    await rulesDetails.locator("> summary").click();
                     const membersDisclosure = membersPanel.locator('details[data-family-disclosure="members"]');
                     assert.equal(await membersDisclosure.locator("[data-family-discover-form]").count(), 0, "Members has no separate preview form");
                     await membersDisclosure.locator("> summary").click();

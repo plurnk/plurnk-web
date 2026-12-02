@@ -89,11 +89,14 @@ test("{§web-search} {§web-session-directory} /settings/search escapes filter p
     assert.doesNotMatch(html, /<script>/u);
 });
 
-test("{§web-workspace-settings} {§web-workspace-creation} {§web-workspace-rename} {§web-workspace-archive} {§web-session-creation} {§web-session-archive} progressive-disclosure settings hub renders 3 top-level tabs, magic containment breadcrumb, contract-aligned sub-tabs, and unified Help/About", () => {
+test("{§web-workspace-settings} {§web-workspace-files} {§web-companion-pane} {§web-workspace-creation} {§web-workspace-rename} {§web-workspace-archive} {§web-session-creation} {§web-session-archive} progressive-disclosure settings hub renders 3 top-level tabs, magic containment breadcrumb, contract-aligned sub-tabs, dock action, and unified Help/About", () => {
     const documents = new Documents(SHELL);
     const wsHtml = documents.settings("workspaces", { workspace: "alpha", session: "session1" }).toString();
     assert.match(wsHtml, /<title data-text="page-title">alpha · Workspace — Plurnk<\/title>/u);
-    assert.match(wsHtml, /<header data-settings-chrome><h1 id="workspace-settings-title"><span aria-hidden="true">🐹<\/span> <span>Plurnk<\/span><\/h1><nav aria-label="Settings sections">[\s\S]*?<\/nav><a href="\/~\/alpha#session1" data-settings-close/u);
+    assert.match(wsHtml, /<header data-settings-chrome><h1 id="workspace-settings-title"><span aria-hidden="true">🐹<\/span> <span>Plurnk<\/span><\/h1><nav aria-label="Settings sections">[\s\S]*?<\/nav><a href="\/~\/alpha\?pane=workspaces#session1" data-settings-dock data-bind="href:workspace-dock-path" aria-label="Dock beside chat" title="Dock beside chat">◫<\/a><a href="\/~\/alpha#session1" data-settings-close/u);
+    const membersHtml = documents.settings("members", { workspace: "alpha", session: "session1", file: "docs/bylaws.md" }).toString();
+    assert.ok(membersHtml.includes('data-initial-file="docs/bylaws.md"'));
+    assert.ok(membersHtml.includes('href="/~/alpha?pane=members&amp;file=docs%2Fbylaws.md#session1" data-settings-dock'));
     assert.match(wsHtml, /<aside data-settings-feedback data-feedback-level="idle" role="status" aria-live="polite" hidden>/u);
     assert.match(wsHtml, /<a href="\/~\/alpha#session1" data-settings-back/u);
     assert.match(wsHtml, /<main id="main" data-page="settings" data-settings-section="workspaces" data-workspace-name="alpha" data-session-name="session1">/u);

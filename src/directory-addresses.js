@@ -223,6 +223,32 @@ export function parseSettingsSection(pathname, allowedSections) {
 }
 
 /**
+ * {§web-companion-pane} Build `/~/<workspace>?pane=<section>[&file=<path>][#<session>]` for docking Settings/Files beside chat.
+ * Returns `null` when the workspace address or pane section is invalid.
+ * @param {{
+ *   readonly workspace: string,
+ *   readonly session?: string | null,
+ *   readonly pane: string,
+ *   readonly file?: string | null,
+ * }} options
+ * @returns {string | null}
+ */
+export function workbenchPaneHref({ workspace, session = null, pane, file = null }) {
+    if (!SETTINGS_SECTION_PATTERN.test(pane)) return null;
+    const base = directoryPath({ kind: "workspace", workspace });
+    if (base === null) return null;
+    const params = new URLSearchParams();
+    params.set("pane", pane);
+    if (typeof file === "string" && file !== "" && file.isWellFormed()) {
+        params.set("file", file);
+    }
+    const hash = session !== null && session !== "" && session.isWellFormed()
+        ? `#${encodeURIComponent(session)}`
+        : "";
+    return `${base}?${params.toString()}${hash}`;
+}
+
+/**
  * {§web-directory-addresses} Extract a session name from a URL hash fragment, ignoring empty fragments and in-message footnote anchors.
  * @param {string} hash `location.hash` or `#<session>` string.
  * @returns {string | null}

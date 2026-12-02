@@ -507,6 +507,8 @@ export function reduceWatchNotification(state, raw) {
                 snapshotReason: null,
             };
         }
+        case "workspace/file-changed":
+            return { state: { ...state, lastEventId: nextLastId }, changed: false, resyncRequired: false, snapshotReason: null };
         case "storage/changed": {
             const nextStorage = parseStorageSummary(data);
             if (nextStorage === null) {

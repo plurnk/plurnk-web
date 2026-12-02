@@ -66,6 +66,7 @@ test("{§web-build} development reloads HTML and hot-updates CSS without the dae
             "./session-state.css",
             "./settings-state.css",
             "./schedule-state.css",
+            "./files-state.css",
             "./shell-state.css",
         ]);
         assert.equal(await page.locator("template#workspace-card").count(), 1, "build/dev HTML partial assembly inlines overview templates");

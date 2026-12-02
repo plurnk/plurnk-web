@@ -164,6 +164,20 @@ export function notificationsUrl(suffix = "") {
 }
 
 /**
+ * {§web-workspace-files} Full `http(s):` URL to `/acp/:workspaceId/files?path=<rel>[&download=1]` on the configured ACP endpoint.
+ * @param {number} workspaceId
+ * @param {string} path
+ * @param {{ readonly download?: boolean }} [options]
+ */
+export function workspaceFileUrl(workspaceId, path, { download = false } = {}) {
+    const base = acpUrl().replace(/\/+$/u, "");
+    const url = new URL(`${base}/${encodeURIComponent(String(workspaceId))}/files`);
+    url.searchParams.set("path", path);
+    if (download) url.searchParams.set("download", "1");
+    return url.href;
+}
+
+/**
  * {§web-diagram-service} Same-origin `/render/mermaid` endpoint on the web document host.
  */
 export function mermaidUrl() {
