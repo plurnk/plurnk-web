@@ -18,6 +18,7 @@ export const COMMANDS = new Set([
     "fork",
     "rollback",
     "share",
+    "storage",
     "update",
     "workspaces",
     "workspace",
@@ -72,6 +73,7 @@ export const SLASH_COMMAND_NAMES = Object.freeze([
     "/loop",
     "/rollback",
     "/share",
+    "/storage",
     "/update",
     "/persona",
     "/child",
@@ -251,6 +253,11 @@ function resolveArgumentStage(cmd, completedArgs, sources) {
     if (cmd === "mode") {
         return completedArgs.length === 0
             ? { candidates: sources.modes ?? ["review", "accept", "reject"], advances: false }
+            : { candidates: [], advances: false };
+    }
+    if (cmd === "storage") {
+        return completedArgs.length === 0
+            ? { candidates: ["status", "reclaim"], advances: false }
             : { candidates: [], advances: false };
     }
     if (cmd === "workspace") {

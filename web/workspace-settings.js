@@ -640,6 +640,7 @@ export async function createWorkspaceSettingsController(article, getContext, {
                 || familyOrTopic === activeSection
                 || (familyOrTopic === "config" && (activeSection === "env" || activeSection === "models"))
                 || (familyOrTopic === "workspaces" && activeSection === "service")
+                || (familyOrTopic === "storage" && activeSection === "service")
                 || (familyOrTopic === "sessions" && (activeSection === "workspaces" || activeSection === "sessions"))
                 || (familyOrTopic === "policy" && (activeSection === "env" || activeSection === "models" || activeSection === "personas"))
                 || (familyOrTopic === "personas" && (activeSection === "personas" || activeSection === "schedule"))
@@ -1101,10 +1102,10 @@ export default async function observeWorkspaceSettings(main) {
         return;
     }
 
-    if (isPreseededFixture || workspaceId <= 0) return;
+    if (isPreseededFixture || (workspaceId <= 0 && activeSection !== "service")) return;
 
     const notifications = subscribeWorkspaceNotifications({
-        workspaceId,
+        ...(workspaceId > 0 ? { workspaceId } : {}),
         onNotification(raw) {
             if (!isRecord(raw) || typeof raw.event !== "string" || !isRecord(raw.data)) return;
             const { event, data } = raw;
@@ -1112,7 +1113,10 @@ export default async function observeWorkspaceSettings(main) {
             if (event === "workspace/renamed") {
                 const id = typeof data.id === "number" ? data.id : notifWorkspaceId;
                 const name = typeof data.name === "string" ? data.name : null;
-                if (id !== workspaceId || name === null) return;
+                if (id !== workspaceId || name === null) {
+                    if (activeSection === "service") controller.notifyChanged("workspaces");
+                    return;
+                }
                 currentWorkspaceName = name;
                 main.dataset.workspaceName = name;
                 the("page-title", formatPageTitle(`${name} · ${sectionLabel}`));
@@ -1134,6 +1138,19 @@ export default async function observeWorkspaceSettings(main) {
             }
             if (event === "config/changed") {
                 controller.notifyChanged("config");
+                return;
+            }
+            if (event === "storage/changed") {
+                controller.notifyChanged("storage");
+                return;
+            }
+            if (event === "workspace/deleted") {
+                const deletedId = typeof data.id === "number" ? data.id : notifWorkspaceId;
+                if (workspaceId > 0 && deletedId === workspaceId) {
+                    location.assign("/settings/service");
+                    return;
+                }
+                controller.notifyChanged("workspaces");
                 return;
             }
             if (event === "workspace/created" || event === "workspace/archived") {

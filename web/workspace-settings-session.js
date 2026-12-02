@@ -1,8 +1,17 @@
 import { $, on, the } from "on_the_money";
 import { directoryPath, nextSequentialName } from "../src/directory-addresses.js";
+import { daemonPolicy, recordStorageSummary } from "./endpoints.js";
 import managementAction from "./management-action.js";
 import { isUntouchedDraftSession, orderByReply } from "./session-selection.js";
 import { isRecord } from "./session-translator.js";
+import {
+    formatBytes,
+    formatStorageBreakdownLine,
+    formatStorageUsageLine,
+    parseStorageSummary,
+    storageBadgeTone,
+    storageStateLabel,
+} from "./storage-format.js";
 import { COLLECTION_PAGE_SIZE, mountCollectionBar } from "./workspace-collection.js";
 import { parseWorkspaceList, wireWorkspaceCreateForm } from "./workspace-records.js";
 
@@ -154,6 +163,7 @@ export function mountWorkspaceAndSessionSettings(article, {
             the(item, {
                 "ws-row-id": String(ws.id),
                 "ws-row-name": ws.name,
+                "ws-row-has-project": ws.projectRoot !== null ? "true" : "false",
                 "ws-row-glyph": effectiveFolder !== null ? "🗂️" : "☁️",
                 "ws-row-path": wsPath,
                 "ws-row-folder": effectiveFolder ?? "Folderless",
@@ -166,16 +176,56 @@ export function mountWorkspaceAndSessionSettings(article, {
         the(servicePanel, { "collection-count": page.length });
     }
 
+    /** @param {unknown} rawStatus */
+    function renderStorageSummary(rawStatus) {
+        if (!(servicePanel instanceof HTMLElement)) return;
+        const box = $(servicePanel, "[data-service-storage]");
+        if (!(box instanceof HTMLElement)) return;
+        const summary = parseStorageSummary(rawStatus);
+        if (summary === null) {
+            box.hidden = true;
+            return;
+        }
+        recordStorageSummary(summary);
+        box.hidden = false;
+        the(box, {
+            "storage-badge": storageBadgeTone(summary.state),
+            "storage-state": storageStateLabel(summary.state),
+            "storage-usage": formatStorageUsageLine(summary),
+            "storage-breakdown": formatStorageBreakdownLine(rawStatus),
+        });
+    }
+
+    /**
+     * Confirm permanent deletion of a workspace with explicit disk-file notice.
+     * @param {string} wsName
+     * @param {boolean} hasProjectRoot
+     * @returns {boolean}
+     */
+    function confirmWorkspaceDelete(wsName, hasProjectRoot) {
+        const confined = daemonPolicy()?.projectRoot === "confined";
+        const detail = hasProjectRoot
+            ? (confined
+                ? "All sessions, history, and confined workspace files will be removed."
+                : "All sessions and history will be removed; external project files on disk will be kept.")
+            : "All sessions and history will be removed.";
+        return window.confirm(`Delete workspace '${wsName}' permanently? ${detail}`);
+    }
+
     /** @param {readonly WorkspaceSummary[]} [preloaded] */
     async function loadServiceSection(preloaded) {
         if (!(servicePanel instanceof HTMLElement)) return;
         const ctx = getContext();
-        const workspaces = preloaded !== undefined
-            ? [...preloaded]
-            : parseWorkspaceList(await managementAction("workspace.list", { includeArchived: true }, "", ctx.signal));
+        const [workspaces, storageRes] = await Promise.all([
+            preloaded !== undefined
+                ? Promise.resolve([...preloaded])
+                : managementAction("workspace.list", { includeArchived: true }, "", ctx.signal).then(parseWorkspaceList),
+            managementAction("service.storage.status", { refresh: true }, "", ctx.signal).catch(() => null),
+        ]);
         ctx.signal.throwIfAborted();
         cachedWorkspaces = workspaces;
         onWorkspacesLoaded?.(cachedWorkspaces);
+        renderStorageSummary(storageRes);
         renderWorkspacesTable();
     }
 
@@ -369,16 +419,64 @@ export function mountWorkspaceAndSessionSettings(article, {
         });
     });
 
+    on(article, "click", "[data-storage-reclaim]", () => {
+        void runMutation(async (mutSignal) => {
+            const res = await managementAction("service.storage.reclaim", {}, "", mutSignal);
+            const reclaimed = isRecord(res) && typeof res.reclaimedBytes === "number" ? res.reclaimedBytes : 0;
+            if (isRecord(res) && isRecord(res.status)) {
+                renderStorageSummary(res.status);
+            } else {
+                const refreshed = await managementAction("service.storage.status", { refresh: true }, "", mutSignal).catch(() => null);
+                renderStorageSummary(refreshed);
+            }
+            return reclaimed > 0 ? `Reclaimed ${formatBytes(reclaimed)}.` : "No reclaimable free space.";
+        });
+    });
+
+    on(article, "submit", "form#workspace-delete", (event) => {
+        event.preventDefault();
+        const ctx = getContext();
+        if (ctx.workspaceId <= 0 || !ctx.workspaceName) return;
+        const current = cachedWorkspaces.find(({ id, name }) => id === ctx.workspaceId || name === ctx.workspaceName);
+        const hasProject = current ? current.projectRoot !== null : ctx.hasProjectRoot === true;
+        if (!confirmWorkspaceDelete(ctx.workspaceName, hasProject)) return;
+        void runMutation(async (mutSignal) => {
+            const res = await managementAction("workspace.delete", { workspaceId: ctx.workspaceId }, "", mutSignal, { workspaceId: ctx.workspaceId });
+            const reclaimed = isRecord(res) && typeof res.reclaimedBytes === "number" && res.reclaimedBytes > 0
+                ? ` (${formatBytes(res.reclaimedBytes)} reclaimed)`
+                : "";
+            location.assign("/settings/service");
+            return `Deleted ${ctx.workspaceName}${reclaimed}.`;
+        });
+    });
+
     on(article, "submit", "form[data-workspace-row-form]", (event, form) => {
         event.preventDefault();
         if (!(form instanceof HTMLFormElement)) return;
         const submitter = event instanceof SubmitEvent && event.submitter instanceof HTMLButtonElement ? event.submitter : null;
         const operation = submitter?.value ?? "";
-        if (operation !== "archive" && operation !== "unarchive") return;
+        if (operation !== "archive" && operation !== "unarchive" && operation !== "delete") return;
         const data = new FormData(form);
         const wsId = Number(data.get("workspaceId") ?? "0");
         const wsName = String(data.get("workspace") ?? "").trim();
         if (!Number.isFinite(wsId) || wsId <= 0 || !wsName) return;
+        if (operation === "delete") {
+            const hasProject = data.get("hasProjectRoot") === "true";
+            if (!confirmWorkspaceDelete(wsName, hasProject)) return;
+            void runMutation(async (mutSignal) => {
+                const res = await managementAction("workspace.delete", { workspaceId: wsId }, "", mutSignal, { workspaceId: wsId });
+                const reclaimed = isRecord(res) && typeof res.reclaimedBytes === "number" && res.reclaimedBytes > 0
+                    ? ` (${formatBytes(res.reclaimedBytes)} reclaimed)`
+                    : "";
+                if (wsName === getContext().workspaceName) {
+                    location.assign("/settings/service");
+                    return `Deleted ${wsName}${reclaimed}.`;
+                }
+                await refreshWorkspacesSection();
+                return `Deleted ${wsName}${reclaimed}.`;
+            });
+            return;
+        }
         void runMutation(async (mutSignal) => {
             const archived = operation === "archive";
             await managementAction("workspace.archive", { workspaceId: wsId, archived }, "", mutSignal, { workspaceId: wsId });

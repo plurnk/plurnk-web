@@ -1,6 +1,10 @@
 // {§web-search} {§web-session-directory} {§web-workspace-tabs}
 // Pure, DOM-free homomorphic Watch state and idempotent reducer over `GET /notifications` envelopes.
 
+import { parseStorageSummary } from "./storage-format.js";
+
+/** @typedef {import("./storage-format.js").StorageSummary} WatchStorageState */
+
 /**
  * @typedef {{
  *   readonly id: number,
@@ -72,6 +76,7 @@
  *   readonly sessions: ReadonlyMap<string, WatchSession>,
  *   readonly proposals: ReadonlyMap<string, WatchProposalGate>,
  *   readonly interactions: ReadonlyMap<string, WatchInteractionGate>,
+ *   readonly storage: WatchStorageState | null,
  * }} WatchState
  */
 
@@ -182,6 +187,7 @@ export function createWatchState() {
         sessions: new Map(),
         proposals: new Map(),
         interactions: new Map(),
+        storage: null,
     };
 }
 
@@ -300,6 +306,7 @@ export function hydrateWatchState(data, defaultWorkspaceId = null) {
         sessions,
         proposals,
         interactions,
+        storage: null,
     };
 }
 
@@ -455,6 +462,72 @@ export function reduceWatchNotification(state, raw) {
                 },
                 changed: Boolean(prev && !prev.archived) || sessions !== state.sessions,
                 resyncRequired: state.omitted > 0,
+                snapshotReason: null,
+            };
+        }
+        case "workspace/deleted": {
+            const id = typeof data.id === "number" ? data.id : wsId;
+            if (id === null) {
+                return { state: { ...state, lastEventId: nextLastId }, changed: false, resyncRequired: false, snapshotReason: null };
+            }
+            const hadWorkspace = state.workspaces.has(id);
+            const workspaces = hadWorkspace ? new Map(state.workspaces) : state.workspaces;
+            if (hadWorkspace) {
+                /** @type {Map<number, WatchWorkspace>} */ (workspaces).delete(id);
+            }
+            let sessions = state.sessions;
+            let proposals = state.proposals;
+            let interactions = state.interactions;
+            const nextSessions = new Map(state.sessions);
+            /** @type {Set<number>} */
+            const removedIds = new Set();
+            for (const [key, sess] of state.sessions) {
+                if (sess.workspaceId === id) {
+                    nextSessions.delete(key);
+                    removedIds.add(sess.id);
+                }
+            }
+            if (removedIds.size > 0) {
+                sessions = nextSessions;
+                const cleaned = removeSessionGates(id, removedIds, proposals, interactions);
+                proposals = cleaned.nextProposals;
+                interactions = cleaned.nextInteractions;
+            }
+            return {
+                state: {
+                    ...state,
+                    lastEventId: nextLastId,
+                    workspaces,
+                    sessions,
+                    proposals,
+                    interactions,
+                },
+                changed: hadWorkspace || removedIds.size > 0,
+                resyncRequired: state.omitted > 0,
+                snapshotReason: null,
+            };
+        }
+        case "storage/changed": {
+            const nextStorage = parseStorageSummary(data);
+            if (nextStorage === null) {
+                return { state: { ...state, lastEventId: nextLastId }, changed: false, resyncRequired: false, snapshotReason: null };
+            }
+            const prev = state.storage;
+            const unchanged = prev !== null
+                && prev.state === nextStorage.state
+                && prev.usedBytes === nextStorage.usedBytes
+                && prev.quotaBytes === nextStorage.quotaBytes
+                && prev.percent === nextStorage.percent
+                && prev.reclaimableBytes === nextStorage.reclaimableBytes
+                && prev.workspaceId === nextStorage.workspaceId;
+            return {
+                state: {
+                    ...state,
+                    lastEventId: nextLastId,
+                    storage: unchanged ? prev : nextStorage,
+                },
+                changed: !unchanged,
+                resyncRequired: false,
                 snapshotReason: null,
             };
         }

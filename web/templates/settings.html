@@ -563,8 +563,10 @@
                 <fieldset data-bind="disabled:ws-settings-busy">
                     <input type="hidden" name="workspaceId" data-bind="value:ws-row-id">
                     <input type="hidden" name="workspace" data-bind="value:ws-row-name">
+                    <input type="hidden" name="hasProjectRoot" data-bind="value:ws-row-has-project">
                     <button type="submit" name="operation" value="archive" data-ws-row-archive data-i18n="archive">Archive</button>
                     <button type="submit" name="operation" value="unarchive" data-ws-row-unarchive data-i18n="unarchive">Unarchive</button>
+                    <button type="submit" name="operation" value="delete" data-ws-row-delete data-i18n="delete">Delete</button>
                 </fieldset>
             </form>
         </div>

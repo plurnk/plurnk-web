@@ -124,7 +124,7 @@
         color: var(--otm-secondary);
     }
 
-    button[type="submit"]:is([data-family-remove], [data-model-remove-alias], [data-env-unset]),
+    button[type="submit"]:is([data-family-remove], [data-model-remove-alias], [data-env-unset], [data-ws-row-delete], [form="workspace-delete"]),
     [data-mcp-secret-unset-form] button[type="submit"] {
         --otm-primary-background: transparent;
         --otm-primary-hover-background: var(--otm-danger-hover-background);
@@ -149,7 +149,7 @@
         color: var(--otm-secondary);
     }
 
-    button[type="submit"]:is([data-family-remove], [data-model-remove-alias], [data-env-unset]):is(:hover, :active),
+    button[type="submit"]:is([data-family-remove], [data-model-remove-alias], [data-env-unset], [data-ws-row-delete], [form="workspace-delete"]):is(:hover, :active),
     [data-mcp-secret-unset-form] button[type="submit"]:is(:hover, :active) {
         border-color: var(--otm-danger);
         color: var(--otm-danger);
@@ -161,7 +161,7 @@
         [data-models-catalog-wrap] tbody,
         [data-candidate-add-form],
         form[data-inline-unarchive]
-    ) button[type="submit"]:not([data-env-reset], [data-provider-key-reset], [data-family-remove], [data-model-remove-alias], [data-env-unset]) {
+    ) button[type="submit"]:not([data-env-reset], [data-provider-key-reset], [data-family-remove], [data-model-remove-alias], [data-env-unset], [data-ws-row-delete]) {
         --otm-primary-background: transparent;
         --otm-primary-hover-background: var(--plurnk-surface-hover);
         --otm-primary-inverse: var(--otm-color);
@@ -177,7 +177,7 @@
         [data-models-catalog-wrap] tbody,
         [data-candidate-add-form],
         form[data-inline-unarchive]
-    ) button[type="submit"]:not([data-env-reset], [data-provider-key-reset], [data-family-remove], [data-model-remove-alias], [data-env-unset]):is(:hover, :active) {
+    ) button[type="submit"]:not([data-env-reset], [data-provider-key-reset], [data-family-remove], [data-model-remove-alias], [data-env-unset], [data-ws-row-delete]):is(:hover, :active) {
         border-color: var(--otm-secondary-hover-border);
         color: var(--otm-color);
     }

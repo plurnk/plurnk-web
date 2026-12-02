@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+    formatBytes,
+    formatStorageBreakdownLine,
+    formatStorageIndicator,
+    formatStorageReport,
+    formatStorageUsageLine,
+    parseStorageSummary,
+} from "../web/storage-format.js";
+import {
     createWatchState,
     isActiveLoopLifecycle,
     reduceWatchNotification,
@@ -97,4 +105,118 @@ test("{§web-search} {§web-session-directory} watch-store classifies active lif
         data: { id: 9, archivedAt: null, sessionIds: [9] },
     });
     assert.equal(unarchive.resyncRequired, true);
+});
+
+test("{§web-search} {§web-workspace-settings} {§web-page-shell} watch-store handles workspace/deleted and storage/changed transitions and storage-format projects quiet header badges", () => {
+    let state = reduceWatchNotification(createWatchState(), {
+        id: 1,
+        event: "notifications/snapshot",
+        timestamp: 1000,
+        workspaceId: null,
+        sessionId: null,
+        data: {
+            reason: "initial",
+            epoch: "e2",
+            latestId: 1,
+            workspaces: [
+                { id: 1, name: "alpha", projectRoot: null, projectLabel: null },
+                { id: 2, name: "beta", projectRoot: "/srv/beta", projectLabel: "~/beta" },
+            ],
+            sessions: [
+                { workspaceId: 1, id: 10, name: "s1", parentSessionId: null, parentName: null, parentOrigin: null, kind: "root", lifecycle: "running", gates: 1, reply: null },
+                { workspaceId: 2, id: 20, name: "s2", parentSessionId: null, parentName: null, parentOrigin: null, kind: "root", lifecycle: "idle", gates: 0, reply: null },
+            ],
+            proposals: [{ logEntryId: 99, sessionId: 10, disposition: { decision: "review" } }],
+            interactions: [],
+            omitted: 0,
+        },
+    }).state;
+    assert.equal(state.workspaces.size, 2);
+    assert.equal(state.sessions.size, 2);
+    assert.equal(state.proposals.size, 1);
+    assert.equal(state.storage, null);
+
+    // storage/changed transitions state.storage and deduplicates identical repeats
+    const pressure = reduceWatchNotification(state, {
+        id: 2,
+        event: "storage/changed",
+        timestamp: 1100,
+        workspaceId: null,
+        sessionId: null,
+        data: {
+            state: "pressure",
+            usedBytes: 85 * 1024 * 1024,
+            quotaBytes: 100 * 1024 * 1024,
+            percent: 85,
+            reclaimableBytes: 4 * 1024 * 1024,
+        },
+    });
+    assert.equal(pressure.changed, true);
+    assert.equal(pressure.state.storage?.state, "pressure");
+    assert.equal(pressure.state.storage?.percent, 85);
+    const repeat = reduceWatchNotification(pressure.state, {
+        id: 3,
+        event: "storage/changed",
+        timestamp: 1200,
+        workspaceId: null,
+        sessionId: null,
+        data: {
+            state: "pressure",
+            usedBytes: 85 * 1024 * 1024,
+            quotaBytes: 100 * 1024 * 1024,
+            percent: 85,
+            reclaimableBytes: 4 * 1024 * 1024,
+        },
+    });
+    assert.equal(repeat.changed, false);
+
+    // workspace/deleted prunes workspace, sessions, and gates cleanly
+    const deleted = reduceWatchNotification(repeat.state, {
+        id: 4,
+        event: "workspace/deleted",
+        timestamp: 1300,
+        workspaceId: 1,
+        sessionId: null,
+        data: { id: 1, deletedFiles: false, reclaimedBytes: 2048 },
+    });
+    state = deleted.state;
+    assert.equal(deleted.changed, true);
+    assert.equal(state.workspaces.has(1), false);
+    assert.equal(state.workspaces.has(2), true);
+    assert.equal(state.sessions.has(watchSessionKey(1, 10)), false);
+    assert.equal(state.sessions.has(watchSessionKey(2, 20)), true);
+    assert.equal(state.proposals.size, 0);
+
+    // Formatting and quiet indicator visibility matrix
+    assert.equal(formatBytes(0), "0 B");
+    assert.equal(formatBytes(1536), "1.5 KiB");
+    assert.equal(formatBytes(10 * 1024 * 1024), "10.0 MiB");
+    assert.equal(formatBytes(2 * 1024 * 1024 * 1024), "2.0 GiB");
+    assert.deepEqual(formatStorageIndicator(parseStorageSummary({ state: "unlimited", usedBytes: 1024, quotaBytes: null, percent: null, reclaimableBytes: 0 })), { visible: false });
+    assert.deepEqual(formatStorageIndicator(parseStorageSummary({ state: "normal", usedBytes: 1024, quotaBytes: 4096, percent: 25, reclaimableBytes: 0 })), { visible: false });
+    const warn = formatStorageIndicator(state.storage);
+    assert.equal(warn.visible, true);
+    if (warn.visible) {
+        assert.equal(warn.tone, "warn");
+        assert.equal(warn.label, "Storage 85%");
+    }
+    const full = formatStorageIndicator(parseStorageSummary({ state: "exceeded", usedBytes: 100 * 1024 * 1024, quotaBytes: 100 * 1024 * 1024, percent: 100, reclaimableBytes: 0 }));
+    assert.equal(full.visible, true);
+    if (full.visible) {
+        assert.equal(full.tone, "danger");
+        assert.equal(full.label, "Storage full");
+    }
+    assert.equal(formatStorageUsageLine(state.storage), "85.0 MiB / 100.0 MiB (85%)");
+    const statusRaw = {
+        state: "pressure",
+        usedBytes: 85 * 1024 * 1024,
+        quotaBytes: 100 * 1024 * 1024,
+        percent: 85,
+        reclaimableBytes: 4 * 1024 * 1024,
+        breakdown: { databaseBytes: 20 * 1024 * 1024, freelistBytes: 2 * 1024 * 1024, walBytes: 2 * 1024 * 1024, stateBytes: 1024 * 1024, filesBytes: 62 * 1024 * 1024 },
+        workspaces: [{ name: "beta", archived: false, totalBytes: 62 * 1024 * 1024, quotaBytes: null, percent: null }],
+    };
+    assert.match(formatStorageBreakdownLine(statusRaw), /DB 20\.0 MiB \(\+2\.0 MiB free\) · WAL 2\.0 MiB · State 1\.0 MiB · Files 62\.0 MiB · Reclaimable 4\.0 MiB/u);
+    assert.match(formatStorageReport(statusRaw), /Storage: 85\.0 MiB \/ 100\.0 MiB \(85%\) \[pressure\]/u);
+    assert.match(formatStorageReport(statusRaw), /beta: 62\.0 MiB/u);
 });

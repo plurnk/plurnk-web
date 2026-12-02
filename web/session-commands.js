@@ -1,8 +1,9 @@
 import { $, on, the } from "on_the_money";
 import { directoryPath, settingsPath } from "../src/directory-addresses.js";
 import describeFailure from "./failure.js";
-import { authLogoutMethod, authLogoutUrl } from "./endpoints.js";
+import { authLogoutMethod, authLogoutUrl, recordStorageSummary } from "./endpoints.js";
 import { hasActiveOidcGrant, signOut } from "./oidc.js";
+import { formatBytes, formatStorageReport } from "./storage-format.js";
 import {
     expandPromptCommand,
     extractOpenPaths,
@@ -325,6 +326,29 @@ export default function sessionCommands(main, actions) {
                 const folder = isRecord(res) && typeof res.folder === "string" ? res.folder : rest;
                 showStatus(`Shared digest: ${folder}.`);
                 return true;
+            }
+            if (name === "storage") {
+                const sub = (args[0] ?? "").toLowerCase();
+                if (sub === "" || sub === "status") {
+                    const res = await call("service.storage.status", { refresh: true });
+                    signal.throwIfAborted();
+                    recordStorageSummary(res);
+                    showOutputModal("/storage", formatStorageReport(res));
+                    return true;
+                }
+                if (sub === "reclaim") {
+                    const res = await call("service.storage.reclaim", {});
+                    signal.throwIfAborted();
+                    if (isRecord(res) && isRecord(res.status)) {
+                        recordStorageSummary(res.status);
+                    }
+                    const reclaimed = isRecord(res) && typeof res.reclaimedBytes === "number" ? res.reclaimedBytes : 0;
+                    const after = isRecord(res) && typeof res.bytesAfter === "number" ? res.bytesAfter : 0;
+                    const st = isRecord(res) && isRecord(res.status) && typeof res.status.state === "string" ? res.status.state : "unknown";
+                    showStatus(`Reclaimed ${formatBytes(reclaimed)} (${formatBytes(after)} used, state: ${st}).`);
+                    return true;
+                }
+                throw new Error("Usage: /storage [status|reclaim].");
             }
             if (name === "rollback") {
                 const res = await call("session.rollback", { to: args[0] });

@@ -208,6 +208,7 @@ export async function loadWorkbenchSessionsFromAcp(workspaceName, signal, sessio
  *   readonly workspaceId: number,
  *   readonly sessionsById: Map<number, WorkbenchSession>,
  *   readonly onWorkspaceRenamed: (name: string) => void,
+ *   readonly onWorkspaceDeleted?: () => void,
  *   readonly onWorkspaceMetaFromSession: (meta: { workspaceName?: string, projectRoot?: string | null, projectLabel?: string | null }) => void,
  *   readonly onSessionDeleted: (id: number, existing: WorkbenchSession | undefined) => void,
  *   readonly onReconcileTabs: () => void,
@@ -284,6 +285,12 @@ export function applyWorkbenchNotification(raw, ctx) {
             if (id !== workspaceId || name === null) return;
             ctx.onWorkspaceRenamed(name);
             ctx.onReconcileTabs();
+            return;
+        }
+        case "workspace/deleted": {
+            const id = typeof data.id === "number" ? data.id : notifWorkspaceId;
+            if (id !== workspaceId) return;
+            ctx.onWorkspaceDeleted?.();
             return;
         }
         case "session/created": {

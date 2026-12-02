@@ -103,6 +103,11 @@
         }
     }
 
+    /* {§web-page-shell} Quiet header storage indicator link retains badge padding and stays on the single header row. */
+    header [data-storage-indicator] > a {
+        text-decoration: none;
+    }
+
     /* {§web-page-shell} An ordinary input interrupt is still a live connection. */
     body:not(:has(:is(#session-status, #main):is([data-connection="disconnected"], [data-connection="signed-out"]))) [data-connection-indicator] {
         display: none;

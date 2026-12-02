@@ -350,6 +350,15 @@ export default class Documents {
     #servicePanel() {
         return '<section id="service" data-settings-panel="service" aria-label="Service" data-collection-count="0">'
             + '<header data-panel-toolbar><h2 data-i18n="ws-settings-tab-service">Service</h2></header>'
+            + '<section data-service-storage aria-label="Storage" hidden>'
+            + '<header data-service-storage-header>'
+            + '<h3 data-i18n="storage">Storage</h3>'
+            + '<span data-badge="muted" data-bind="data-badge:storage-badge" data-text="storage-state">Unlimited</span>'
+            + '<button type="button" data-storage-reclaim data-bind="disabled:ws-settings-busy" data-i18n="reclaim-free-space">Reclaim free space</button>'
+            + "</header>"
+            + '<p data-service-storage-usage data-mono data-text="storage-usage">0 B</p>'
+            + '<p data-service-storage-breakdown data-mono data-text="storage-breakdown"></p>'
+            + "</section>"
             + '<h3 data-i18n="workspaces">Workspaces</h3>'
             + '<div data-collection-bar-outlet></div>'
             + '<p data-workspaces-empty data-i18n="no-workspaces">No matching workspaces.</p>'
@@ -386,12 +395,15 @@ export default class Documents {
             + `<input type="hidden" name="workspace" value="${escapeHtml(workspaceName)}" data-bind="value:workspace-name">`
             + `<input type="hidden" name="session" value="${escapeHtml(sessionName)}" data-bind="value:active-session-name">`
             + `<input type="text" name="name" value="${escapeHtml(workspaceName)}" placeholder="Workspace name" aria-label="Rename workspace" required>`
-            + '<footer><button type="submit" form="workspace-archive" data-workspace-archive-btn data-i18n="archive">Archive</button><button type="submit" form="workspace-unarchive" data-workspace-unarchive-btn hidden data-i18n="unarchive">Unarchive</button><button type="submit" data-i18n="rename">Rename</button></footer>'
+            + '<footer><button type="submit" form="workspace-delete" data-workspace-delete-btn data-i18n="delete">Delete</button><button type="submit" form="workspace-archive" data-workspace-archive-btn data-i18n="archive">Archive</button><button type="submit" form="workspace-unarchive" data-workspace-unarchive-btn hidden data-i18n="unarchive">Unarchive</button><button type="submit" data-i18n="rename">Rename</button></footer>'
             + "</form>"
             + '<form id="workspace-archive" data-workspace-archive-form>'
             + `<input type="hidden" name="workspace" value="${escapeHtml(workspaceName)}" data-bind="value:workspace-name">`
             + "</form>"
             + '<form id="workspace-unarchive" data-workspace-unarchive-form>'
+            + `<input type="hidden" name="workspace" value="${escapeHtml(workspaceName)}" data-bind="value:workspace-name">`
+            + "</form>"
+            + '<form id="workspace-delete" data-workspace-delete-form>'
             + `<input type="hidden" name="workspace" value="${escapeHtml(workspaceName)}" data-bind="value:workspace-name">`
             + "</form>"
             + "</section>";

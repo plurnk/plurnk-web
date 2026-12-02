@@ -164,6 +164,8 @@ export default async function conversationFixture(entryURL = new URL("./conversa
     let daemonPolicy = null;
     let connSeq = 0;
     const sseStreams = new Map();
+    /** @type {Set<import("node:http").ServerResponse>} */
+    const notificationStreams = new Set();
     const getStream = (key) => {
         if (!sseStreams.has(key)) sseStreams.set(key, { res: null, queue: [], closed: false });
         return sseStreams.get(key);
@@ -270,6 +272,21 @@ export default async function conversationFixture(entryURL = new URL("./conversa
         const parsed = new URL(request.url, "http://fixture.invalid");
         const path = parsed.pathname;
         if (routes.has(path)) { routes.get(path)(request, response); return; }
+        if (path === "/notifications" && request.method === "GET") {
+            response.writeHead(200, {
+                ...privateHeaders,
+                "content-type": "text/event-stream",
+                "cache-control": "no-cache",
+                "connection": "keep-alive",
+            });
+            response.flushHeaders();
+            response.write(":\n\n");
+            notificationStreams.add(response);
+            request.on("close", () => {
+                notificationStreams.delete(response);
+            });
+            return;
+        }
         if (path === "/acp" && acpHandler) { void handleAcp(request, response).catch(() => {}); return; }
         if (path === "/render/mermaid") { void ensureModule().then((handler) => handler(request, response)); return; }
         if (path.startsWith("/settings/")) {
@@ -336,12 +353,24 @@ export default async function conversationFixture(entryURL = new URL("./conversa
                 }
             }
         },
+        pushNotification: (envelope) => {
+            const eventName = typeof envelope?.event === "string" ? envelope.event : "message";
+            const idPart = typeof envelope?.id === "number" ? `id: ${envelope.id}\n` : "";
+            const chunk = `${idPart}event: ${eventName}\ndata: ${JSON.stringify(envelope)}\n\n`;
+            for (const res of notificationStreams) {
+                if (!res.writableEnded) res.write(chunk);
+            }
+        },
         server: {
             close: async () => {
                 for (const entry of sseStreams.values()) {
                     if (entry.res && !entry.res.writableEnded) entry.res.end();
                 }
                 sseStreams.clear();
+                for (const res of notificationStreams) {
+                    if (!res.writableEnded) res.end();
+                }
+                notificationStreams.clear();
                 await module?.close();
                 await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
             },

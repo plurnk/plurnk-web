@@ -22,6 +22,28 @@ export default async function verifyWorkspaceSettingsUnit(t) {
                     let activeWork = false;
                     let failNextSessionOptions = false;
                     let failNextScheduleAlreadyRunning = false;
+                    let storageUnsupported = false;
+                    /** @type {any} */
+                    let storageStatus = {
+                        state: "pressure",
+                        scope: "auto",
+                        quotaBytes: 100 * 1024 * 1024,
+                        pressureThreshold: 0.8,
+                        headroomBytes: 10 * 1024 * 1024,
+                        usedBytes: 86 * 1024 * 1024,
+                        percent: 86,
+                        reclaimableBytes: 12 * 1024 * 1024,
+                        breakdown: {
+                            databaseBytes: 30 * 1024 * 1024,
+                            freelistBytes: 10 * 1024 * 1024,
+                            walBytes: 2 * 1024 * 1024,
+                            stateBytes: 4 * 1024 * 1024,
+                            filesBytes: 50 * 1024 * 1024,
+                        },
+                        workspaces: [],
+                        largest: [],
+                        measuredAt: "2026-12-01T00:00:00Z",
+                    };
                     /** @type {any[]} */
                     let mcpDefs = [
                         {
@@ -914,6 +936,51 @@ export default async function verifyWorkspaceSettingsUnit(t) {
                                 skillDefs = [...skillDefs.filter((d) => d.alias !== alias), { alias, origin: "workspace", state: "active", definition: def }];
                                 return { result: { status: 201 } };
                             }
+                            case "service.storage.status": {
+                                if (storageUnsupported) {
+                                    return {
+                                        error: {
+                                            code: -32601,
+                                            message: "Unknown action: service.storage.status",
+                                        },
+                                    };
+                                }
+                                return { result: storageStatus };
+                            }
+                            case "service.storage.reclaim": {
+                                const before = storageStatus.usedBytes;
+                                const reclaimed = storageStatus.reclaimableBytes;
+                                const after = Math.max(0, before - reclaimed);
+                                storageStatus = {
+                                    ...storageStatus,
+                                    state: "normal",
+                                    usedBytes: after,
+                                    percent: Math.round((after / storageStatus.quotaBytes) * 100),
+                                    reclaimableBytes: 0,
+                                    breakdown: {
+                                        ...storageStatus.breakdown,
+                                        freelistBytes: 0,
+                                        walBytes: 0,
+                                        databaseBytes: Math.max(0, storageStatus.breakdown.databaseBytes - reclaimed),
+                                    },
+                                };
+                                return {
+                                    result: {
+                                        bytesBefore: before,
+                                        bytesAfter: after,
+                                        reclaimedBytes: reclaimed,
+                                        retiredPackets: 0,
+                                        retiredResponses: 0,
+                                        collectedItems: 0,
+                                        collectedDerivations: 0,
+                                        collectedContents: 0,
+                                        reclaimedPages: 16,
+                                        walBytesBefore: 2 * 1024 * 1024,
+                                        walBytesAfter: 0,
+                                        status: storageStatus,
+                                    },
+                                };
+                            }
                             case "workspace.list":
                                 return { result: { workspaces: workspaceDefs } };
                             case "workspace.archive": {
@@ -921,6 +988,17 @@ export default async function verifyWorkspaceSettingsUnit(t) {
                                 workspaceDefs = workspaceDefs.map((ws) =>
                                     ws.id === wsId ? { ...ws, archivedAt: params?.archived ? "2026-11-26T00:00:00Z" : null } : ws);
                                 return { result: {} };
+                            }
+                            case "workspace.delete": {
+                                const wsId = Number(params?.workspaceId ?? input.params.workspaceId ?? 0);
+                                workspaceDefs = workspaceDefs.filter((ws) => ws.id !== wsId);
+                                return {
+                                    result: {
+                                        workspaceId: wsId,
+                                        deletedFiles: false,
+                                        reclaimedBytes: 4 * 1024 * 1024,
+                                    },
+                                };
                             }
                             case "workspace.sessions":
                                 return { result: { sessions: sessionDefs } };
@@ -1236,8 +1314,72 @@ export default async function verifyWorkspaceSettingsUnit(t) {
                     assert.equal(await settingsArticle.locator("[data-service-scope-bar]").getAttribute("data-active-scope"), "service");
                     assert.equal(await settingsArticle.locator('[data-service-subnav] a[data-settings-section="service"]').getAttribute("aria-current"), "page");
 
-                    // Standardized Workspaces collection bar on Service tab: Active/Archived/All state filter + search + row Archive/Unarchive
+                    // Standardized Workspaces collection bar on Service tab: Active/Archived/All state filter + search + row Archive/Unarchive + Storage quota & Reclaim + Delete
                     const svcPanel = settingsArticle.locator('[data-settings-panel="service"]');
+                    const storageCard = svcPanel.locator("[data-service-storage]");
+                    await storageCard.waitFor({ state: "visible" });
+                    assert.equal(await storageCard.locator('[data-text="storage-state"]').textContent(), "Low space");
+                    assert.equal(await storageCard.locator('[data-text="storage-usage"]').textContent(), "86.0 MiB / 100.0 MiB (86%)");
+                    assert.match(await storageCard.locator('[data-text="storage-breakdown"]').textContent(), /DB 30\.0 MiB \(\+10\.0 MiB free\) · WAL 2\.0 MiB · State 4\.0 MiB · Files 50\.0 MiB · Reclaimable 12\.0 MiB/u);
+                    const headerStorageBadge = page.locator("header [data-storage-indicator] > a");
+                    await headerStorageBadge.waitFor({ state: "visible" });
+                    assert.equal(await headerStorageBadge.getAttribute("data-badge"), "warn");
+                    assert.equal(await headerStorageBadge.getAttribute("href"), "/settings/service");
+                    assert.match(await headerStorageBadge.getAttribute("title"), /Storage 86%/u);
+
+                    // Reclaim free space transitions to Normal and hides the quiet header indicator!
+                    await storageCard.locator("[data-storage-reclaim]").click();
+                    await page.waitForFunction(() => (document.querySelector('#workspace-settings [data-text="ws-settings-message"]')?.textContent ?? "").includes("Reclaimed 12.0 MiB"));
+                    assert.equal(await storageCard.locator('[data-text="storage-state"]').textContent(), "Normal");
+                    assert.equal(await page.locator("header [data-storage-indicator]").count(), 0, "quiet header indicator hides once storage returns to normal");
+
+                    // Live storage/changed SSE event shows Storage full badge immediately and clears on recovery
+                    storageStatus = {
+                        ...storageStatus,
+                        state: "exceeded",
+                        usedBytes: 100 * 1024 * 1024,
+                        percent: 100,
+                        reclaimableBytes: 0,
+                    };
+                    fixture.pushNotification({
+                        id: 42,
+                        event: "storage/changed",
+                        timestamp: Date.now(),
+                        workspaceId: null,
+                        sessionId: null,
+                        data: {
+                            state: "exceeded",
+                            usedBytes: 100 * 1024 * 1024,
+                            quotaBytes: 100 * 1024 * 1024,
+                            percent: 100,
+                            reclaimableBytes: 0,
+                        },
+                    });
+                    await page.waitForFunction(() => document.querySelector("header [data-storage-indicator] > a")?.getAttribute("data-badge") === "danger");
+                    assert.match(await page.locator("header [data-storage-indicator] > a").getAttribute("title"), /Storage full/u);
+                    storageStatus = {
+                        ...storageStatus,
+                        state: "normal",
+                        usedBytes: 74 * 1024 * 1024,
+                        percent: 74,
+                        reclaimableBytes: 0,
+                    };
+                    fixture.pushNotification({
+                        id: 43,
+                        event: "storage/changed",
+                        timestamp: Date.now(),
+                        workspaceId: null,
+                        sessionId: null,
+                        data: {
+                            state: "normal",
+                            usedBytes: 74 * 1024 * 1024,
+                            quotaBytes: 100 * 1024 * 1024,
+                            percent: 74,
+                            reclaimableBytes: 0,
+                        },
+                    });
+                    await page.waitForFunction(() => document.querySelector("header [data-storage-indicator]") === null);
+
                     const wsStateSelect = svcPanel.locator('[data-collection-filter-form] select[name="state"]');
                     await wsStateSelect.selectOption("archived");
                     await page.waitForFunction(() => document.querySelectorAll('#workspace-settings [data-workspaces-rows] > li').length === 1);
@@ -1248,6 +1390,32 @@ export default async function verifyWorkspaceSettingsUnit(t) {
                     await page.waitForFunction(() => document.querySelectorAll('#workspace-settings [data-workspaces-rows] > li').length === 3);
                     await svcPanel.locator("[data-workspaces-rows] > li", { hasText: "retired-ws" }).getByRole("button", { name: "Archive", exact: true }).click();
                     await page.waitForFunction(() => document.querySelectorAll('#workspace-settings [data-workspaces-rows] > li').length === 2);
+
+                    // Destructive row Delete requires explicit confirmation: cancel preserves row, accept calls workspace.delete
+                    await wsStateSelect.selectOption("archived");
+                    await page.waitForFunction(() => document.querySelectorAll('#workspace-settings [data-workspaces-rows] > li').length === 1);
+                    page.once("dialog", (dialog) => { void dialog.dismiss(); });
+                    await svcPanel.locator("[data-workspaces-rows] > li", { hasText: "retired-ws" }).getByRole("button", { name: "Delete", exact: true }).click();
+                    assert.equal(await svcPanel.locator("[data-workspaces-rows] > li", { hasText: "retired-ws" }).count(), 1, "dismissing confirm keeps workspace");
+                    /** @type {string} */
+                    let deletePrompt = "";
+                    page.once("dialog", (dialog) => {
+                        deletePrompt = dialog.message();
+                        void dialog.accept();
+                    });
+                    await svcPanel.locator("[data-workspaces-rows] > li", { hasText: "retired-ws" }).getByRole("button", { name: "Delete", exact: true }).click();
+                    await page.waitForFunction(() => document.querySelectorAll('#workspace-settings [data-workspaces-rows] > li').length === 0);
+                    assert.match(deletePrompt, /Delete workspace 'retired-ws' permanently\?/u);
+                    assert.match(await settingsArticle.locator('[data-text="ws-settings-message"]').textContent(), /Deleted retired-ws \(4\.0 MiB reclaimed\)/u);
+                    await wsStateSelect.selectOption("active");
+                    await page.waitForFunction(() => document.querySelectorAll('#workspace-settings [data-workspaces-rows] > li').length === 2);
+
+                    // Older daemons without service.storage.status hide the storage card silently without surfacing an error
+                    storageUnsupported = true;
+                    await page.goto(new URL("/settings/service", fixture.url).href);
+                    await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null && document.querySelectorAll('#workspace-settings [data-workspaces-rows] > li').length === 2);
+                    assert.equal(await svcPanel.locator("[data-service-storage]").isVisible(), false, "unsupported service.storage.status hides storage summary cleanly");
+                    storageUnsupported = false;
 
                     // Override PLURNK_SERVICE_MAX_TURNS at Service › Environment (/settings/env) and verify opt-in Show read-only toggle
                     await settingsArticle.locator('[data-service-subnav] a[data-settings-section="env"]').click();
