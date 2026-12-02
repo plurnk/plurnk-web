@@ -40,6 +40,7 @@ export default function markdown(source, scope) {
         ALLOW_DATA_ATTR: false,
         ALLOW_ARIA_ATTR: false,
     });
+    if (fragment === null) throw new Error("DOMPurify did not return a sanitized DocumentFragment.");
     void math(fragment).catch(reportError);
     void mermaid(fragment).catch(reportError);
     void highlightCode(fragment).catch(reportError);
