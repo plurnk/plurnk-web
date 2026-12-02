@@ -519,6 +519,9 @@ export default async function observeWorkspaceWorkbench(tabs) {
                 suggestionWorkspaces.add(name);
                 recomputeWorkspaceMarker();
             },
+            onWorkspaceDeleted() {
+                navigateHref("/settings/service");
+            },
             onWorkspaceMetaFromSession(meta) {
                 if (typeof meta.workspaceName === "string") {
                     currentWorkspaceName = meta.workspaceName;

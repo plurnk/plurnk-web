@@ -1052,4 +1052,55 @@
     #workspace-settings [data-members-preview-list]:empty {
         display: none;
     }
+
+    /* {§web-workspace-settings} Service storage usage summary and reclaim card. */
+    #workspace-settings [data-service-storage] {
+        margin-block: 0 var(--otm-spacing);
+        padding: calc(var(--otm-spacing) * 0.65) calc(var(--otm-spacing) * 0.85);
+        border: var(--otm-border-width) solid var(--otm-muted-border-color);
+        border-radius: var(--otm-border-radius);
+        background-color: var(--otm-card-background-color);
+    }
+
+    #workspace-settings [data-service-storage-header] {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 0.5rem;
+        margin-block-end: 0.4rem;
+    }
+
+    #workspace-settings [data-service-storage-header] > :where(h3) {
+        margin: 0;
+        font-size: 0.95rem;
+    }
+
+    #workspace-settings [data-storage-reclaim] {
+        flex: 0 0 auto;
+        inline-size: auto;
+        min-block-size: 2rem;
+        margin: 0 0 0 auto;
+        padding: 0.2rem 0.65rem;
+        font-size: 0.8125rem;
+        font-weight: 500;
+        line-height: 1.35;
+        white-space: nowrap;
+    }
+
+    #workspace-settings [data-service-storage-usage] {
+        margin: 0 0 0.25rem;
+        font-weight: 600;
+        overflow-wrap: anywhere;
+    }
+
+    #workspace-settings [data-service-storage-breakdown] {
+        margin: 0;
+        color: var(--otm-muted-color);
+        font-size: 0.825rem;
+        overflow-wrap: anywhere;
+    }
+
+    #workspace-settings [data-service-storage-breakdown]:empty {
+        display: none;
+    }
 }

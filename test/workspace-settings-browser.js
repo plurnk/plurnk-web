@@ -72,6 +72,12 @@ export default async function verifyWorkspaceSettings({ t, withDaemon }) {
             assert.equal(await settingsArticle.locator('[data-scope-segment="session"]').isVisible(), false, "Service scope hides session segment");
             assert.equal(await settingsArticle.locator('[data-scope-link="workspace"]').isVisible(), false, "Service scope unselects workspace");
             assert.equal(await settingsArticle.locator("[data-workspaces-rows] > li", { hasText: workspace }).count(), 1);
+            const liveStorageCard = settingsArticle.locator('[data-settings-panel="service"] [data-service-storage]');
+            if (await liveStorageCard.isVisible()) {
+                assert.match(await liveStorageCard.locator('[data-text="storage-usage"]').textContent(), /\b(?:B|KiB|MiB|GiB)\b/u);
+                await liveStorageCard.locator("[data-storage-reclaim]").click();
+                await page.waitForFunction(() => /Reclaimed|No reclaimable free space/u.test(document.querySelector('#workspace-settings [data-text="ws-settings-message"]')?.textContent ?? ""));
+            }
             await settingsArticle.locator("select[data-scope-workspace-select]").selectOption(workspace);
             await page.waitForURL((url) => new URL(url).pathname === "/settings/workspaces" && new URL(url).searchParams.get("workspace") === workspace);
             await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null);

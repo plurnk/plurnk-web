@@ -195,7 +195,7 @@ export default async function verifySessionCommands({ t, withDaemon }) {
             assert.deepEqual(names, [
                 "help", "models", "model", "effort", "persona", "child", "mode",
                 "workspaces", "workspace", "rename", "sessions", "session", "fork", "parent",
-                "enter", "older", "newer", "loops", "loop", "rollback", "share", "update",
+                "enter", "older", "newer", "loops", "loop", "rollback", "share", "storage", "update",
                 "review", "accept", "approve", "reject", "cancel", "edit", "answer",
                 "mcp", "skills", "schedule", "personas", "members", "env", "learn", "yolo", "stop", "logout",
             ]);

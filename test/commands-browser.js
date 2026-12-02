@@ -391,6 +391,40 @@ export default async function verifyCommands(t) {
                     assert.equal(requests.at(-1).params.kind, "workspace.share");
                     assert.equal(await statusText.textContent(), "Shared digest: /tmp/digest-out.");
 
+                    result = {
+                        state: "normal",
+                        scope: "auto",
+                        quotaBytes: 100 * 1024 * 1024,
+                        pressureThreshold: 0.8,
+                        headroomBytes: 10 * 1024 * 1024,
+                        usedBytes: 40 * 1024 * 1024,
+                        percent: 40,
+                        reclaimableBytes: 2 * 1024 * 1024,
+                        breakdown: { databaseBytes: 10 * 1024 * 1024, freelistBytes: 0, walBytes: 1024 * 1024, stateBytes: 1024 * 1024, filesBytes: 28 * 1024 * 1024 },
+                        workspaces: [],
+                        largest: [],
+                        measuredAt: "2026-12-01T00:00:00Z",
+                    };
+                    assert.equal(await command("/storage"), true);
+                    assert.equal(requests.at(-1).params.kind, "service.storage.status");
+                    await outputDialog.waitFor({ state: "visible" });
+                    assert.match(await outputDialog.locator('[data-text="command-literal"]').textContent(), /Storage: 40\.0 MiB \/ 100\.0 MiB \(40%\) \[normal\]/u);
+                    await outputDialog.locator("button[data-dialog-close]").click();
+                    await outputDialog.waitFor({ state: "hidden" });
+
+                    result = {
+                        bytesBefore: 40 * 1024 * 1024,
+                        bytesAfter: 38 * 1024 * 1024,
+                        reclaimedBytes: 2 * 1024 * 1024,
+                        status: { state: "normal", usedBytes: 38 * 1024 * 1024, quotaBytes: 100 * 1024 * 1024, percent: 38, reclaimableBytes: 0 },
+                    };
+                    assert.equal(await command("/storage reclaim"), true);
+                    assert.equal(requests.at(-1).params.kind, "service.storage.reclaim");
+                    assert.equal(await statusText.textContent(), "Reclaimed 2.0 MiB (38.0 MiB used, state: normal).");
+
+                    assert.equal(await command("/storage bogus"), false);
+                    assert.match(await errorText.textContent(), /Usage: \/storage \[status\|reclaim\]/u);
+
                     result = { status: 201 };
                     assert.equal(await command("/env --scope workspace set NEW_FLAG inline-secret-value"), true);
                     assert.deepEqual([requests.at(-1).params.kind, requests.at(-1).params.params], [
@@ -433,7 +467,7 @@ export default async function verifyCommands(t) {
                     assert.equal(await command("/model local"), true, "a later explicit command can recover");
 
                     for (const input of requests) {
-                        if (input.method !== "providers/list") {
+                        if (input.method !== "providers/list" && !String(input.params?.kind ?? "").startsWith("service.")) {
                             assert.equal(input.params.sessionId, "7#session1");
                         }
                         assert.equal(input.params.messages, undefined);

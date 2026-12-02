@@ -1,3 +1,7 @@
+import { parseStorageSummary } from "./storage-format.js";
+
+/** @typedef {import("./storage-format.js").StorageSummary} StorageSummary */
+
 const DEFAULT_ACP_PATH = "/acp";
 const DEFAULT_APP_NAME = "Plurnk";
 const DEFAULT_OVERVIEW_SESSIONS = 200;
@@ -46,6 +50,12 @@ let cachedDaemonSurfaces = Object.freeze([]);
 let cachedDaemonSurfacesKey = "[]";
 /** @type {Set<(surfaces: readonly DaemonHttpSurface[]) => void>} */
 const daemonSurfacesListeners = new Set();
+
+/** @type {StorageSummary | null} */
+let cachedStorageSummary = null;
+let cachedStorageSummaryKey = "";
+/** @type {Set<(summary: StorageSummary | null) => void>} */
+const storageSummaryListeners = new Set();
 
 const SURFACE_ID_RE = /^[a-z0-9][a-z0-9-]{0,31}$/u;
 const SURFACE_PATH_RE = /^\/(?!\/)(?!.*\\)[^?#\p{Cc}]*$/u;
@@ -361,4 +371,36 @@ export function onDaemonSurfaces(listener) {
     daemonSurfacesListeners.add(listener);
     if (cachedDaemonSurfaces.length > 0) listener(cachedDaemonSurfaces);
     return () => { daemonSurfacesListeners.delete(listener); };
+}
+
+/**
+ * {§web-page-shell} {§web-workspace-settings} Record daemon storage summary observed from `storage/changed` or `service.storage.status`.
+ * @param {unknown} raw
+ */
+export function recordStorageSummary(raw) {
+    const parsed = parseStorageSummary(raw);
+    if (parsed === null) return;
+    const key = JSON.stringify(parsed);
+    if (key === cachedStorageSummaryKey) return;
+    cachedStorageSummary = parsed;
+    cachedStorageSummaryKey = key;
+    for (const listener of storageSummaryListeners) listener(parsed);
+}
+
+/**
+ * {§web-page-shell} {§web-workspace-settings} Read the most recently observed daemon storage summary, if any.
+ * @returns {StorageSummary | null}
+ */
+export function storageSummary() {
+    return cachedStorageSummary;
+}
+
+/**
+ * @param {(summary: StorageSummary | null) => void} listener
+ * @returns {() => void}
+ */
+export function onStorageSummary(listener) {
+    storageSummaryListeners.add(listener);
+    if (cachedStorageSummary !== null) listener(cachedStorageSummary);
+    return () => { storageSummaryListeners.delete(listener); };
 }

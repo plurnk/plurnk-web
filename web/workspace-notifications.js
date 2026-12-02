@@ -1,7 +1,7 @@
 import { $, on } from "on_the_money";
 import { sse } from "on_the_money/live";
 import accessHeaders from "./access-headers.js";
-import { acpOrigin, notificationsUrl } from "./endpoints.js";
+import { acpOrigin, notificationsUrl, recordStorageSummary } from "./endpoints.js";
 import { hasActiveOidcGrant, onOidcGrantChange, recoverFromUnauthorized } from "./oidc.js";
 import { isRetryableObservationFailure } from "./passive-reconnect.js";
 
@@ -12,6 +12,8 @@ const NOTIFICATION_EVENT_LIST = [
     "workspace/created",
     "workspace/renamed",
     "workspace/archived",
+    "workspace/deleted",
+    "storage/changed",
     "functionality/changed",
     "session/created",
     "session/archived",
@@ -63,6 +65,8 @@ function matchesListenerWorkspace(payload, workspaceId) {
         || event === "workspace/created"
         || event === "workspace/renamed"
         || event === "workspace/archived"
+        || event === "workspace/deleted"
+        || event === "storage/changed"
     ) {
         return true;
     }
@@ -179,6 +183,9 @@ export function subscribeWorkspaceNotifications({ workspaceId, onNotification, o
             const isSnapshot = payload.event === "notifications/snapshot";
             if (isSnapshot && hub) {
                 hub.latestSnapshot = payload;
+            }
+            if (payload.event === "storage/changed" && isRecord(payload.data)) {
+                recordStorageSummary(payload.data);
             }
             for (const listener of listeners) {
                 if (!matchesListenerWorkspace(payload, listener.workspaceId)) continue;

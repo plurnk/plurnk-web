@@ -25,6 +25,9 @@
         </nav>
     </header>
     <main id="main" data-page="home"></main>
+    <template id="storage-indicator-item">
+        <li data-storage-indicator><a href="/settings/service" data-badge="warn" data-bind="data-badge:storage-tone aria-label:storage-description title:storage-description"><span aria-hidden="true">💾</span> <span data-header-label data-text="storage-label">Storage low</span></a></li>
+    </template>
     <template id="module-surface-item">
         <li data-module-surface><a href="/" target="_blank" rel="noopener" data-bind="href:surface-href aria-label:surface-label title:surface-label"><span data-surface-glyph aria-hidden="true" data-text="surface-glyph">🧩</span> <span data-header-label data-text="surface-label"></span></a></li>
     </template>

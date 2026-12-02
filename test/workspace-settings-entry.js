@@ -2,12 +2,14 @@ import { $, the } from "on_the_money";
 import initDialogs from "../web/dialogs.js";
 import sessionCommands from "../web/session-commands.js";
 import managementAction from "../web/management-action.js";
+import initStorageIndicator from "../web/storage-indicator.js";
 import observeWorkspaceSettings from "../web/workspace-settings.js";
 
 await the.boot({ locale: "en", defaultLocale: "en", persistKeys: [] });
 initDialogs();
 const lifetime = new AbortController();
 const main = $("#main");
+initStorageIndicator(main ? the(main, "page") : null);
 
 if (main instanceof HTMLElement && main.dataset.page === "settings") {
     observeWorkspaceSettings(main);

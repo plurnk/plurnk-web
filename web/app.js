@@ -10,6 +10,7 @@ import {
     onDaemonSurfaces,
     resolveSurfaceHref,
 } from "./endpoints.js";
+import initStorageIndicator from "./storage-indicator.js";
 import {
     completeOidcCallback,
     hasActiveOidcGrant,
@@ -81,6 +82,7 @@ function syncModuleSurfaces(surfaces = daemonSurfaces()) {
 if (isActiveAppView) {
     syncSignOutControl();
     syncModuleSurfaces();
+    initStorageIndicator(page);
     onOidcGrantChange(() => {
         syncSignOutControl();
         syncModuleSurfaces();
