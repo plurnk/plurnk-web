@@ -221,6 +221,7 @@ test("{§web-brand} {§web-document} Documents stamps custom brand identity, the
         + '<meta name="description" content="Plurnk agent workspace.">'
         + '<title data-text="page-title">Plurnk</title>'
         + '<link rel="icon" href="/icons/plurnk.svg" type="image/svg+xml" sizes="any">'
+        + '<link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png">'
         + '<link rel="stylesheet" href="/assets/app.css">'
         + '</head><body><header><nav></nav></header><main id="main" data-page="home"></main></body></html>';
     const brand = {
@@ -245,7 +246,18 @@ test("{§web-brand} {§web-document} Documents stamps custom brand identity, the
     assert.ok(home.includes('<meta name="description" content="Acme &lt;AI&gt; workbench.">'));
     assert.ok(home.includes('<title data-text="page-title">Acme &amp; &quot;Co&quot;</title>'));
     assert.ok(home.includes('<link rel="icon" href="/brand/icon.png" type="image/png">'));
+    assert.ok(home.includes('<link rel="apple-touch-icon" href="/brand/icon.png">'));
+    assert.ok(!home.includes("/icons/apple-touch-icon.png"));
     assert.ok(home.includes('<link rel="stylesheet" href="/assets/app.css"><link rel="stylesheet" href="/brand/theme.css">'));
+
+    const svgBrandedHome = new Documents(brandedShell, {
+        brand: {
+            ...brand,
+            icon: { filePath: "/etc/acme/logo.svg", href: "/brand/icon.svg", mediaType: /** @type {const} */ ("image/svg+xml"), sizes: "any" },
+        },
+    }).home().toString();
+    assert.ok(svgBrandedHome.includes('<link rel="icon" href="/brand/icon.svg" type="image/svg+xml" sizes="any">'));
+    assert.doesNotMatch(svgBrandedHome, /apple-touch-icon/u, "custom SVG icon omits default Plurnk apple-touch-icon");
 
     const settings = docs.settings("help").toString();
     assert.ok(settings.includes('<title data-text="page-title">Help — Acme &amp; &quot;Co&quot;</title>'));

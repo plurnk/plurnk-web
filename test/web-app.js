@@ -35,8 +35,13 @@ export default async function verifyWebApp(browser, base) {
         assert.equal(manifest.background_color, "#ffffff");
         assert.equal(manifest.lang, "en");
         assert.equal(manifest.dir, "ltr");
-        assert.deepEqual(manifest.icons.map(({ sizes, purpose }) => [sizes, purpose]),
-            [["any", "any"], ["any", "maskable"]]);
+        assert.deepEqual(manifest.icons.map(({ src, type, sizes, purpose }) => [src, type, sizes, purpose]), [
+            ["/icons/plurnk.svg", "image/svg+xml", "any", "any"],
+            ["/icons/plurnk-192.png", "image/png", "192x192", "any"],
+            ["/icons/plurnk-512.png", "image/png", "512x512", "any"],
+            ["/icons/plurnk-maskable.svg", "image/svg+xml", "any", "maskable"],
+            ["/icons/plurnk-maskable-512.png", "image/png", "512x512", "maskable"],
+        ]);
         assert.deepEqual((await cdp.send("Page.getInstallabilityErrors")).installabilityErrors, []);
 
         for (const [name, content] of Object.entries({
@@ -54,47 +59,65 @@ export default async function verifyWebApp(browser, base) {
         assert.equal(await tab.locator("meta[charset]").getAttribute("charset"), "utf-8");
         assert.deepEqual(await tab.locator('link[rel="icon"]').evaluateAll((links) => links.map((link) => [link.getAttribute("href"), link.getAttribute("sizes")])),
             [["/icons/plurnk.svg", "any"]]);
-        assert.equal(await tab.locator('link[rel="apple-touch-icon"]').count(), 0);
+        assert.deepEqual(await tab.locator('link[rel="apple-touch-icon"]').evaluateAll((links) => links.map((link) => [link.getAttribute("href"), link.getAttribute("sizes")])),
+            [["/icons/apple-touch-icon.png", "180x180"]]);
 
-        for (const { src } of manifest.icons) {
+        const appleTouchRes = await fetch(new URL("/icons/apple-touch-icon.png", base));
+        assert.equal(appleTouchRes.status, 200, "/icons/apple-touch-icon.png");
+        assert.equal(appleTouchRes.headers.get("content-type"), "image/png");
+        assert.deepEqual(await tab.evaluate(async () => {
+            const image = new Image();
+            image.src = "/icons/apple-touch-icon.png";
+            await image.decode();
+            return [image.naturalWidth, image.naturalHeight];
+        }), [180, 180], "apple-touch-icon.png decodes at 180x180");
+
+        for (const { src, type, sizes } of manifest.icons) {
             const res = await fetch(new URL(src, base));
             assert.equal(res.status, 200, src);
-            assert.equal(res.headers.get("content-type"), "image/svg+xml");
-            const dimensions = await tab.evaluate(async (src) => {
+            assert.equal(res.headers.get("content-type"), type);
+            const dimensions = await tab.evaluate(async (iconSrc) => {
                 const image = new Image();
-                image.src = src;
+                image.src = iconSrc;
                 await image.decode();
                 return [image.naturalWidth, image.naturalHeight];
             }, src);
-            assert.ok(dimensions.every((value) => value > 0), `${src}: scalable artwork decodes`);
+            if (sizes === "any") {
+                assert.ok(dimensions.every((value) => value > 0), `${src}: scalable artwork decodes`);
+            } else {
+                const expected = sizes.split("x").map(Number);
+                assert.deepEqual(dimensions, expected, `${src}: raster artwork decodes at ${sizes}`);
+            }
         }
-        const mask = await tab.evaluate(async () => {
-            const image = new Image();
-            image.src = "/icons/plurnk-maskable.svg";
-            await image.decode();
-            const canvas = document.createElement("canvas");
-            canvas.width = canvas.height = 512;
-            const context = canvas.getContext("2d");
-            context.drawImage(image, 0, 0, 512, 512);
-            const { data } = context.getImageData(0, 0, 512, 512);
-            let transparent = 0;
-            let outside = 0;
-            let inside = 0;
-            for (let y = 0; y < 512; y++) {
-                for (let x = 0; x < 512; x++) {
-                    const i = (y * 512 + x) * 4;
-                    if (data[i + 3] !== 255) transparent++;
-                    if (data[i] !== 255 || data[i + 1] !== 255 || data[i + 2] !== 255) {
-                        if (Math.hypot(x + 0.5 - 256, y + 0.5 - 256) > 512 * 0.4) outside++;
-                        else inside++;
+        for (const maskSrc of ["/icons/plurnk-maskable.svg", "/icons/plurnk-maskable-512.png"]) {
+            const mask = await tab.evaluate(async (iconSrc) => {
+                const image = new Image();
+                image.src = iconSrc;
+                await image.decode();
+                const canvas = document.createElement("canvas");
+                canvas.width = canvas.height = 512;
+                const context = canvas.getContext("2d");
+                context.drawImage(image, 0, 0, 512, 512);
+                const { data } = context.getImageData(0, 0, 512, 512);
+                let transparent = 0;
+                let outside = 0;
+                let inside = 0;
+                for (let y = 0; y < 512; y++) {
+                    for (let x = 0; x < 512; x++) {
+                        const i = (y * 512 + x) * 4;
+                        if (data[i + 3] !== 255) transparent++;
+                        if (data[i] !== 255 || data[i + 1] !== 255 || data[i + 2] !== 255) {
+                            if (Math.hypot(x + 0.5 - 256, y + 0.5 - 256) > 512 * 0.4) outside++;
+                            else inside++;
+                        }
                     }
                 }
-            }
-            return { transparent, outside, inside };
-        });
-        assert.equal(mask.transparent, 0, "maskable background must be opaque");
-        assert.equal(mask.outside, 0, "all mascot artwork fits in the safe circle");
-        assert.ok(mask.inside > 10_000, "maskable icon contains the mascot, not a blank background");
+                return { transparent, outside, inside };
+            }, maskSrc);
+            assert.equal(mask.transparent, 0, `${maskSrc}: maskable background must be opaque`);
+            assert.equal(mask.outside, 0, `${maskSrc}: all mascot artwork fits in the safe circle`);
+            assert.ok(mask.inside > 10_000, `${maskSrc}: maskable icon contains the mascot, not a blank background`);
+        }
 
         assert.equal((await tab.goto(new URL("/missing", base).href)).status(), 404);
         assert.equal(await tab.locator("h1").innerText(), "⚠️ 404 Not Found");
