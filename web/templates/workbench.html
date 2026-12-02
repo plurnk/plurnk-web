@@ -41,3 +41,58 @@
         </div>
     </footer>
 </template>
+<template id="companion-splitter-template">
+    <div id="companion-splitter" role="separator" aria-orientation="vertical" aria-label="Resize companion pane" aria-valuemin="30" aria-valuemax="70" aria-valuenow="50" tabindex="0"></div>
+</template>
+<template id="companion-pane-template">
+    <aside id="companion-pane" aria-label="Companion pane">
+        <header data-companion-header>
+            <nav aria-label="Companion sections">
+                <ul data-companion-nav>
+                    <li><button type="button" data-companion-tab="members" data-i18n="ws-settings-tab-files">Files</button></li>
+                    <li><button type="button" data-companion-tab="workspaces" data-i18n="ws-settings-tab-workspace">Workspace</button></li>
+                    <li><button type="button" data-companion-tab="sessions" data-i18n="ws-settings-tab-session">Session</button></li>
+                    <li><button type="button" data-companion-tab="models" data-i18n="ws-settings-tab-models">Models</button></li>
+                    <li><button type="button" data-companion-tab="skills" data-i18n="ws-settings-tab-skills">Skills</button></li>
+                    <li><button type="button" data-companion-tab="mcp" data-i18n="ws-settings-tab-mcp">MCP</button></li>
+                    <li><button type="button" data-companion-tab="schedule" data-i18n="ws-settings-tab-schedule">Schedule</button></li>
+                    <li><button type="button" data-companion-tab="personas" data-i18n="ws-settings-tab-personas">Personas</button></li>
+                    <li><button type="button" data-companion-tab="env" data-i18n="ws-settings-tab-env">Environment</button></li>
+                    <li><button type="button" data-companion-tab="help" data-i18n="ws-settings-tab-help">Help</button></li>
+                </ul>
+            </nav>
+            <div data-companion-controls>
+                <a href="/settings/members" data-companion-expand aria-label="Expand full screen" title="Expand full screen">↗</a>
+                <button type="button" data-companion-close aria-label="Close companion pane" title="Close companion pane">✕</button>
+            </div>
+        </header>
+        <section id="workspace-settings" data-docked="true" data-active-section="members" aria-label="Workspace settings" data-bind="aria-busy:ws-settings-loading">
+            <aside data-settings-feedback data-feedback-level="idle" role="status" aria-live="polite" hidden>
+                <span data-feedback-glyph aria-hidden="true"></span>
+                <div data-feedback-body>
+                    <p data-text="ws-settings-message"></p>
+                    <p data-text="ws-settings-recovery"></p>
+                </div>
+                <button type="button" data-feedback-dismiss aria-label="Dismiss message" title="Dismiss">✕</button>
+            </aside>
+            <div data-settings-subsystems></div>
+        </section>
+    </aside>
+</template>
+<template id="companion-workspaces-panel">
+    <section id="workspaces" data-settings-panel="workspaces" aria-label="Workspace" data-collection-count="0">
+        <header data-panel-toolbar><h2 data-i18n="ws-settings-tab-workspace">Workspace</h2></header>
+        <div data-workspace-sessions-section>
+            <h3 data-i18n="sessions">Sessions</h3>
+            <div data-collection-bar-outlet></div>
+            <p data-sessions-empty data-i18n="no-sessions">No matching sessions.</p>
+            <ul data-entity-list="flat" data-sessions-rows></ul>
+        </div>
+    </section>
+</template>
+<template id="companion-sessions-panel">
+    <section id="sessions" data-settings-panel="sessions" aria-label="Session">
+        <header data-panel-toolbar><h2 data-i18n="ws-settings-tab-session">Session</h2></header>
+        <p data-i18n="ws-companion-session-hint">Expand to full screen to rename, fork, or archive this session.</p>
+    </section>
+</template>

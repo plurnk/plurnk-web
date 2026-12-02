@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium } from "playwright";
@@ -459,6 +459,87 @@ export default async function verifyWorkspaceSettings({ t, withDaemon }) {
             });
         } finally {
             await rm(scratch, { recursive: true, force: true });
+        }
+    });
+
+    await t.test("{§web-workspace-files} {§web-companion-pane} packed daemon supports HTTP upload, docked [Chat | Companion Pane], live Watch SSE 3-way merge across tabs, and delete on a rooted workspace", { timeout: 60_000 }, async () => {
+        const { model, base } = await acquireSharedDaemon(withDaemon, false);
+        model.reset();
+        const projectDir = await mkdtemp(join(tmpdir(), "plurnk-web-collab-"));
+        await writeFile(join(projectDir, "README.md"), "# Seed\n", "utf8");
+        const workspace = `ws-collab-${crypto.randomUUID()}`;
+        const setup = createAgent(base, "session1");
+        try {
+            const created = await setup.send({
+                action: { kind: "workspace.create", params: { name: workspace, projectRoot: projectDir } },
+            });
+            assert.equal(created.result.ok, true, JSON.stringify(created.result));
+            const modelSet = await setup.send({
+                workspace,
+                action: { kind: "session/set_config_option", configId: "model", value: "browser" },
+            });
+            assert.equal(modelSet.result.ok, true, JSON.stringify(modelSet.result));
+            setup.close();
+
+            const browser = await launchBrowser(chromium);
+            try {
+                const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+                const checkBrowser = browserDiagnostics(context);
+                const tabA = await context.newPage();
+                const tabB = await context.newPage();
+                tabA.setDefaultTimeout(12_000);
+                tabB.setDefaultTimeout(12_000);
+
+                // 1. Open workbench in Tab A, dock Files via #header-files, upload bylaws.md via real HTTP PUT, and verify on disk.
+                await tabA.goto(new URL(directoryPath({ kind: "session", workspace, session: "session1" }), base).href);
+                await tabA.waitForFunction(() => document.querySelector("#session-status")?.dataset.connection === "connected");
+                await tabA.locator("a#header-files").click();
+                await tabA.locator('#companion-pane [data-files-browser]').waitFor({ state: "visible" });
+                const bylawsSeed = ["# Bylaws", "", "Line 3 original.", "", "Line 5 original.", ""].join("\n");
+                await tabA.locator('#companion-pane input[data-files-upload-input]').setInputFiles({
+                    name: "bylaws.md",
+                    mimeType: "text/markdown",
+                    buffer: Buffer.from(bylawsSeed, "utf8"),
+                });
+                await tabA.locator('#companion-pane li[data-file-row][data-file-path="bylaws.md"]').waitFor({ state: "visible" });
+                assert.equal(await readFile(join(projectDir, "bylaws.md"), "utf8"), bylawsSeed);
+
+                // 2. Open bylaws.md in BOTH Tab A (docked) and Tab B (/settings/members?file=bylaws.md), edit non-overlapping lines, and verify live SSE 3-way merge.
+                await tabA.locator('#companion-pane li[data-file-row][data-file-path="bylaws.md"] button[data-file-open]').click();
+                await tabA.locator("#companion-pane textarea[data-file-editor]").waitFor({ state: "visible" });
+                await tabB.goto(new URL(`/settings/members?workspace=${encodeURIComponent(workspace)}&file=bylaws.md`, base).href);
+                await tabB.locator("textarea[data-file-editor]").waitFor({ state: "visible" });
+
+                await tabB.locator("textarea[data-file-editor]").fill(bylawsSeed.replace("Line 5 original.", "Line 5 from Tab B."));
+                await tabA.locator("#companion-pane textarea[data-file-editor]").fill(bylawsSeed.replace("# Bylaws", "# Rockford Bylaws"));
+                await tabA.locator("#companion-pane button[data-file-save]").click();
+                await tabA.waitForFunction(() => document.querySelector("#companion-pane [data-file-sync-status]")?.textContent === "Saved.");
+
+                await tabB.waitForFunction(() => {
+                    const el = document.querySelector("textarea[data-file-editor]");
+                    return el instanceof HTMLTextAreaElement
+                        && el.value.includes("# Rockford Bylaws")
+                        && el.value.includes("Line 5 from Tab B.");
+                });
+                await tabB.locator("button[data-file-save]").click();
+                await tabB.waitForFunction(() => document.querySelector("[data-file-sync-status]")?.textContent === "Saved.");
+
+                const finalDisk = await readFile(join(projectDir, "bylaws.md"), "utf8");
+                assert.ok(finalDisk.includes("# Rockford Bylaws") && finalDisk.includes("Line 5 from Tab B."), `Merged file on disk: ${finalDisk}`);
+
+                // 3. Return to browser in Tab B and permanently delete bylaws.md via inline confirmation.
+                await tabB.locator("button[data-file-back]").click();
+                await tabB.locator('li[data-file-row][data-file-path="bylaws.md"] button[data-file-delete]').click();
+                await tabB.locator("aside[data-files-delete-confirm] button[data-files-delete-confirm-btn]").click();
+                await tabB.locator('li[data-file-row][data-file-path="bylaws.md"]').waitFor({ state: "detached" });
+
+                checkBrowser();
+            } finally {
+                await browser.close();
+            }
+        } finally {
+            setup.close();
+            await rm(projectDir, { recursive: true, force: true });
         }
     });
 }

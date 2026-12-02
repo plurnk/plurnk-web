@@ -1,5 +1,6 @@
 import { $, $$, on, the } from "on_the_money";
 import { directoryPath, parseDirectory, parseSessionHash, settingsPath } from "../src/directory-addresses.js";
+import { createCompanionPane, isCompanionViewportWide, parseCompanionQuery } from "./companion-pane.js";
 import { formatPageTitle } from "./endpoints.js";
 import renderInPageError from "./error-view.js";
 import describeFailure from "./failure.js";
@@ -121,6 +122,7 @@ export default async function observeWorkspaceWorkbench(tabs) {
         const workspacesHref = settingsPath("workspaces", { workspace: currentWorkspaceName }) ?? "/settings/workspaces";
         const sessionsHref = settingsPath("sessions", { workspace: currentWorkspaceName, session: selectedSessionName }) ?? "/settings/sessions";
         const modelsHref = settingsPath("models", { workspace: currentWorkspaceName, session: selectedSessionName }) ?? "/settings/models";
+        const filesHref = settingsPath("members", { workspace: currentWorkspaceName, session: selectedSessionName }) ?? "/settings/members";
         const newSessionHref = settingsPath("sessions", {
             workspace: currentWorkspaceName,
             extra: { new: "1" },
@@ -142,6 +144,11 @@ export default async function observeWorkspaceWorkbench(tabs) {
         }
         const headerSession = $("#header-session");
         const headerModel = $("#header-model");
+        const headerFiles = $("#header-files");
+        if (headerFiles instanceof HTMLElement) {
+            headerFiles.hidden = currentWorkspaceName === "";
+            the(headerFiles, { "header-files-settings-path": filesHref });
+        }
         if (selectedSessionName !== null) {
             const selectedEntry = [...sessionsById.values()].find(({ name }) => name === selectedSessionName);
             const sessionGlyph = selectedEntry?.kind === "fork" ? "🔱"
@@ -242,6 +249,62 @@ export default async function observeWorkspaceWorkbench(tabs) {
         activePane = null;
         location.assign(targetPath);
     }
+
+    const companion = createCompanionPane({
+        tabs,
+        getWorkspaceId: () => workspaceId,
+        getWorkspaceName: () => currentWorkspaceName,
+        getSelectedSessionName: () => selectedSessionName,
+        getHasProjectRoot: () => hasProjectRoot,
+        signal: pageLifetime.signal,
+    });
+
+    // {§web-companion-pane} On >= 64rem, clicking header Files toggles the docked Files pane without dropping WS.
+    on(document.body, "click", "a#header-files", (event, link) => {
+        if (!(link instanceof HTMLAnchorElement)) return;
+        if (event instanceof MouseEvent && (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)) return;
+        if (!isCompanionViewportWide() || workspaceId <= 0) return;
+        event.preventDefault();
+        companion.toggle("members");
+    });
+
+    // {§web-companion-pane} Clicking a workspace file or companion deep link inside chat opens it in the docked pane on >= 64rem.
+    on(document.body, "click", "#session-conversation a[href]", (event, link) => {
+        if (!(link instanceof HTMLAnchorElement)) return;
+        if (event instanceof MouseEvent && (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)) return;
+        if (!isCompanionViewportWide() || workspaceId <= 0) return;
+        const rawHref = link.getAttribute("href") ?? "";
+        if (rawHref.startsWith("file:///")) {
+            const rel = decodeURIComponent(rawHref.replace(/^file:\/\/\//u, "").split(/[?#]/u, 1)[0]).replace(/^\/+/u, "");
+            if (!rel) return;
+            event.preventDefault();
+            void companion.open("members", { file: rel, updateHistory: "push" });
+            return;
+        }
+        let targetUrl;
+        try {
+            targetUrl = new URL(link.href, location.origin);
+        } catch {
+            return;
+        }
+        if (targetUrl.origin !== location.origin) return;
+        if (targetUrl.pathname === location.pathname) {
+            const parsed = parseCompanionQuery(targetUrl.search);
+            if (parsed !== null) {
+                event.preventDefault();
+                void companion.open(parsed.pane, { file: parsed.file, updateHistory: "push" });
+            }
+            return;
+        }
+        if (targetUrl.pathname === "/settings/members") {
+            const targetWs = targetUrl.searchParams.get("workspace") ?? "";
+            const targetFile = (targetUrl.searchParams.get("file") ?? "").trim();
+            if (targetWs === currentWorkspaceName && targetFile !== "") {
+                event.preventDefault();
+                void companion.open("members", { file: targetFile, updateHistory: "push" });
+            }
+        }
+    });
 
     const workbenchUi = createWorkbenchTabs({
         tabs,
@@ -355,10 +418,11 @@ export default async function observeWorkspaceWorkbench(tabs) {
 
         const targetHash = `#${encodeURIComponent(sessionName)}`;
         if (updateHistory === "push" && location.hash !== targetHash) {
-            history.pushState(null, "", targetHash);
+            history.pushState(null, "", `${location.pathname}${location.search}${targetHash}`);
         } else if (updateHistory === "replace" && location.hash !== targetHash) {
-            history.replaceState(null, "", targetHash);
+            history.replaceState(null, "", `${location.pathname}${location.search}${targetHash}`);
         }
+        companion.syncExpandLink();
 
         workbenchUi.reconcileTabs();
         scrollActiveTabIntoView();
@@ -509,7 +573,9 @@ export default async function observeWorkspaceWorkbench(tabs) {
 
     const notifications = subscribeWorkspaceNotifications({
         workspaceId,
-        onNotification: (raw) => applyWorkbenchNotification(raw, {
+        onNotification: (raw) => {
+            companion.notify(raw);
+            applyWorkbenchNotification(raw, {
             workspaceId,
             sessionsById,
             onWorkspaceRenamed(name) {
@@ -554,7 +620,8 @@ export default async function observeWorkspaceWorkbench(tabs) {
                     }
                 })();
             },
-        }),
+        });
+        },
         onStateChange: (state) => {
             the(tabs, "notifications", state);
         },
@@ -584,4 +651,22 @@ export default async function observeWorkspaceWorkbench(tabs) {
     await selectSession(initialTarget.name, {
         updateHistory: initialHashSession !== null ? "none" : "replace",
     });
+
+    // {§web-companion-pane} Restore `?pane=<section>[&file=<path>]` on reload / shared link (or redirect on narrow viewports).
+    const initialCompanion = parseCompanionQuery(location.search);
+    if (initialCompanion !== null && !pageLifetime.signal.aborted) {
+        if (isCompanionViewportWide()) {
+            void companion.open(initialCompanion.pane, {
+                file: initialCompanion.file,
+                updateHistory: "none",
+            });
+        } else {
+            const fallback = settingsPath(initialCompanion.pane, {
+                workspace: currentWorkspaceName,
+                session: selectedSessionName,
+                extra: initialCompanion.file ? { file: initialCompanion.file } : undefined,
+            });
+            if (fallback !== null) location.replace(fallback);
+        }
+    }
 }
