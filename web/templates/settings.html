@@ -319,28 +319,102 @@
             <p data-family-empty data-i18n="ws-settings-personas-empty">No personas configured.</p>
             <ul data-entity-list="disclosure" data-family-rows></ul>
         </section>
-        <section data-settings-panel="members" aria-label="Files" data-family-count="0" data-candidate-count="0">
+        <section data-settings-panel="members" aria-label="Files" data-family-count="0" data-candidate-count="0" data-files-view="browser" data-project-root-kind="loading">
             <header data-panel-toolbar>
                 <h2 data-i18n="ws-settings-tab-files">Files</h2>
             </header>
-            <details data-family-disclosure="members">
-                <summary data-i18n="ws-settings-add-members">+ Add rules</summary>
-                <form data-members-save-form>
+            <p data-files-headless hidden data-i18n="ws-files-headless">This workspace has no project folder.</p>
+            <div data-files-browser data-files-dropzone hidden>
+                <div data-files-toolbar data-toolbar>
+                    <input type="search" data-files-filter aria-label="Filter files" placeholder="Filter files…" autocomplete="off" spellcheck="false">
+                    <input type="file" multiple data-files-upload-input hidden>
+                    <button type="button" data-files-upload-trigger data-i18n="ws-files-upload">Upload</button>
+                    <button type="button" data-files-new-trigger data-i18n="ws-files-new">New file</button>
+                    <button type="button" data-files-refresh aria-label="Refresh files" title="Refresh files" data-i18n="refresh">Refresh</button>
+                </div>
+                <nav aria-label="Folder path" data-files-breadcrumbs hidden><ol></ol></nav>
+                <form data-files-new-form hidden>
                     <fieldset data-bind="disabled:ws-settings-busy">
-                        <input type="text" name="files" aria-label="Member globs" placeholder="docs/** !docs/drafts/**" autocomplete="off" spellcheck="false" required>
-                        <div data-members-preview data-members-preview-state="idle">
-                            <p role="status" data-members-preview-summary data-text="members-preview-summary"></p>
-                            <ul data-members-preview-list></ul>
-                        </div>
+                        <input type="text" name="path" aria-label="New file path" placeholder="docs/notes.md" autocomplete="off" spellcheck="false" required>
                         <footer>
-                            <button type="submit" data-i18n="ws-settings-save-members">Add rules</button>
+                            <button type="button" data-files-new-cancel data-i18n="cancel">Cancel</button>
+                            <button type="submit" data-i18n="create">Create</button>
                         </footer>
                     </fieldset>
                 </form>
+                <form data-files-move-form hidden>
+                    <fieldset data-bind="disabled:ws-settings-busy">
+                        <p>Move <code data-text="move-from-path"></code> to:</p>
+                        <input type="text" name="to" aria-label="Destination path" placeholder="docs/renamed.md" autocomplete="off" spellcheck="false" required>
+                        <footer>
+                            <button type="button" data-files-move-cancel data-i18n="cancel">Cancel</button>
+                            <button type="submit" data-i18n="move">Move</button>
+                        </footer>
+                    </fieldset>
+                </form>
+                <aside data-files-delete-confirm role="alert" hidden>
+                    <p>Delete <code data-text="delete-target-path"></code> from disk permanently? This cannot be undone.</p>
+                    <footer>
+                        <button type="button" data-files-delete-cancel data-i18n="cancel">Cancel</button>
+                        <button type="button" data-files-delete-confirm-btn data-i18n="delete">Delete</button>
+                    </footer>
+                </aside>
+                <p data-files-empty data-text="files-empty-label" hidden>No files in this workspace yet.</p>
+                <div data-files-tree></div>
+            </div>
+            <div data-files-editor-view hidden>
+                <header data-file-editor-header>
+                    <button type="button" data-file-back data-i18n="ws-files-back">← Files</button>
+                    <code data-file-editor-path data-text="editor-path"></code>
+                    <span data-badge="muted" data-file-dirty-badge hidden data-text="editor-dirty">Unsaved changes</span>
+                    <div data-editor-mode-controls role="group" aria-label="Editor view mode" hidden>
+                        <button type="button" data-editor-mode-btn="edit" aria-pressed="false" data-i18n="ws-files-edit">Edit</button>
+                        <button type="button" data-editor-mode-btn="split" aria-pressed="true" data-i18n="ws-files-split">Split</button>
+                        <button type="button" data-editor-mode-btn="preview" aria-pressed="false" data-i18n="ws-files-preview">Preview</button>
+                    </div>
+                    <div data-file-editor-actions>
+                        <button type="button" data-file-revert disabled data-i18n="revert">Revert</button>
+                        <a href="#" download data-file-editor-download data-i18n="download">Download</a>
+                        <button type="submit" data-file-save disabled data-i18n="save">Save</button>
+                    </div>
+                </header>
+                <p role="status" data-file-sync-status data-text="editor-sync-status"></p>
+                <aside data-file-conflict-banner role="alert" hidden>
+                    <p data-text="editor-conflict-message"></p>
+                    <div data-conflict-actions>
+                        <button type="button" data-conflict-action="markers">Insert conflict markers</button>
+                        <button type="button" data-conflict-action="diff">Show diff</button>
+                        <button type="button" data-conflict-action="keep-mine">Keep mine &amp; save</button>
+                        <button type="button" data-conflict-action="load-latest">Discard mine &amp; load latest</button>
+                    </div>
+                    <pre data-file-conflict-diff hidden></pre>
+                </aside>
+                <div data-file-editor-surface data-editor-mode="edit" data-editor-kind="prose">
+                    <textarea data-file-editor aria-label="File content"></textarea>
+                    <article data-file-preview aria-label="Markdown preview"></article>
+                </div>
+            </div>
+            <details data-members-rules hidden>
+                <summary><span data-i18n="ws-settings-members-rules">Membership rules</span> (<span data-text="members-rules-count">0</span>)</summary>
+                <details data-family-disclosure="members">
+                    <summary data-i18n="ws-settings-add-members">+ Add rules</summary>
+                    <form data-members-save-form>
+                        <fieldset data-bind="disabled:ws-settings-busy">
+                            <input type="text" name="files" aria-label="Member globs" placeholder="docs/** !docs/drafts/**" autocomplete="off" spellcheck="false" required>
+                            <div data-members-preview data-members-preview-state="idle">
+                                <p role="status" data-members-preview-summary data-text="members-preview-summary"></p>
+                                <ul data-members-preview-list></ul>
+                            </div>
+                            <footer>
+                                <button type="submit" data-i18n="ws-settings-save-members">Add rules</button>
+                            </footer>
+                        </fieldset>
+                    </form>
+                </details>
+                <div data-collection-bar-outlet></div>
+                <p data-family-empty data-i18n="ws-settings-members-empty">No custom file member rules configured.</p>
+                <ul data-entity-list="disclosure" data-family-rows></ul>
             </details>
-            <div data-collection-bar-outlet></div>
-            <p data-family-empty data-i18n="ws-settings-members-empty">No custom file member rules configured.</p>
-            <ul data-entity-list="disclosure" data-family-rows></ul>
         </section>
         <section data-settings-panel="env" aria-label="Environment" data-candidate-count="0" data-panel-scope="workspace">
             <header data-panel-toolbar>
@@ -590,4 +664,37 @@
 </template>
 <template id="members-preview-path">
     <li data-members-preview-item><code data-text="preview-path"></code></li>
+</template>
+<template id="file-breadcrumb-item">
+    <li data-otm-scope><button type="button" data-breadcrumb-prefix="" data-text="crumb-label"></button></li>
+</template>
+<template id="file-dir-node">
+    <details data-files-dir open data-otm-scope>
+        <summary>
+            <span aria-hidden="true">📁</span>
+            <span data-dir-title data-text="dir-name"></span>
+            <span data-badge="muted" data-text="dir-count">0</span>
+            <button type="button" data-dir-enter="" title="Open folder">Open</button>
+        </summary>
+        <div data-dir-children></div>
+    </details>
+</template>
+<template id="file-row-list">
+    <ul data-file-rows></ul>
+</template>
+<template id="file-tree-row">
+    <li data-file-row data-otm-scope>
+        <div data-file-row-main>
+            <button type="button" data-file-open="" data-text="file-name"></button>
+            <span data-file-static-name data-text="file-name" hidden></span>
+            <span data-file-meta data-mono data-text="file-size"></span>
+            <span data-badge="muted" data-text="file-origin"></span>
+        </div>
+        <div data-file-row-actions>
+            <a href="#" download data-file-download data-i18n="download">Download</a>
+            <button type="button" data-file-move="" data-i18n="move">Move</button>
+            <button type="button" data-file-untrack="" title="Remove from workspace; keeps file on disk" data-i18n="untrack">Untrack</button>
+            <button type="button" data-file-delete="" data-i18n="delete">Delete</button>
+        </div>
+    </li>
 </template>

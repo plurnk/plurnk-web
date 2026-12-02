@@ -207,6 +207,7 @@ export default function createModule(assets = productionAssets()) {
                             body = documents.settings(settingsSection, {
                                 workspace: params.get("workspace") ?? undefined,
                                 session: params.get("session"),
+                                file: params.get("file") ?? undefined,
                                 q: params.get("q") ?? undefined,
                                 status: params.get("status") ?? undefined,
                                 kind: params.get("kind") ?? undefined,

@@ -5,6 +5,7 @@ import {
     scopeTargetHref,
     settingsPath,
     subtabHref,
+    workbenchPaneHref,
 } from "../src/directory-addresses.js";
 import { daemonPolicy, formatPageTitle, onDaemonPolicy, serviceVersion } from "./endpoints.js";
 import renderInPageError from "./error-view.js";
@@ -67,8 +68,11 @@ function declaredSettingsSections(article) {
  *   readonly activeSection?: string,
  *   readonly initialQuery?: string,
  *   readonly initialHelpFilter?: string,
+ *   readonly initialFile?: string,
  *   readonly initialLoading?: boolean,
  *   readonly openCreate?: boolean,
+ *   readonly onFileChange?: (path: string | null) => void,
+ *   readonly onClose?: () => void,
  *   readonly preloadedWorkspaces?: readonly WorkspaceSummary[],
  *   readonly preloadedSessions?: readonly { readonly name: string, readonly title?: string | null, readonly archived?: boolean }[],
  * }} [options]
@@ -77,8 +81,11 @@ export async function createWorkspaceSettingsController(article, getContext, {
     activeSection: suppliedSection,
     initialQuery = "",
     initialHelpFilter = "",
+    initialFile = "",
     initialLoading = false,
     openCreate = false,
+    onFileChange,
+    onClose,
     preloadedWorkspaces,
     preloadedSessions,
 } = {}) {
@@ -101,6 +108,8 @@ export async function createWorkspaceSettingsController(article, getContext, {
     let familiesEnvController = null;
     /** @type {ReturnType<typeof import("./schedule-panel.js").mountSchedulePanel> | null} */
     let schedulePanelController = null;
+    /** @type {ReturnType<typeof import("./workspace-files.js").mountWorkspaceFilesPanel> | null} */
+    let filesPanelController = null;
 
     /** @param {string} kind @param {Record<string, unknown>} [params] @param {AbortSignal} [signal] */
     const invokeModelSearch = (kind, params = {}, signal) => {
@@ -290,7 +299,6 @@ export async function createWorkspaceSettingsController(article, getContext, {
         }
         if (section === "members") {
             if (policy?.projectRoot === "none") return false;
-            if (getContext().hasProjectRoot === false) return false;
         }
         return true;
     }
@@ -364,6 +372,17 @@ export async function createWorkspaceSettingsController(article, getContext, {
             }
             if (activeSection === "env") {
                 await familiesEnvController?.loadEnvSection();
+                return;
+            }
+            if (activeSection === "members") {
+                if (ctx.hasProjectRoot === false) {
+                    await filesPanelController?.load(usePreloaded);
+                } else {
+                    await Promise.all([
+                        familiesEnvController?.loadFamilySection("members"),
+                        filesPanelController?.load(usePreloaded),
+                    ]);
+                }
                 return;
             }
             await familiesEnvController?.loadFamilySection(activeSection);
@@ -529,9 +548,10 @@ export async function createWorkspaceSettingsController(article, getContext, {
                 onRefreshModels: () => refreshActiveSection(false),
             });
         } else if (FAMILY_SECTIONS.has(activeSection)) {
-            const [{ mountFamilyAndEnvSections }, scheduleMod] = await Promise.all([
+            const [{ mountFamilyAndEnvSections }, scheduleMod, filesMod] = await Promise.all([
                 import("./workspace-settings-families.js"),
                 activeSection === "schedule" ? import("./schedule-panel.js") : Promise.resolve(null),
+                activeSection === "members" ? import("./workspace-files.js") : Promise.resolve(null),
             ]);
             if (getContext().signal.aborted) return;
             if (activeSection === "schedule" && scheduleMod) {
@@ -553,6 +573,19 @@ export async function createWorkspaceSettingsController(article, getContext, {
                     });
                 }
             }
+            if (activeSection === "members" && filesMod) {
+                const membersPanelEl = $(article, '[data-settings-panel="members"]');
+                if (membersPanelEl instanceof HTMLElement) {
+                    filesPanelController = filesMod.mountWorkspaceFilesPanel(membersPanelEl, {
+                        getContext,
+                        invoke,
+                        setFeedback,
+                        initialFile,
+                        onFileChange,
+                        onRefreshRules: () => familiesEnvController?.loadFamilySection("members") ?? Promise.resolve(),
+                    });
+                }
+            }
             familiesEnvController = mountFamilyAndEnvSections(article, {
                 getContext,
                 invoke,
@@ -571,6 +604,10 @@ export async function createWorkspaceSettingsController(article, getContext, {
         syncPolicyVisibility();
 
         const navigateClose = () => {
+            if (onClose) {
+                onClose();
+                return;
+            }
             const closeLink = $(article, "a[data-settings-close]");
             const href = closeLink instanceof HTMLAnchorElement ? closeLink.getAttribute("href") : null;
             if (href) location.assign(href);
@@ -600,6 +637,7 @@ export async function createWorkspaceSettingsController(article, getContext, {
             modelsHelpAboutController?.dispose();
             familiesEnvController?.dispose();
             schedulePanelController?.dispose();
+            filesPanelController?.dispose();
         });
 
         on(article, "click", "[data-feedback-dismiss]", () => {
@@ -649,6 +687,14 @@ export async function createWorkspaceSettingsController(article, getContext, {
                 void refreshActiveSection(false);
             }
         },
+        /** {§web-workspace-files} Deliver live Watch `workspace/file-changed` notifications to the Files panel. @param {unknown} payload */
+        notifyFileChanged(payload) {
+            filesPanelController?.handleFileChanged(payload);
+        },
+        /** {§web-workspace-files} Open a specific project file inside the Files editor. @param {string} path */
+        openFile(path) {
+            filesPanelController?.openFile(path);
+        },
     };
 }
 
@@ -686,6 +732,7 @@ export default async function observeWorkspaceSettings(main) {
     let workspaceId = isPreseededFixture ? Number(preseededWorkspaceId) : 0;
     let currentWorkspaceName = queryParams.get("workspace") ?? main.dataset.workspaceName ?? "";
     let sessionName = queryParams.get("session") || main.dataset.sessionName || null;
+    let openFilePath = (queryParams.get("file") ?? main.dataset.initialFile ?? "").trim() || null;
     /** @type {boolean | null} */
     let hasProjectRoot = main.dataset.hasProjectRoot === "false"
         ? false
@@ -833,6 +880,18 @@ export default async function observeWorkspaceSettings(main) {
                 }
                 if (closeLink) {
                     the(closeLink, { "workspace-back-path": backPath });
+                }
+                const dockLink = $(article, "[data-settings-dock]");
+                if (dockLink) {
+                    const dockPath = workbenchPaneHref({
+                        workspace: wsName,
+                        session: sessName,
+                        pane: activeSection,
+                        file: activeSection === "members" ? openFilePath : null,
+                    });
+                    if (dockPath !== null) {
+                        the(dockLink, { "workspace-dock-path": dockPath });
+                    }
                 }
             }
             const backSess = backLink ? $(backLink, "[data-settings-back-session]") : null;
@@ -1067,8 +1126,21 @@ export default async function observeWorkspaceSettings(main) {
             activeSection,
             initialQuery: queryParams.get("q") ?? "",
             initialHelpFilter: queryParams.get("cmd") ?? "",
+            initialFile: openFilePath ?? "",
             initialLoading: tracksInitialLoad,
             openCreate,
+            onFileChange(nextFile) {
+                openFilePath = nextFile;
+                syncNavigationLinks(currentWorkspaceName, sessionName);
+                const nextUrl = settingsPath(activeSection, {
+                    workspace: currentWorkspaceName || null,
+                    session: sessionName,
+                    extra: nextFile ? { file: nextFile } : undefined,
+                });
+                if (nextUrl !== null && typeof history === "object") {
+                    history.replaceState(null, "", nextUrl);
+                }
+            },
             preloadedWorkspaces,
             preloadedSessions,
         });
@@ -1168,7 +1240,9 @@ export default async function observeWorkspaceSettings(main) {
                 return;
             }
             if (notifWorkspaceId !== workspaceId && event !== "notifications/resync") return;
-            if (event === "session/created" || event === "session/archived" || event === "session/deleted" || event === "session/titled") {
+            if (event === "workspace/file-changed") {
+                controller.notifyFileChanged(data);
+            } else if (event === "session/created" || event === "session/archived" || event === "session/deleted" || event === "session/titled") {
                 controller.notifyChanged("sessions");
             } else if (event === "functionality/changed" && typeof data.family === "string") {
                 controller.notifyChanged(data.family);

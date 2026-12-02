@@ -10,6 +10,7 @@
 @import url("./session-state.css");
 @import url("./settings-state.css");
 @import url("./schedule-state.css");
+@import url("./files-state.css");
 
 /* Keep shell-state.css last so document-wide [hidden] beats domain display rules in @layer state. */
 @import url("./shell-state.css");
