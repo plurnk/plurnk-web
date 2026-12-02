@@ -14,7 +14,11 @@ export const DEFAULT_APP_NAME = "Plurnk";
 export const DEFAULT_APP_DESCRIPTION = "Plurnk agent workspace.";
 export const DEFAULT_THEME_COLOR = "#148800";
 export const DEFAULT_ICON_HREF = "/icons/plurnk.svg";
+export const DEFAULT_ICON_192_HREF = "/icons/plurnk-192.png";
+export const DEFAULT_ICON_512_HREF = "/icons/plurnk-512.png";
 export const DEFAULT_MASKABLE_ICON_HREF = "/icons/plurnk-maskable.svg";
+export const DEFAULT_MASKABLE_ICON_512_HREF = "/icons/plurnk-maskable-512.png";
+export const DEFAULT_APPLE_TOUCH_ICON_HREF = "/icons/apple-touch-icon.png";
 export const DEFAULT_SETTINGS_TAB_GLYPH = "🧩";
 export const BUG_REPORT_URL = "https://github.com/plurnk/plurnk-service/issues";
 export const BRAND_THEME_CSS_PATH = "/brand/theme.css";
@@ -382,7 +386,10 @@ export function buildWebManifest(brand) {
     if (brand.icon === null && brand.maskableIcon === null) {
         icons.push(
             { src: DEFAULT_ICON_HREF, sizes: "any", type: "image/svg+xml", purpose: "any" },
+            { src: DEFAULT_ICON_192_HREF, sizes: "192x192", type: "image/png", purpose: "any" },
+            { src: DEFAULT_ICON_512_HREF, sizes: "512x512", type: "image/png", purpose: "any" },
             { src: DEFAULT_MASKABLE_ICON_HREF, sizes: "any", type: "image/svg+xml", purpose: "maskable" },
+            { src: DEFAULT_MASKABLE_ICON_512_HREF, sizes: "512x512", type: "image/png", purpose: "maskable" },
         );
     } else {
         if (brand.icon !== null) {
@@ -393,7 +400,11 @@ export function buildWebManifest(brand) {
                 purpose: "any",
             });
         } else {
-            icons.push({ src: DEFAULT_ICON_HREF, sizes: "any", type: "image/svg+xml", purpose: "any" });
+            icons.push(
+                { src: DEFAULT_ICON_HREF, sizes: "any", type: "image/svg+xml", purpose: "any" },
+                { src: DEFAULT_ICON_192_HREF, sizes: "192x192", type: "image/png", purpose: "any" },
+                { src: DEFAULT_ICON_512_HREF, sizes: "512x512", type: "image/png", purpose: "any" },
+            );
         }
         if (brand.maskableIcon !== null) {
             icons.push({

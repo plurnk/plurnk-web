@@ -279,7 +279,7 @@ test("{§web-language} source-only build declares and packages no dictionary", a
     assert.ok(!inventory.some(([path]) => path.startsWith("/locales/")));
 });
 
-test("{§web-installation} {§web-page-shell} standalone manifest, viewport-fit=cover and safe-area insets survive without raster fallbacks", async () => {
+test("{§web-installation} {§web-page-shell} standalone manifest, raster PNG icons, apple-touch-icon, viewport-fit=cover and safe-area insets survive without legacy mobile meta tags", async () => {
     const manifest = JSON.parse(await readFile(new URL("../dist/manifest.webmanifest", import.meta.url), "utf8"));
     assert.equal(manifest.display, "standalone");
     assert.equal(manifest.start_url, "/");
@@ -287,13 +287,23 @@ test("{§web-installation} {§web-page-shell} standalone manifest, viewport-fit=
     assert.equal(manifest.theme_color, "#148800");
     assert.deepEqual(manifest.icons.map(({ src, type, sizes, purpose }) => ({ src, type, sizes, purpose })), [
         { src: "/icons/plurnk.svg", type: "image/svg+xml", sizes: "any", purpose: "any" },
+        { src: "/icons/plurnk-192.png", type: "image/png", sizes: "192x192", purpose: "any" },
+        { src: "/icons/plurnk-512.png", type: "image/png", sizes: "512x512", purpose: "any" },
         { src: "/icons/plurnk-maskable.svg", type: "image/svg+xml", sizes: "any", purpose: "maskable" },
+        { src: "/icons/plurnk-maskable-512.png", type: "image/png", sizes: "512x512", purpose: "maskable" },
     ]);
     const html = await readFile(new URL("../dist/index.html", import.meta.url), "utf8");
     assert.match(html, /<meta\b[^>]*name="viewport"[^>]*content="width=device-width,\s*initial-scale=1,\s*viewport-fit=cover"/u);
-    assert.doesNotMatch(html, /apple-mobile-web-app|mobile-web-app-capable|apple-touch-icon|\.png/u);
+    assert.match(html, /<link\b[^>]*rel="apple-touch-icon"[^>]*sizes="180x180"[^>]*href="\/icons\/apple-touch-icon\.png"/u);
+    assert.doesNotMatch(html, /apple-mobile-web-app|mobile-web-app-capable/u);
     const inventory = JSON.parse(await readFile(new URL("../dist/assets.json", import.meta.url), "utf8"));
-    assert.ok(!inventory.some(([path]) => path.endsWith(".png")), "no unused raster icon is packed");
+    const packedPngs = inventory.filter(([path]) => path.endsWith(".png")).map(([path]) => path).toSorted();
+    assert.deepEqual(packedPngs, [
+        "/icons/apple-touch-icon.png",
+        "/icons/plurnk-192.png",
+        "/icons/plurnk-512.png",
+        "/icons/plurnk-maskable-512.png",
+    ]);
     const [, stylesheetFile] = inventory.find(([path]) => path === Documents.stylesheet(html));
     const css = await readFile(new URL(`../dist/${stylesheetFile}`, import.meta.url), "utf8");
     for (const edge of ["top", "right", "bottom", "left"]) {

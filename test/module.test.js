@@ -439,6 +439,7 @@ test("{§web-brand} {§web-configuration} brand knobs fail hard on missing/inval
     assert.ok(html.includes('<meta name="application-name" content="Acme Bot">'));
     assert.ok(html.includes('<meta name="description" content="Acme hosted workspace.">'));
     assert.ok(html.includes('<link rel="icon" href="/brand/icon.svg" type="image/svg+xml" sizes="any">'));
+    assert.ok(!html.includes("apple-touch-icon"), "custom SVG brand icon omits default Plurnk apple-touch-icon");
     assert.ok(html.includes('<link rel="stylesheet" href="/brand/theme.css">'));
     assert.ok(html.includes('<dt>Docs</dt><dd><a href="https://docs.acme.example/" target="_blank" rel="noopener noreferrer">docs.acme.example/</a></dd>'));
 

@@ -61,10 +61,19 @@ test("{§web-package} packed module on the candidate daemon", { timeout: 600_000
     for (const name of ["brand.js", "module.js", "index-document.js", "directory-addresses.js", "documents.js", "http.js", "static-assets.js", "diagrams.js", "diagram-compiler.js"]) {
         assert.ok(archive.files.some(({ path }) => path === `src/${name}`), `expected src/${name} in packed package`);
     }
-    for (const path of ["manifest.webmanifest", "icons/plurnk.svg", "icons/plurnk-maskable.svg", "icons/NOTO-NOTICE.txt", "icons/APACHE-2.0.txt"]) {
+    for (const path of [
+        "manifest.webmanifest",
+        "icons/plurnk.svg",
+        "icons/plurnk-192.png",
+        "icons/plurnk-512.png",
+        "icons/plurnk-maskable.svg",
+        "icons/plurnk-maskable-512.png",
+        "icons/apple-touch-icon.png",
+        "icons/NOTO-NOTICE.txt",
+        "icons/APACHE-2.0.txt",
+    ]) {
         assert.ok(archive.files.some((file) => file.path === `dist/${path}`), `expected dist/${path} in packed package`);
     }
-    assert.ok(!archive.files.some(({ path }) => path.endsWith(".png")), "no unused raster fallback is packed");
     assert.ok(!archive.files.some(({ path }) => /^(test|scripts|node_modules|web|public)\/|vite\.config|\.map$/u.test(path)));
     await writeFile(join(consumer, "package.json"), JSON.stringify({
         name: "web-installation-test",

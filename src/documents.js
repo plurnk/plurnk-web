@@ -4,6 +4,7 @@ import {
     BUG_REPORT_URL,
     BUILTIN_SETTINGS_SECTIONS,
     DEFAULT_APP_NAME,
+    DEFAULT_APPLE_TOUCH_ICON_HREF,
     DEFAULT_BRAND,
     DEFAULT_ICON_HREF,
     DEFAULT_SETTINGS_TAB_GLYPH,
@@ -40,7 +41,7 @@ export const BUILTIN_SECTION_META = Object.freeze({
     help: { label: "Help", glyph: "❓", i18n: "ws-settings-tab-help" },
 });
 
-/** @typedef {"htmlAttrs" | "themeColor" | "appName" | "description" | "title" | "icon" | "themeStylesheet" | "pageScripts" | "headerLead" | "main" | "afterMain"} DocumentSlotName */
+/** @typedef {"htmlAttrs" | "themeColor" | "appName" | "description" | "title" | "icon" | "appleTouchIcon" | "themeStylesheet" | "pageScripts" | "headerLead" | "main" | "afterMain"} DocumentSlotName */
 /** @typedef {{ readonly literal: string } | { readonly slot: DocumentSlotName }} DocumentToken */
 
 /**
@@ -121,6 +122,7 @@ function compileDocumentSlots(document) {
     const appNameSpan = locateOptionalTag(headSection, /<meta\b[^>]*\bname="application-name"[^>]*>/gu);
     const descriptionSpan = locateOptionalTag(headSection, /<meta\b[^>]*\bname="description"[^>]*>/gu);
     const iconSpan = locateOptionalTag(headSection, /<link\b[^>]*\brel="icon"[^>]*>/gu);
+    const appleTouchIconSpan = locateOptionalTag(headSection, /<link\b[^>]*\brel="apple-touch-icon"[^>]*>/gu);
     const stylesheetSpan = locateOptionalTag(headSection, /<link\b(?=[^>]*\brel="stylesheet")[^>]*>/gu);
     const themeStylesheetIndex = stylesheetSpan !== null
         ? stylesheetSpan.end
@@ -137,6 +139,7 @@ function compileDocumentSlots(document) {
         ...(descriptionSpan ? [{ name: /** @type {const} */ ("description"), ...descriptionSpan }] : []),
         { name: /** @type {const} */ ("title"), start: title.start, end: title.end },
         ...(iconSpan ? [{ name: /** @type {const} */ ("icon"), ...iconSpan }] : []),
+        ...(appleTouchIconSpan ? [{ name: /** @type {const} */ ("appleTouchIcon"), ...appleTouchIconSpan }] : []),
         ...(themeStylesheetIndex !== null ? [{ name: /** @type {const} */ ("themeStylesheet"), start: themeStylesheetIndex, end: themeStylesheetIndex }] : []),
         ...(pageScriptsIndex !== null ? [{ name: /** @type {const} */ ("pageScripts"), start: pageScriptsIndex, end: pageScriptsIndex }] : []),
         { name: /** @type {const} */ ("headerLead"), start: headerLeadIndex, end: headerLeadIndex },
@@ -250,6 +253,16 @@ export default class Documents {
         return `<link rel="icon" href="${escapeHtml(href)}" type="${escapeHtml(mediaType)}"${sizesAttr}>`;
     }
 
+    #appleTouchIconLinkTag() {
+        if (this.#brand.icon === null) {
+            return `<link rel="apple-touch-icon" sizes="180x180" href="${DEFAULT_APPLE_TOUCH_ICON_HREF}">`;
+        }
+        if (this.#brand.icon.mediaType === "image/png") {
+            return `<link rel="apple-touch-icon" href="${escapeHtml(this.#brand.icon.href)}">`;
+        }
+        return "";
+    }
+
     /**
      * @param {string} title
      * @param {string} body
@@ -268,6 +281,7 @@ export default class Documents {
             description: `<meta name="description" content="${escapeHtml(this.#brand.appDescription)}">`,
             title: `<title data-text="page-title">${escapeHtml(label)}</title>`,
             icon: this.#iconLinkTag(),
+            appleTouchIcon: this.#appleTouchIconLinkTag(),
             themeStylesheet,
             pageScripts,
             headerLead,
