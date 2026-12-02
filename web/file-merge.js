@@ -401,22 +401,3 @@ export function formatFileSize(bytes) {
     if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(bytes < 10 * 1024 ? 1 : 0)} KiB`;
     return `${(bytes / (1024 * 1024)).toFixed(1)} MiB`;
 }
-
-/**
- * Build subdirectory breadcrumb segments from a relative folder prefix (e.g. `"docs/rfc"`).
- * @param {string} prefix
- * @returns {readonly { readonly label: string, readonly prefix: string }[]}
- */
-export function buildBreadcrumbs(prefix) {
-    const clean = prefix.replace(/^\/+|\/+$/gu, "");
-    /** @type {Array<{ readonly label: string, readonly prefix: string }>} */
-    const crumbs = [{ label: "Root", prefix: "" }];
-    if (clean === "") return crumbs;
-    const parts = clean.split("/").filter(Boolean);
-    let acc = "";
-    for (const part of parts) {
-        acc = acc === "" ? part : `${acc}/${part}`;
-        crumbs.push({ label: part, prefix: acc });
-    }
-    return crumbs;
-}

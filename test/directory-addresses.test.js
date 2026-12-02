@@ -168,7 +168,7 @@ test("{§web-workspace-creation} {§web-session-creation} {§web-workspace-setti
     assert.equal(resolveSettingsScope("env", { workspace: "work", session: "s1" }), "session");
 
     assert.deepEqual(subtabsForScope("service"), ["service", "models", "personas", "skills", "mcp", "env"]);
-    assert.deepEqual(subtabsForScope("workspace"), ["workspaces", "models", "personas", "skills", "mcp", "env", "schedule", "members"]);
+    assert.deepEqual(subtabsForScope("workspace"), ["workspaces", "members", "models", "personas", "skills", "mcp", "env", "schedule"]);
     assert.deepEqual(subtabsForScope("session"), ["sessions", "models", "personas", "env"]);
 
     assert.equal(subtabHref("models", "service", { workspace: "work", session: "s1" }), "/settings/models");

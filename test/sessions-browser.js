@@ -247,8 +247,10 @@ export default async function verifySessions({ t, consumer, withDaemon, webPacka
                     await page.waitForURL((url) => new URL(url).pathname === `/~/${createdWsName}` && new URL(url).hash === "#added-session");
                     await page.waitForFunction(() => document.querySelector('#workspace-tabs a[aria-current="true"]')?.getAttribute("data-tab-session") === "added-session");
 
-                    // /settings/workspaces Rename + unified /settings/help#about (service version, package web version, desktop UA 1.4.2, MIT, issues link)
+                    // Desktop #session-workspace docks Workspace beside chat; expanding opens full-page /settings/workspaces for Rename + unified /settings/help#about (service version, package web version, desktop UA 1.4.2, MIT, issues link)
                     await page.locator("#session-workspace").click();
+                    await page.locator('#companion-pane [data-settings-panel="workspaces"]').waitFor({ state: "visible" });
+                    await page.locator("#companion-pane a[data-companion-expand]").click();
                     await page.waitForURL((url) => new URL(url).pathname === "/settings/workspaces");
                     await settingsArticle.waitFor({ state: "visible" });
 
@@ -269,6 +271,8 @@ export default async function verifySessions({ t, consumer, withDaemon, webPacka
                     );
 
                     await settingsArticle.locator('[data-settings-nav] a[data-settings-section="service"]').click();
+                    await page.waitForURL((url) => new URL(url).pathname === "/settings/sessions");
+                    await settingsArticle.locator('[data-scope-link="workspace"]').click();
                     await page.waitForURL((url) => new URL(url).pathname === "/settings/workspaces");
                     await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null);
                     const renameForm = settingsArticle.locator("form#workspace-rename");

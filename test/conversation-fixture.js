@@ -92,10 +92,6 @@ export function buildPreseededSessionDocument(documents, template, {
             `<a id="header-session" href="${sessionSettingsHref}" data-bind="href:header-session-settings-path" aria-label="Sessions" title="Sessions"><span data-header-glyph aria-hidden="true" data-text="header-session-icon">💬</span> <span data-header-session-label>#<span data-text="header-session-name">${sessionName}</span></span></a>`,
         )
         .replace(
-            `<a id="header-model" href="/settings/models?workspace=${encodedWs}" data-bind="href:header-models-settings-path title:header-model-label" aria-label="Models" title="Models" hidden>`,
-            `<a id="header-model" href="${modelsSettingsHref}" data-bind="href:header-models-settings-path title:header-model-label" aria-label="Models" title="Models">`,
-        )
-        .replace(
             `href="/settings/sessions?workspace=${encodedWs}&amp;new=1" data-tab-new`,
             `href="${newSessionHref}" data-tab-new`,
         )

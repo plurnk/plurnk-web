@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-    buildBreadcrumbs,
     buildFileTree,
     formatFileSize,
     formatLineDiff,
@@ -78,7 +77,7 @@ test("{§web-workspace-files} mergeThreeWay surfaces non-destructive conflict ma
     assert.equal(formatLineDiff(["a"], ["a"]), "(No line differences.)");
 });
 
-test("{§web-workspace-files} cursor coordinates, file classification, tree sorting, sizes, and breadcrumbs", () => {
+test("{§web-workspace-files} cursor coordinates, file classification, tree sorting, and sizes", () => {
     const sample = "alpha\nbeta\ngamma\n";
     assert.deepEqual(offsetToLineColumn(sample, 8), { line: 1, column: 2 });
     assert.equal(lineColumnToOffset(sample, 1, 2), 8);
@@ -93,12 +92,6 @@ test("{§web-workspace-files} cursor coordinates, file classification, tree sort
     assert.equal(formatFileSize(0), "0 B");
     assert.equal(formatFileSize(2048), "2.0 KiB");
     assert.equal(formatFileSize(2 * 1024 * 1024), "2.0 MiB");
-
-    assert.deepEqual(buildBreadcrumbs("docs/rfc"), [
-        { label: "Root", prefix: "" },
-        { label: "docs", prefix: "docs" },
-        { label: "rfc", prefix: "docs/rfc" },
-    ]);
 
     const rev = { hash: "h", fingerprint: "1:1:1" };
     const mk = (path) => ({

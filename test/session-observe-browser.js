@@ -443,14 +443,13 @@ export default async function verifySessionObserve(t) {
                         assert.ok(framedTall.promptBottomRel > 20 && framedTall.promptBottomRel < framedTall.clientHeight * 0.55, "tall prompt keeps its bottom tail visible");
                         assert.ok(framedTall.replyTopRel > 0 && framedTall.replyTopRel < framedTall.clientHeight * 0.75, "incoming reply top is immediately visible below tall prompt tail");
 
-                        // 6. Scroll to top and click Load earlier messages: prepending older messages preserves reading position away from bottom.
+                        // 6. Scroll up to top: auto-loads older messages without clicking the button and preserves reading position away from bottom.
                         await page.locator("#main").evaluate((main) => {
                             main.scrollTop = 0;
                             main.dispatchEvent(new Event("scroll"));
                         });
-                        await page.getByRole("button", { name: "Load earlier messages" }).click();
                         await page.locator('[data-message-id="older-0"]').waitFor();
-                        assert.ok((await metrics()).gap > 400, "activating Load earlier messages keeps reader away from bottom");
+                        assert.ok((await metrics()).gap > 400, "auto-loading older history preserves reading position away from bottom");
 
                         // 7. Client /help command navigates directly to /settings/help without waterfall injection into #main.
                         await draft.fill("/help");
@@ -668,10 +667,10 @@ export default async function verifySessionObserve(t) {
                         await page.goto(fixture.url);
                         await page.waitForFunction(() => document.querySelector("#session-status")?.dataset.connection === "connected");
                         await page.setViewportSize({ width: 1280, height: 700 });
-                        assert.equal(await page.locator("#header-model").isVisible(), true);
-                        assert.equal(await page.locator("#header-model").getAttribute("href"), "/settings/models?workspace=conversation&session=session1");
+                        assert.deepEqual(await page.locator("#header-place > a").evaluateAll((links) => links.map((a) => a.id)), ["session-workspace", "header-session"]);
+                        assert.equal(await page.locator("#session-model").isVisible(), true);
+                        assert.equal(await page.locator("#session-model").getAttribute("href"), "/settings/models?workspace=conversation&session=session1");
                         await page.setViewportSize({ width: 390, height: 600 });
-                        assert.equal(await page.locator("#header-model").isVisible(), false);
                         await page.locator("#session-model").click();
                         await page.waitForURL((url) => new URL(url).pathname === "/settings/models");
                         const modelsForm = page.locator('#workspace-settings [data-settings-panel="models"] form[data-models-session-form]');

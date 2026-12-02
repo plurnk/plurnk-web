@@ -18,25 +18,6 @@ export default function sessionState(element, main = $("#main")) {
     const presentDescendants = sessionDescendants(element);
     /** @type {ReturnType<typeof workspaceIdentity> | null} */
     let latestIdentity = null;
-    /** @type {{ readonly model: string, readonly effort: string, readonly modelLabel: string } | null} */
-    let latestModelSummary = null;
-
-    const syncHeaderModel = () => {
-        if (!main.isConnected || element.hidden) return;
-        const headerModel = $("#header-model");
-        if (!(headerModel instanceof HTMLElement)) return;
-        headerModel.hidden = false;
-        the(headerModel, {
-            ...(latestIdentity ? { "header-models-settings-path": latestIdentity.modelsSettingsPath } : {}),
-            ...(latestModelSummary
-                ? {
-                    "header-model": latestModelSummary.model,
-                    "header-effort": latestModelSummary.effort,
-                    "header-model-label": latestModelSummary.modelLabel,
-                }
-                : {}),
-        });
-    };
 
     const syncHeader = () => {
         if (!latestIdentity || !main.isConnected || element.hidden) return;
@@ -63,7 +44,6 @@ export default function sessionState(element, main = $("#main")) {
                 "header-session-settings-path": latestIdentity.sessionSettingsPath,
             });
         }
-        syncHeaderModel();
         for (const el of $$('[data-text="active-session-name"]')) {
             if (el.textContent !== sessionName) el.textContent = sessionName;
         }
@@ -110,12 +90,6 @@ export default function sessionState(element, main = $("#main")) {
         if (status) {
             if (!workspace || !latestIdentity) throw new Error("Session state has no workspace identity.");
             const gaugeValues = gauges(status, state.budget ?? state.plurnk?.budget, { providers, configOptions, laneQueue, turnPhase });
-            latestModelSummary = {
-                model: gaugeValues.model,
-                effort: gaugeValues.effort,
-                modelLabel: gaugeValues["model-label"],
-            };
-            syncHeaderModel();
             the(element, {
                 ...gaugeValues,
                 "models-settings-path": latestIdentity.modelsSettingsPath,

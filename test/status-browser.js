@@ -69,8 +69,8 @@ export default async function verifyStatus(t) {
                     assert.equal(await headerSessionLink.isVisible(), true, "top bar surfaces #session link across mobile and desktop");
                     assert.equal(await headerSessionLink.locator("[data-text='header-session-name']").textContent(), "session1");
                     assert.equal(await headerSessionLink.getAttribute("href"), "/settings/sessions?workspace=conversation&session=session1");
-                    assert.equal(await page.locator("#header-model").isVisible(), false, "below 48rem hides #header-model in top bar");
-                    assert.equal(await page.locator("#session-model").isVisible(), true, "below 48rem shows #session-model in status strip");
+                    assert.deepEqual(await page.locator("#header-place > a").evaluateAll((links) => links.map((a) => a.id)), ["session-workspace", "header-session"], "top bar place holds only workspace and session links");
+                    assert.equal(await page.locator("#session-model").isVisible(), true, "mobile shows #session-model in status strip");
                     assert.equal(await page.locator("#session-model").getAttribute("href"), "/settings/models?workspace=conversation&session=session1");
                     assert.deepEqual(
                         await page.locator('#session-status [aria-label="Model controls"] > li').evaluateAll((items) => items.map((li) => getComputedStyle(li).listStyleType)),
@@ -255,10 +255,8 @@ export default async function verifyStatus(t) {
                     const compactTelemetry = await telemetry.boundingBox();
                     assert.ok(Math.abs(compactControls.y - compactTelemetry.y) < 6, "controls and telemetry share a row when they fit");
                     await page.setViewportSize({ width: 1440, height: 900 });
-                    assert.equal(await page.locator("#header-model").isVisible(), true, ">= 48rem surfaces #header-model in top bar");
-                    assert.equal(await page.locator("#header-model").getAttribute("href"), "/settings/models?workspace=conversation&session=session1");
-                    assert.equal(await page.locator("#session-model").isVisible(), false, ">= 48rem hides duplicate model link in status strip");
-                    assert.equal(await page.locator("#header-model").getAttribute("href"), "/settings/models?workspace=conversation&session=session1", "No model links to /settings/models");
+                    assert.deepEqual(await page.locator("#header-place > a").evaluateAll((links) => links.map((a) => a.id)), ["session-workspace", "header-session"], "desktop top bar holds only workspace and session links");
+                    assert.equal(await page.locator("#session-model").isVisible(), true, "desktop keeps #session-model directly above chat input");
                     assert.equal(await page.locator("#session-model").getAttribute("href"), "/settings/models?workspace=conversation&session=session1", "No model links to /settings/models");
                     checkBrowser();
                 } finally { await browser.close(); }

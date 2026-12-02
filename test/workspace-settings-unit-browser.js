@@ -1479,7 +1479,7 @@ export default async function verifyWorkspaceSettingsUnit(t) {
                     assert.equal(await settingsArticle.locator("[data-service-scope-bar]").getAttribute("data-active-scope"), "workspace");
                     assert.deepEqual(
                         await settingsArticle.locator("[data-service-subnav] a[data-settings-section]").evaluateAll((els) => els.map((el) => el.getAttribute("data-settings-section"))),
-                        ["workspaces", "models", "personas", "skills", "mcp", "env", "schedule", "members"],
+                        ["workspaces", "members", "models", "personas", "skills", "mcp", "env", "schedule"],
                     );
                     assert.equal(await settingsArticle.locator('[data-service-subnav] a[data-settings-section="workspaces"]').getAttribute("aria-current"), "page");
                     assert.equal(await settingsArticle.locator("#workspace-rename").isVisible(), true);

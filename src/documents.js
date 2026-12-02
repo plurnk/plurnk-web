@@ -315,14 +315,11 @@ export default class Documents {
         const workspacesHref = settingsPath("workspaces", { workspace: workspaceName }) ?? "/settings/workspaces";
         const sessionsHref = settingsPath("sessions", { workspace: workspaceName }) ?? "/settings/sessions";
         const newSessionHref = settingsPath("sessions", { workspace: workspaceName, extra: { new: "1" } }) ?? "/settings/sessions?new=1";
-        const modelsHref = settingsPath("models", { workspace: workspaceName }) ?? "/settings/models";
-        const filesHref = settingsPath("members", { workspace: workspaceName }) ?? "/settings/members";
 
         const workspaceLink = `<a id="session-workspace" href="${escapeHtml(workspacesHref)}" data-bind="href:workspace-settings-path" aria-label="Workspaces" title="Workspaces">${marker} <span data-text="workspace-name">${escapeHtml(workspaceName)}</span></a>`;
         const sessionLink = `<a id="header-session" href="${escapeHtml(sessionsHref)}" data-bind="href:header-session-settings-path" aria-label="Sessions" title="Sessions" hidden><span data-header-glyph aria-hidden="true" data-text="header-session-icon">💬</span> <span data-header-session-label>#<span data-text="header-session-name"></span></span></a>`;
-        const modelLink = `<a id="header-model" href="${escapeHtml(modelsHref)}" data-bind="href:header-models-settings-path title:header-model-label" aria-label="Models" title="Models" hidden><span data-header-glyph aria-hidden="true">🎲</span> <span data-text="header-model">No model</span> <span data-text="header-effort"></span></a>`;
-        const filesLink = `<a id="header-files" href="${escapeHtml(filesHref)}" data-bind="href:header-files-settings-path" aria-label="Files" title="Files" hidden><span data-header-glyph aria-hidden="true">📎</span> <span data-header-label data-i18n="ws-settings-tab-files">Files</span></a>`;
-        const headerLead = `<div id="header-place">${workspaceLink}${sessionLink}${modelLink}${filesLink}</div>`;
+        const companionToggle = '<button type="button" id="header-companion" data-companion-toggle aria-label="Toggle companion pane" title="Toggle companion pane" aria-expanded="false" hidden>◫</button>';
+        const headerLead = `<div id="header-place">${workspaceLink}${sessionLink}</div>${companionToggle}`;
         const body = '<p id="session-folder" data-project-label=""><span role="img" aria-label="Project folder">🗂️</span> <span data-text="project-label"></span></p>';
         const tabs = `<nav id="workspace-tabs" aria-label="Workspace sessions" data-workspace-name="${escapeHtml(workspaceName)}" data-tab-count="0">`
             + `<a href="${escapeHtml(newSessionHref)}" data-tab-new data-bind="href:new-session-path" aria-label="New session" title="New session (Alt+N)">+</a>`
