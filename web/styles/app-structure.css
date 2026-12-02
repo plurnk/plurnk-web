@@ -153,10 +153,6 @@
     }
 
     @container (width < 48rem) {
-        body > header #header-model {
-            display: none;
-        }
-
         body > header > #header-place {
             gap: 0;
         }

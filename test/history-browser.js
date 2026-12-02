@@ -178,6 +178,92 @@ export default async function verifyHistory(t) {
                     held.resolve();
                     await settled();
                     assert.ok(!(await ids()).includes("abandoned"));
+
+                    // Scroll-up auto-loading: no prefetch at bottom, auto-loads topmost boundary when scrolling up within 160px, preserves scrollTop, pauses auto-retry on error, and leaves mid-stream reconnect gaps explicit.
+                    await page.reload();
+                    await page.waitForFunction(() => typeof window.run === "function");
+                    reads.length = 0;
+                    pages.set("/history/auto-1", pageEnvelope([
+                        message("auto-mid-1", "Middle paragraph one.\n\n".repeat(16)),
+                        message("auto-mid-2", "Middle paragraph two.\n\n".repeat(16)),
+                    ], "/history/auto-0"));
+                    pages.set("/history/auto-0", (route) => route.fulfill({ status: 503, json: { title: "Unavailable" } }));
+                    events = snapshot([
+                        message("auto-live-1", "Live paragraph one.\n\n".repeat(18)),
+                        message("auto-live-2", "Live paragraph two.\n\n".repeat(18)),
+                    ], "/history/auto-1");
+                    await run();
+                    await settled();
+                    await page.evaluate(() => {
+                        const main = document.querySelector("#main");
+                        if (main) main.scrollTop = main.scrollHeight;
+                    });
+                    await settled();
+                    assert.deepEqual(reads, [], "resting at the bottom never auto-fetches older history");
+
+                    // Active upward scroll into the top margin triggers auto-load and preserves visual anchor.
+                    const beforeAuto = await page.evaluate(() => {
+                        const main = document.querySelector("#main");
+                        return { height: main.scrollHeight, top: main.scrollTop };
+                    });
+                    assert.ok(beforeAuto.top > 200, "fixture has real vertical overflow before scroll-up");
+                    await page.evaluate(() => {
+                        const main = document.querySelector("#main");
+                        main.scrollTop = 100;
+                    });
+                    await page.locator('[data-message-id="auto-mid-1"]').waitFor({ state: "attached" });
+                    await settled();
+                    assert.deepEqual(reads, ["/history/auto-1"], "upward scroll within 160px auto-loads topmost boundary");
+                    const afterAuto = await page.evaluate(() => {
+                        const main = document.querySelector("#main");
+                        return { height: main.scrollHeight, top: main.scrollTop };
+                    });
+                    assert.ok(afterAuto.height > beforeAuto.height, "older messages increase scrollHeight");
+                    assert.ok(afterAuto.top >= 100 + (afterAuto.height - beforeAuto.height) - 8, "scrollTop advances by prepended height to keep anchor steady");
+
+                    // Scrolling up again triggers the next older boundary (/history/auto-0) which fails with 503; error pauses auto-retry on further upward scroll until explicit manual click.
+                    await page.evaluate(() => {
+                        const main = document.querySelector("#main");
+                        main.scrollTop = 40;
+                    });
+                    await page.getByRole("alert").filter({ hasText: "Read request failed (503)." }).waitFor();
+                    check(engine !== firefox ? [httpFailure("/history/auto-0", 503)] : []);
+                    assert.deepEqual(reads, ["/history/auto-1", "/history/auto-0"]);
+                    await page.evaluate(() => {
+                        const main = document.querySelector("#main");
+                        main.scrollTop = 220;
+                    });
+                    await settled();
+                    await page.evaluate(() => {
+                        const main = document.querySelector("#main");
+                        main.scrollTop = 20;
+                    });
+                    await settled();
+                    assert.deepEqual(reads, ["/history/auto-1", "/history/auto-0"], "failed boundary pauses scroll auto-load until explicit retry");
+
+                    pages.set("/history/auto-0", pageEnvelope([message("auto-oldest", "Oldest text.\n\n".repeat(12))], null));
+                    await page.getByRole("button", { name: "Load earlier messages" }).click();
+                    await page.locator('[data-message-id="auto-oldest"]').waitFor({ state: "attached" });
+                    await settled();
+                    assert.deepEqual(await ids(), ["auto-oldest", "auto-mid-1", "auto-mid-2", "auto-live-1", "auto-live-2"]);
+
+                    // Mid-stream reconnect gap is NOT auto-loaded when scrolling up.
+                    events = snapshot([message("auto-after-gap", "Fresh live window.\n\n".repeat(18))], "/history/gap");
+                    await run();
+                    await settled();
+                    const readsBeforeGapScroll = reads.length;
+                    await page.evaluate(() => {
+                        const main = document.querySelector("#main");
+                        main.scrollTop = main.scrollHeight;
+                    });
+                    await settled();
+                    await page.evaluate(() => {
+                        const main = document.querySelector("#main");
+                        main.scrollTop = 10;
+                    });
+                    await settled();
+                    assert.equal(reads.length, readsBeforeGapScroll, "mid-stream reconnect gap stays explicit and never auto-loads on scroll");
+                    assert.equal(await page.getByRole("button", { name: "Load earlier messages" }).count(), 1);
                     check();
                 } finally { await browser.close(); }
             });

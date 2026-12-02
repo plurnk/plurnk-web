@@ -653,7 +653,7 @@ export default async function verifySessionInput({ t, withDaemon }) {
         await observer.getByText("Completed admission.", { exact: true }).waitFor();
         assert.deepEqual(await arrivals(), sent, "every accepted message remains readable after both departures");
         checkBrowser();
-    }, { authenticated: true }));
+    }, { authenticated: true, env: { PLURNK_ACP_HISTORY_LOOPS: "2" } }));
 
     await t.test("{§web-session-input} refused delivery keeps its draft through explicit reconnection without retrying", () => inputPage(withDaemon, async ({ page, model, checkBrowser }) => {
         const requests = [];

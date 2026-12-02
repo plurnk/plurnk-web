@@ -121,8 +121,6 @@ export default async function observeWorkspaceWorkbench(tabs) {
         const searchHref = settingsPath("search", { workspace: currentWorkspaceName, session: selectedSessionName }) ?? "/settings/search";
         const workspacesHref = settingsPath("workspaces", { workspace: currentWorkspaceName }) ?? "/settings/workspaces";
         const sessionsHref = settingsPath("sessions", { workspace: currentWorkspaceName, session: selectedSessionName }) ?? "/settings/sessions";
-        const modelsHref = settingsPath("models", { workspace: currentWorkspaceName, session: selectedSessionName }) ?? "/settings/models";
-        const filesHref = settingsPath("members", { workspace: currentWorkspaceName, session: selectedSessionName }) ?? "/settings/members";
         const newSessionHref = settingsPath("sessions", {
             workspace: currentWorkspaceName,
             extra: { new: "1" },
@@ -143,11 +141,9 @@ export default async function observeWorkspaceWorkbench(tabs) {
             });
         }
         const headerSession = $("#header-session");
-        const headerModel = $("#header-model");
-        const headerFiles = $("#header-files");
-        if (headerFiles instanceof HTMLElement) {
-            headerFiles.hidden = currentWorkspaceName === "";
-            the(headerFiles, { "header-files-settings-path": filesHref });
+        const headerCompanion = $("#header-companion");
+        if (headerCompanion instanceof HTMLElement) {
+            headerCompanion.hidden = currentWorkspaceName === "" || workspaceId <= 0;
         }
         if (selectedSessionName !== null) {
             const selectedEntry = [...sessionsById.values()].find(({ name }) => name === selectedSessionName);
@@ -162,13 +158,8 @@ export default async function observeWorkspaceWorkbench(tabs) {
                     "header-session-settings-path": sessionsHref,
                 });
             }
-            if (headerModel instanceof HTMLElement) {
-                headerModel.hidden = false;
-                the(headerModel, { "header-models-settings-path": modelsHref });
-            }
-        } else {
-            if (headerSession instanceof HTMLElement) headerSession.hidden = true;
-            if (headerModel instanceof HTMLElement) headerModel.hidden = true;
+        } else if (headerSession instanceof HTMLElement) {
+            headerSession.hidden = true;
         }
         the(tabs, "new-session-path", newSessionHref);
         const emptyCard = $("#workspace-empty");
@@ -256,17 +247,44 @@ export default async function observeWorkspaceWorkbench(tabs) {
         getWorkspaceName: () => currentWorkspaceName,
         getSelectedSessionName: () => selectedSessionName,
         getHasProjectRoot: () => hasProjectRoot,
+        onStateChange(open) {
+            const toggleBtn = $("#header-companion");
+            if (toggleBtn instanceof HTMLElement) {
+                toggleBtn.setAttribute("aria-expanded", open ? "true" : "false");
+            }
+        },
         signal: pageLifetime.signal,
     });
 
-    // {§web-companion-pane} On >= 64rem, clicking header Files toggles the docked Files pane without dropping WS.
-    on(document.body, "click", "a#header-files", (event, link) => {
-        if (!(link instanceof HTMLAnchorElement)) return;
-        if (event instanceof MouseEvent && (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)) return;
+    // {§web-companion-pane} Single right-hand header toggle (`◫`) opens/closes the Companion Pane (Files on rooted workspaces, Workspace on folderless).
+    on(document.body, "click", "[data-companion-toggle]", () => {
         if (!isCompanionViewportWide() || workspaceId <= 0) return;
-        event.preventDefault();
-        companion.toggle("members");
+        if (companion.isOpen()) {
+            companion.close({ updateHistory: "push" });
+            return;
+        }
+        const defaultSection = hasProjectRoot === false ? "workspaces" : "members";
+        void companion.open(defaultSection, { updateHistory: "push" });
     });
+
+    // {§web-companion-pane} On >= 64rem, scope links in header and composer model/effort links dock directly into `#companion-pane` with zero WS teardown.
+    /** @param {string} selector @param {string} section */
+    const dockOnWideClick = (selector, section) => {
+        on(document.body, "click", selector, (event, link) => {
+            if (!(link instanceof HTMLAnchorElement)) return;
+            if (event instanceof MouseEvent && (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)) return;
+            if (!isCompanionViewportWide() || workspaceId <= 0) return;
+            event.preventDefault();
+            if (companion.activeSection() === section && companion.isOpen()) {
+                companion.close({ updateHistory: "push" });
+            } else {
+                void companion.open(section, { updateHistory: "push" });
+            }
+        });
+    };
+    dockOnWideClick("a#session-workspace", "workspaces");
+    dockOnWideClick("a#header-session", "sessions");
+    dockOnWideClick("#session-status a#session-model, #session-status a#session-effort", "models");
 
     // {§web-companion-pane} Clicking a workspace file or companion deep link inside chat opens it in the docked pane on >= 64rem.
     on(document.body, "click", "#session-conversation a[href]", (event, link) => {

@@ -53,8 +53,10 @@ export default async function verifyWorkspaceSettings({ t, withDaemon }) {
             await page.locator("#workspace-empty").waitFor({ state: "visible" });
             assert.equal(await page.locator("#workspace-empty").count(), 1, "zero-session workspace renders #workspace-empty");
 
-            // Navigate to dedicated /settings/workspaces?workspace=... page from #session-workspace link in header on zero-session workspace
+            // Clicking #session-workspace on >= 64rem docks Workspace in #companion-pane; Expand (↗) navigates to full-page /settings/workspaces.
             await page.locator("#session-workspace").click();
+            await page.locator('#companion-pane [data-settings-panel="workspaces"]').waitFor({ state: "visible" });
+            await page.locator("#companion-pane a[data-companion-expand]").click();
             await page.waitForURL((url) => new URL(url).pathname === "/settings/workspaces");
             const settingsArticle = page.locator("#workspace-settings");
             await settingsArticle.waitFor({ state: "visible" });
@@ -490,10 +492,10 @@ export default async function verifyWorkspaceSettings({ t, withDaemon }) {
                 tabA.setDefaultTimeout(12_000);
                 tabB.setDefaultTimeout(12_000);
 
-                // 1. Open workbench in Tab A, dock Files via #header-files, upload bylaws.md via real HTTP PUT, and verify on disk.
+                // 1. Open workbench in Tab A, toggle Companion Pane (`◫`) to Files, upload bylaws.md via real HTTP PUT, and verify on disk.
                 await tabA.goto(new URL(directoryPath({ kind: "session", workspace, session: "session1" }), base).href);
                 await tabA.waitForFunction(() => document.querySelector("#session-status")?.dataset.connection === "connected");
-                await tabA.locator("a#header-files").click();
+                await tabA.locator("#header-companion").click();
                 await tabA.locator('#companion-pane [data-files-browser]').waitFor({ state: "visible" });
                 const bylawsSeed = ["# Bylaws", "", "Line 3 original.", "", "Line 5 original.", ""].join("\n");
                 await tabA.locator('#companion-pane input[data-files-upload-input]').setInputFiles({

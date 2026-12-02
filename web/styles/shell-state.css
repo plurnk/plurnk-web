@@ -47,18 +47,6 @@
         }
     }
 
-    #header-model [data-text="header-effort"]:not(:empty)::before {
-        content: "(" / "";
-    }
-
-    #header-model [data-text="header-effort"]:not(:empty)::after {
-        content: ")" / "";
-    }
-
-    #header-model [data-text="header-effort"]:empty {
-        display: none;
-    }
-
     header :is(#header-place a, #header-place button, nav button, nav a, > a):is(:hover, :focus-visible) {
         text-decoration: underline;
     }
@@ -118,8 +106,9 @@
         display: none;
     }
 
-    /* {§web-companion-pane} Dock button on full-page Settings is hidden below 64rem; companion pane splits on >= 64rem. */
-    [data-settings-dock] {
+    /* {§web-companion-pane} Dock button on full-page Settings and header companion toggle are hidden below 64rem; companion pane splits on >= 64rem. */
+    [data-settings-dock],
+    [data-companion-toggle] {
         display: none;
     }
 
@@ -129,23 +118,37 @@
     }
 
     @media (width >= 64rem) {
-        [data-settings-dock] {
+        [data-settings-dock],
+        [data-companion-toggle]:not([hidden]) {
+            --otm-secondary-background: transparent;
+            --otm-secondary-hover-background: var(--plurnk-surface-hover);
+            --otm-secondary-border: transparent;
+            --otm-secondary-hover-border: transparent;
+
             display: inline-flex;
             flex: 0 0 auto;
             align-items: center;
             justify-content: center;
-            min-inline-size: 2.25rem;
-            min-block-size: 2.25rem;
+            inline-size: 2.25rem;
+            block-size: 2.25rem;
+            margin: 0;
             padding: 0.25rem;
+            border: 0;
             border-radius: var(--otm-border-radius);
+            background-color: transparent;
             color: var(--otm-muted-color);
             line-height: 1;
             text-decoration: none;
         }
 
-        [data-settings-dock]:is(:hover, :focus-visible) {
+        [data-settings-dock]:is(:hover, :focus-visible),
+        [data-companion-toggle]:is(:hover, :focus-visible) {
             background-color: var(--plurnk-surface-hover);
             color: var(--otm-color);
+        }
+
+        [data-companion-toggle][aria-expanded="true"] {
+            color: var(--otm-primary);
         }
 
         body[data-companion-open="true"]:has(> main:is([data-page="workspace"], [data-page="session"])) {
@@ -309,6 +312,16 @@
 
         section[data-docked="true"] {
             padding-block: 0 1rem;
+        }
+
+        /* Visually hide duplicate section-title-only headings inside docked companion panels while preserving screen-reader landmarks. */
+        section[data-docked="true"] [data-panel-toolbar]:has(> h2:only-child) {
+            position: absolute;
+            inline-size: 1px;
+            block-size: 1px;
+            overflow: hidden;
+            clip-path: inset(50%);
+            white-space: nowrap;
         }
     }
 

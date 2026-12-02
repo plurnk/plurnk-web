@@ -88,7 +88,7 @@ export const SERVICE_TREE_SECTIONS = Object.freeze([
 ]);
 const SERVICE_TREE_SECTION_SET = new Set(SERVICE_TREE_SECTIONS);
 export const SERVICE_SCOPE_SECTIONS = Object.freeze(["service", "models", "personas", "skills", "mcp", "env"]);
-export const WORKSPACE_SCOPE_SECTIONS = Object.freeze(["workspaces", "models", "personas", "skills", "mcp", "env", "schedule", "members"]);
+export const WORKSPACE_SCOPE_SECTIONS = Object.freeze(["workspaces", "members", "models", "personas", "skills", "mcp", "env", "schedule"]);
 export const SESSION_SCOPE_SECTIONS = Object.freeze(["sessions", "models", "personas", "env"]);
 const THREE_SCOPE_SECTION_SET = new Set(["models", "personas", "env"]);
 

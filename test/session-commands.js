@@ -38,20 +38,19 @@ const reasoning = {
 
 // {§web-session-commands} {§web-workspace-settings} Real shipped composer, multi-token autocomplete, and unified Settings tabs.
 export default async function verifySessionCommands({ t, withDaemon }) {
-    await t.test("{§web-workspace-settings} {§web-session-commands} header model link opens /settings/models active-session form without inference and composer autocomplete completes multi-token /model commands", () =>
+    await t.test("{§web-workspace-settings} {§web-session-commands} {§web-companion-pane} composer model link docks Models active-session form without inference and composer autocomplete completes multi-token /model commands", () =>
         inputPage(withDaemon, async ({ page, model, checkBrowser }) => {
             page.setDefaultTimeout(5000);
             const draft = page.getByRole("textbox", { name: "Message", exact: true });
             const statusLine = page.locator("#session-status > [data-status-line]");
             assert.equal(await statusLine.isVisible(), true, "connected session exposes steady status bar without jump");
-            const headerModelLink = page.locator("#header-model");
-            await headerModelLink.waitFor({ state: "visible" });
-            assert.match((await headerModelLink.getAttribute("href")) ?? "", /^\/settings\/models\?workspace=.*&session=/u);
+            const sessionModelLink = page.locator("#session-model");
+            await sessionModelLink.waitFor({ state: "visible" });
+            assert.match((await sessionModelLink.getAttribute("href")) ?? "", /^\/settings\/models\?workspace=.*&session=/u);
 
-            // Clicking #header-model navigates directly to /settings/models where active-session Model + Effort and full catalog live together
-            await headerModelLink.click();
-            await page.waitForURL((url) => new URL(url).pathname === "/settings/models");
-            const modelsForm = page.locator('#workspace-settings [data-models-session-form]');
+            // Clicking #session-model on >= 64rem docks Models right beside chat with zero WS teardown.
+            await sessionModelLink.click();
+            const modelsForm = page.locator('#companion-pane #workspace-settings [data-models-session-form]');
             await modelsForm.waitFor({ state: "visible" });
             const modelsCombo = modelsForm.getByRole("combobox", { name: "Active session model", exact: true });
             await modelsCombo.click();
@@ -61,13 +60,13 @@ export default async function verifySessionCommands({ t, withDaemon }) {
             assert.equal(await modelsCombo.inputValue(), "browser");
             await modelsForm.getByRole("combobox", { name: "Reasoning effort", exact: true }).selectOption("low");
             await modelsForm.getByRole("button", { name: "Apply", exact: true }).click();
-            await page.waitForFunction(() => document.querySelector("#workspace-settings [data-text=ws-settings-message]")?.textContent?.includes("low") === true);
-            await page.waitForFunction(() => document.querySelectorAll('#workspace-settings [data-settings-panel="models"] [data-models-alias-rows] > li').length >= 1);
+            await page.waitForFunction(() => document.querySelector("#companion-pane #workspace-settings [data-text=ws-settings-message]")?.textContent?.includes("low") === true);
+            await page.waitForFunction(() => document.querySelectorAll('#companion-pane #workspace-settings [data-settings-panel="models"] [data-models-alias-rows] > li').length >= 1);
             assert.equal(model.requests.length, 0);
 
-            await page.locator("[data-settings-back]").click();
-            await page.waitForFunction(() => document.querySelector("#session-status")?.dataset.connection === "connected");
-            await page.waitForFunction(() => document.querySelector("#header-model [data-text=header-effort]")?.textContent === "low");
+            await page.locator("#companion-pane button[data-companion-close]").click();
+            await page.waitForFunction(() => document.querySelector("#companion-pane") === null);
+            await page.waitForFunction(() => document.querySelector("#session-effort [data-text=effort]")?.textContent === "low");
 
             // Progressive multi-token autocomplete menu in the composer: `/model ` -> click `browser` -> click `high` -> Enter!
             await draft.focus();
@@ -82,7 +81,7 @@ export default async function verifySessionCommands({ t, withDaemon }) {
             await highPill.click();
             assert.equal(await draft.inputValue(), "/model browser high");
             await draft.press("Enter");
-            await page.waitForFunction(() => document.querySelector("#header-model [data-text=header-effort]")?.textContent === "high");
+            await page.waitForFunction(() => document.querySelector("#session-effort [data-text=effort]")?.textContent === "high");
             assert.equal(model.requests.length, 0);
             checkBrowser();
         }, { env: { ...reasoning, PLURNK_SERVICE_PROPOSALS: "review" } }));

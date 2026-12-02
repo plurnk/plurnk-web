@@ -316,18 +316,18 @@ export default async function verifyWorkspaceTabs({ t, withDaemon }) {
             await waitConnectedSession(page, "user");
             await page.waitForFunction(() => document.querySelector('#workspace-tabs a[data-tab-session="chord-session"]') === null);
             await page.locator("#session-workspace").click();
-            await page.waitForURL((url) => new URL(url).pathname === "/settings/workspaces");
-            await page.locator("#workspace-settings [data-sessions-rows] > li").first().waitFor({ state: "visible" });
-            await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null);
-            await page.locator('#workspace-settings [data-settings-panel="workspaces"] [data-collection-filter-form] select[name="state"]').selectOption("archived");
-            const archivedRow = page.locator('#workspace-settings [data-sessions-rows] > li', { hasText: "#chord-session" });
+            await page.locator('#companion-pane [data-settings-panel="workspaces"]').waitFor({ state: "visible" });
+            await page.locator("#companion-pane #workspace-settings [data-sessions-rows] > li").first().waitFor({ state: "visible" });
+            await page.waitForFunction(() => document.querySelector("#companion-pane #workspace-settings")?.getAttribute("aria-busy") === null);
+            await page.locator('#companion-pane #workspace-settings [data-settings-panel="workspaces"] [data-collection-filter-form] select[name="state"]').selectOption("archived");
+            const archivedRow = page.locator('#companion-pane #workspace-settings [data-sessions-rows] > li', { hasText: "#chord-session" });
             await archivedRow.waitFor({ state: "visible" });
             assert.equal(await archivedRow.getByRole("button", { name: "Unarchive", exact: true }).isVisible(), true);
 
             checkBrowser();
             await context.close();
 
-            // Below 768px (320px mobile), #workspace-tabs and #header-model hide, top bar collapses to [🔍] WSLabel#SessionLabel, and #header-session opens /settings/sessions without horizontal overflow!
+            // Below 768px (320px mobile), #workspace-tabs hides, top bar collapses to [🔍] WSLabel#SessionLabel, #session-model stays in status strip, and #header-session opens /settings/sessions without horizontal overflow!
             const mobileContext = await browser.newContext({ viewport: { width: 320, height: 640 } });
             const checkMobile = browserDiagnostics(mobileContext);
             const mobilePage = await mobileContext.newPage();
@@ -336,7 +336,7 @@ export default async function verifyWorkspaceTabs({ t, withDaemon }) {
             await waitConnectedSession(mobilePage, "user");
             const mobileTabs = mobilePage.locator("#workspace-tabs");
             assert.equal(await mobileTabs.isVisible(), false, "below 768px hides the bottom tab bar");
-            assert.equal(await mobilePage.locator("#header-model").isVisible(), false, "below 768px hides #header-model in top bar");
+            assert.deepEqual(await mobilePage.locator("#header-place > a").evaluateAll((links) => links.map((a) => a.id)), ["session-workspace", "header-session"], "top bar place holds only workspace and session links");
             assert.equal(await mobilePage.locator("#session-model").isVisible(), true, "below 768px keeps #session-model in status strip");
             const mobileHeaderSession = mobilePage.locator("#header-session");
             assert.equal(await mobileHeaderSession.isVisible(), true, "below 768px keeps #header-session in top bar");

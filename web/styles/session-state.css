@@ -176,10 +176,16 @@
         max-inline-size: 100%;
     }
 
-    @media (width >= 48rem), (scripting: none) {
-        #session-status [data-status-field="model"] {
-            display: none;
-        }
+    #session-effort [data-text="effort"]:not(:empty)::before {
+        content: "(" / "";
+    }
+
+    #session-effort [data-text="effort"]:not(:empty)::after {
+        content: ")" / "";
+    }
+
+    #session-effort:has(> [data-text="effort"]:empty) {
+        display: none;
     }
 
     #session-status [data-status-field="model"] > a {

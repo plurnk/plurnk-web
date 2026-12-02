@@ -69,11 +69,16 @@ export default function observeSession(element, { main: suppliedMain = $("#main"
     if (!notice) throw new Error("Session document has no connection notice.");
     const connectionNotice = notice;
     const review = reviewRequests(main);
+    const slate = readingSlate(main);
 
     the(feedback, "message-status", "");
     let resources = new AbortController();
-    const transcript = sessionHistory(history, (address) => readBody(address, resources.signal),
-        (address, signal) => readHistory(address, AbortSignal.any([signal, resources.signal])));
+    const transcript = sessionHistory(
+        history,
+        (address) => readBody(address, resources.signal),
+        (address, signal) => readHistory(address, AbortSignal.any([signal, resources.signal])),
+        { scroller: main, onLoad: () => slate.release() },
+    );
     const diagnosticList = $(main, "#session-diagnostics");
     if (!(diagnosticList instanceof HTMLElement)) throw new Error("Session document has no diagnostics outlet.");
     const diagnose = diagnostics(diagnosticList);
@@ -156,7 +161,6 @@ export default function observeSession(element, { main: suppliedMain = $("#main"
         ...(getWorkbenchSnapshot ? { hasSession: (target) => getWorkbenchSnapshot().sessions.includes(target) } : {}),
     });
 
-    const slate = readingSlate(main);
     /** @type {ReturnType<typeof setTimeout> | null} */
     let sendingTimer = null;
     const clearSendingTimer = () => {

@@ -85,6 +85,7 @@ export function parseCompanionQuery(search) {
  *   readonly getWorkspaceName: () => string,
  *   readonly getSelectedSessionName: () => string | null,
  *   readonly getHasProjectRoot: () => boolean | null,
+ *   readonly onStateChange?: (open: boolean) => void,
  *   readonly signal: AbortSignal,
  * }} deps
  */
@@ -94,6 +95,7 @@ export function createCompanionPane({
     getWorkspaceName,
     getSelectedSessionName,
     getHasProjectRoot,
+    onStateChange,
     signal,
 }) {
     /** @type {HTMLElement | null} */
@@ -263,6 +265,7 @@ export function createCompanionPane({
         // Fast path: already mounted on `members` and asked to open a file -> open in-place!
         if (currentSection === section && settingsController !== null && paneEl !== null) {
             the(document.body, "companion-open", "true");
+            onStateChange?.(true);
             if (section === "members" && typeof file === "string" && file !== "") {
                 currentFile = file;
                 settingsController.openFile(file);
@@ -280,6 +283,7 @@ export function createCompanionPane({
         currentSection = section;
         currentFile = section === "members" ? (file ?? null) : null;
         the(document.body, "companion-open", "true");
+        onStateChange?.(true);
         syncHeaderTabs();
         syncExpandLink();
         syncUrl(updateHistory);
@@ -335,6 +339,7 @@ export function createCompanionPane({
         currentFile = null;
         the(document.body, "companion-open", null);
         the(document.body, "companion-resizing", null);
+        onStateChange?.(false);
         if (splitterEl !== null) {
             splitterEl.remove();
             splitterEl = null;

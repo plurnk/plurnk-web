@@ -649,37 +649,52 @@ test("{§web-workspace-files} {§web-companion-pane} collaborative project files
                         }
                     });
 
-                    await t.test("{§web-workspace-files} rooted Files browser supports navigation, filter, HTTP upload + 507 handling, new file, move, untrack, delete confirmation, and download", async () => {
+                    await t.test("{§web-workspace-files} rooted Files browser starts collapsed at top level and supports per-folder upload/new, filter, 507 handling, move, untrack, delete confirmation, and button-styled download", async () => {
                         fixture.resetFiles();
                         const context = await browser.newContext({ viewport: { width: 1280, height: 840 } });
                         const checkBrowser = browserDiagnostics(context);
                         const page = await context.newPage();
                         try {
                             await page.goto(`${fixture.baseUrl}/settings/members?workspace=collab`);
-                            await page.locator('[data-files-tree] li[data-file-row][data-file-path="docs/bylaws.md"]').waitFor({ state: "visible" });
+                            await page.locator('[data-files-tree] li[data-file-row][data-file-path="README.md"]').waitFor({ state: "visible" });
 
-                            // Non-editable binary file renders static name (no open button) while retaining Download.
+                            // Directories start collapsed at top level (like Turn 0); expanding reveals children.
+                            const docsDir = page.locator('details[data-files-dir][data-dir-path="docs"]');
+                            const assetsDir = page.locator('details[data-files-dir][data-dir-path="assets"]');
+                            assert.equal(await docsDir.evaluate((el) => /** @type {HTMLDetailsElement} */ (el).open), false, "top-level folders start collapsed");
+                            assert.equal(await assetsDir.evaluate((el) => /** @type {HTMLDetailsElement} */ (el).open), false);
+
+                            await assetsDir.locator("> summary").click();
                             const binaryRow = page.locator('li[data-file-row][data-file-path="assets/logo.png"]');
+                            await binaryRow.waitFor({ state: "visible" });
+                            // Non-editable binary file renders static name (no open button) while retaining button-styled Download.
                             assert.equal(await binaryRow.locator("button[data-file-open]").isVisible(), false);
                             assert.equal(await binaryRow.locator("[data-file-static-name]").isVisible(), true);
-                            const downloadHref = await binaryRow.locator("a[data-file-download]").getAttribute("href");
+                            const downloadLink = binaryRow.locator("a[data-file-download]");
+                            const downloadHref = await downloadLink.getAttribute("href");
                             assert.ok(downloadHref?.includes("/acp/1/files?path=assets%2Flogo.png&download=1"), `Unexpected download href: ${downloadHref}`);
+                            const downloadBorder = await downloadLink.evaluate((el) => getComputedStyle(el).borderTopWidth);
+                            assert.notEqual(downloadBorder, "0px", "Download anchor renders with uniform button border");
+                            assert.equal((await binaryRow.locator("button[data-file-untrack]").textContent())?.trim(), "Untrack");
 
-                            // Subdirectory focus + breadcrumbs
-                            await page.locator('details[data-files-dir][data-dir-path="docs"] button[data-dir-enter]').click();
-                            await page.locator('[data-files-breadcrumbs] button[data-breadcrumb-prefix="docs"]').waitFor({ state: "visible" });
-                            assert.equal(await page.locator('li[data-file-row][data-file-path="README.md"]').count(), 0);
-                            assert.equal(await page.locator('li[data-file-row][data-file-path="docs/bylaws.md"]').count(), 1);
-                            await page.locator('[data-files-breadcrumbs] button[data-breadcrumb-prefix=""]').click();
-                            await page.locator('li[data-file-row][data-file-path="README.md"]').waitFor({ state: "visible" });
+                            // Contextual per-folder Upload uploads directly into docs/ and auto-expands docs/.
+                            await docsDir.locator('button[data-dir-upload="docs"]').click();
+                            await page.locator("input[data-files-upload-input]").setInputFiles({
+                                name: "agenda.txt",
+                                mimeType: "text/plain",
+                                buffer: Buffer.from("Agenda\n", "utf8"),
+                            });
+                            await page.locator('li[data-file-row][data-file-path="docs/agenda.txt"]').waitFor({ state: "visible" });
+                            assert.equal(fixture.readFileText("docs/agenda.txt"), "Agenda\n");
+                            assert.equal(await assetsDir.evaluate((el) => /** @type {HTMLDetailsElement} */ (el).open), true, "previously expanded folder stays open across refresh");
 
-                            // Flat path search filter
+                            // Flat path search filter finds nested files across all depths.
                             await page.locator("input[data-files-filter]").fill("bylaws");
                             assert.equal(await page.locator("li[data-file-row]").count(), 1);
                             assert.equal(await page.locator('li[data-file-row][data-file-path="docs/bylaws.md"]').count(), 1);
                             await page.locator("input[data-files-filter]").fill("");
 
-                            // HTTP PUT Upload (success + 507 quota error inline)
+                            // Root HTTP PUT Upload (success + 507 quota error inline)
                             await page.locator("input[data-files-upload-input]").setInputFiles({
                                 name: "notes.txt",
                                 mimeType: "text/plain",
@@ -712,10 +727,11 @@ test("{§web-workspace-files} {§web-companion-pane} collaborative project files
                             await page.locator('li[data-file-row][data-file-path="docs/notes-renamed.txt"]').waitFor({ state: "detached" });
                             assert.match(await page.locator('[data-text="ws-settings-message"]').textContent() ?? "", /kept on disk/u);
 
-                            // New file opens straight into editor -> save -> back to files
-                            await page.locator("button[data-files-new-trigger]").click();
+                            // Contextual per-folder New file prefills folder prefix, opens editor -> save -> back to files
+                            await docsDir.locator('button[data-dir-new="docs"]').click();
                             const newForm = page.locator("form[data-files-new-form]");
                             await newForm.waitFor({ state: "visible" });
+                            assert.equal(await newForm.locator('input[name="path"]').inputValue(), "docs/");
                             await newForm.locator('input[name="path"]').fill("draft.md");
                             await newForm.locator('button[type="submit"]').click();
                             await page.locator("textarea[data-file-editor]").waitFor({ state: "visible" });
@@ -875,7 +891,7 @@ test("{§web-workspace-files} {§web-companion-pane} collaborative project files
                             await page.locator('#companion-pane [data-settings-panel="models"]').waitFor({ state: "visible" });
                             assert.equal(wsTracker.connectCount, 1);
                             await page.locator('#companion-pane button[data-companion-tab="members"]').click();
-                            await page.locator('#companion-pane li[data-file-row][data-file-path="docs/bylaws.md"]').waitFor({ state: "visible" });
+                            await page.locator('#companion-pane details[data-files-dir][data-dir-path="docs"] > summary').click();
                             await page.locator('#companion-pane li[data-file-row][data-file-path="docs/bylaws.md"] button[data-file-open]').click();
                             await page.locator("#companion-pane textarea[data-file-editor]").waitFor({ state: "visible" });
                             assert.equal(wsTracker.connectCount, 1);
@@ -928,10 +944,20 @@ test("{§web-workspace-files} {§web-companion-pane} collaborative project files
                             await page.waitForFunction(() => document.querySelector("#companion-pane") === null);
                             assert.equal(wsTracker.connectCount, beforeBackWs, "popstate Back/Forward must never drop chat WebSocket");
 
-                            // 6. Header #header-files toggles companion pane open and closed with zero WS drop.
-                            await page.locator("a#header-files").click();
+                            // 6. Unified docking: #header-place carries only workspace/session, #session-model above composer docks Models, #session-workspace docks Workspace, #header-companion toggles Files — all with ZERO WS drop.
+                            assert.deepEqual(await page.locator("#header-place > a").evaluateAll((links) => links.map((a) => a.id)), ["session-workspace", "header-session"]);
+                            await page.locator("#session-model").click();
+                            await page.locator('#companion-pane [data-settings-panel="models"]').waitFor({ state: "visible" });
+                            assert.equal(wsTracker.connectCount, beforeBackWs);
+                            await page.locator("#session-workspace").click();
+                            await page.locator('#companion-pane [data-settings-panel="workspaces"]').waitFor({ state: "visible" });
+                            assert.equal(wsTracker.connectCount, beforeBackWs);
+                            await page.locator("#header-companion").click(); // closes companion pane
+                            await page.waitForFunction(() => document.querySelector("#companion-pane") === null);
+                            await page.locator("#header-companion").click(); // opens straight to Files on rooted workspace
                             await page.locator('#companion-pane [data-settings-panel="members"]').waitFor({ state: "visible" });
                             assert.equal(wsTracker.connectCount, beforeBackWs);
+                            await page.locator('#companion-pane details[data-files-dir][data-dir-path="docs"] > summary').click();
                             await page.locator('#companion-pane li[data-file-row][data-file-path="docs/bylaws.md"] button[data-file-open]').click();
                             await page.locator("#companion-pane textarea[data-file-editor]").waitFor({ state: "visible" });
 

@@ -53,11 +53,13 @@ test("{§web-directory-documents} {§web-page-shell} {§web-workspace-tabs} {§w
         const workspacesHref = `/settings/workspaces?${new URLSearchParams({ workspace: name })}`.replaceAll("&", "&amp;");
         const sessionsHref = `/settings/sessions?${new URLSearchParams({ workspace: name })}`.replaceAll("&", "&amp;");
         const newSessionHref = `/settings/sessions?${new URLSearchParams({ workspace: name, new: "1" })}`.replaceAll("&", "&amp;");
-        const modelsHref = `/settings/models?${new URLSearchParams({ workspace: name })}`.replaceAll("&", "&amp;");
         assert.ok(html.includes(`<title data-text="page-title">${escaped} — Plurnk</title>`));
         assert.ok(html.includes(`<a id="session-workspace" href="${workspacesHref}" data-bind="href:workspace-settings-path" aria-label="Workspaces" title="Workspaces">`));
         assert.ok(html.includes(`<a id="header-session" href="${sessionsHref}" data-bind="href:header-session-settings-path" aria-label="Sessions" title="Sessions" hidden>`));
-        assert.ok(html.includes(`<a id="header-model" href="${modelsHref}" data-bind="href:header-models-settings-path title:header-model-label" aria-label="Models" title="Models" hidden><span data-header-glyph aria-hidden="true">🎲</span>`));
+        assert.ok(html.includes(`<button type="button" id="header-companion" data-companion-toggle aria-label="Toggle companion pane" title="Toggle companion pane" aria-expanded="false" hidden>◫</button>`));
+        const placeMatch = /<div id="header-place">([\s\S]*?)<\/div>/u.exec(html);
+        assert.ok(placeMatch, "session header renders #header-place");
+        assert.deepEqual([...placeMatch[1].matchAll(/\bid="([^"]+)"/gu)].map((m) => m[1]), ["session-workspace", "header-session"]);
         assert.ok(html.includes(`<main id="main" data-page="session" data-requested-workspace="${escaped}"><p id="session-folder" data-project-label=""><span role="img" aria-label="Project folder">🗂️</span> <span data-text="project-label"></span></p></main>`));
         assert.ok(html.includes(`<nav id="workspace-tabs" aria-label="Workspace sessions" data-workspace-name="${escaped}" data-tab-count="0"><a href="${newSessionHref}" data-tab-new data-bind="href:new-session-path" aria-label="New session" title="New session (Alt+N)">+</a><ul></ul></nav>`));
         assert.doesNotMatch(html, /<dialog\b|<h1\b|<script>/u);
@@ -117,7 +119,7 @@ test("{§web-workspace-settings} {§web-workspace-files} {§web-companion-pane} 
     const wsSubnavMatch = /<ul data-service-subnav>([\s\S]*?)<\/ul>/u.exec(wsHtml);
     assert.ok(wsSubnavMatch, "workspace sub-tab strip rendered");
     const wsSubtabs = [...wsSubnavMatch[1].matchAll(/data-settings-section="([^"]+)"/gu)].map((m) => m[1]);
-    assert.deepEqual(wsSubtabs, ["workspaces", "models", "personas", "skills", "mcp", "env", "schedule", "members"]);
+    assert.deepEqual(wsSubtabs, ["workspaces", "members", "models", "personas", "skills", "mcp", "env", "schedule"]);
     assert.match(wsSubnavMatch[1], /data-settings-section="workspaces" aria-current="page" title="Workspace"/u);
     assert.match(wsSubnavMatch[1], /data-settings-section="models" title="Models"/u);
     assert.match(wsSubnavMatch[1], /data-settings-section="members" title="Files"><span data-tab-label data-i18n="ws-settings-tab-files">Files<\/span>/u);

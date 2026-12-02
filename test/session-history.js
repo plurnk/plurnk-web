@@ -44,7 +44,7 @@ export default async function verifySessionHistory({ t, withDaemon }) {
             assert.equal(await page.getByText("Completed history-first.", { exact: true }).count(), 0, "reload has no private transcript cache");
             assert.equal(model.requests.length, 4);
             checkBrowser();
-        }, { authenticated: true }));
+        }, { authenticated: true, env: { PLURNK_ACP_HISTORY_LOOPS: "2" } }));
 
     await t.test("{§web-session-history} oversized pasted words remain readable through the public entry route", () =>
         inputPage(withDaemon, async ({ page, checkBrowser }) => {

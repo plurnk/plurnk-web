@@ -6,7 +6,6 @@ import accessHeaders from "./access-headers.js";
 import { workspaceFileUrl } from "./endpoints.js";
 import describeFailure from "./failure.js";
 import {
-    buildBreadcrumbs,
     buildFileTree,
     formatFileSize,
     isMarkdownFile,
@@ -113,7 +112,11 @@ export function mountWorkspaceFilesPanel(panel, {
     let projectRootKind = "loading";
     /** @type {WorkspaceFileEntry[]} */
     let files = [];
-    let currentPrefix = "";
+    /** @type {Set<string>} */
+    const expandedDirs = new Set();
+    /** @type {Set<string>} */
+    const pendingExpandDirs = new Set();
+    let pendingUploadPrefix = "";
     let filterQuery = "";
     let pendingInitialFile = initialFile.trim();
 
@@ -159,8 +162,6 @@ export function mountWorkspaceFilesPanel(panel, {
     const editorView = $(panel, "[data-files-editor-view]");
     const treeRoot = $(panel, "[data-files-tree]");
     const emptyFilesEl = $(panel, "[data-files-empty]");
-    const breadcrumbsNav = $(panel, "[data-files-breadcrumbs]");
-    const breadcrumbsList = $(panel, "[data-files-breadcrumbs] > ol");
     const uploadInput = $(panel, "input[data-files-upload-input]");
     const newForm = $(panel, "form[data-files-new-form]");
     const moveForm = $(panel, "form[data-files-move-form]");
@@ -299,24 +300,38 @@ export function mountWorkspaceFilesPanel(panel, {
         }
     }
 
-    function renderBreadcrumbs() {
-        if (!(breadcrumbsNav instanceof HTMLElement) || !(breadcrumbsList instanceof HTMLElement)) return;
-        if (currentPrefix === "" || filterQuery !== "") {
-            breadcrumbsNav.hidden = true;
-            breadcrumbsList.replaceChildren();
-            return;
+    /** Expand every ancestor directory of a relative file path so it remains visible after refresh. @param {string} relPath */
+    function expandAncestors(relPath) {
+        const parts = relPath.split("/").filter(Boolean);
+        let acc = "";
+        for (let i = 0; i < parts.length - 1; i += 1) {
+            acc = acc === "" ? parts[i] : `${acc}/${parts[i]}`;
+            pendingExpandDirs.add(acc);
         }
-        breadcrumbsNav.hidden = false;
-        const crumbs = buildBreadcrumbs(currentPrefix);
-        $.cloneEach(breadcrumbsList, "#file-breadcrumb-item", crumbs, (li, crumb, idx) => {
-            const btn = $(li, "button[data-breadcrumb-prefix]");
-            if (btn instanceof HTMLButtonElement) {
-                btn.dataset.breadcrumbPrefix = crumb.prefix;
-                if (idx === crumbs.length - 1) btn.setAttribute("aria-current", "page");
-                else btn.removeAttribute("aria-current");
-            }
-            the(li, "crumb-label", crumb.label);
-        });
+    }
+
+    /** Expand a directory path and all of its ancestors. @param {string} dirPath */
+    function expandDirPath(dirPath) {
+        const clean = dirPath.replace(/^\/+|\/+$/gu, "");
+        if (clean === "") return;
+        const parts = clean.split("/").filter(Boolean);
+        let acc = "";
+        for (const part of parts) {
+            acc = acc === "" ? part : `${acc}/${part}`;
+            pendingExpandDirs.add(acc);
+        }
+    }
+
+    /** Capture current DOM `<details open>` state before rebuilding the tree. */
+    function snapshotExpandedDirs() {
+        if (!(treeRoot instanceof HTMLElement)) return;
+        for (const el of $$(treeRoot, "details[data-files-dir]")) {
+            if (!(el instanceof HTMLDetailsElement)) continue;
+            const path = el.dataset.dirPath ?? "";
+            if (!path) continue;
+            if (el.open) expandedDirs.add(path);
+            else expandedDirs.delete(path);
+        }
     }
 
     /**
@@ -380,10 +395,23 @@ export function mountWorkspaceFilesPanel(panel, {
             if (node.kind === "dir") {
                 currentList = null;
                 const dirEl = $.clone(parent, "#file-dir-node");
-                if (!(dirEl instanceof HTMLElement)) continue;
+                if (!(dirEl instanceof HTMLDetailsElement)) continue;
                 dirEl.dataset.dirPath = node.path;
-                const navBtn = $(dirEl, "button[data-dir-enter]");
-                if (navBtn instanceof HTMLButtonElement) navBtn.dataset.dirEnter = node.path;
+                dirEl.open = expandedDirs.has(node.path);
+                const dropZone = $(dirEl, "[data-dir-dropzone]");
+                if (dropZone instanceof HTMLElement) dropZone.dataset.dirDropzone = node.path;
+                const uploadBtn = $(dirEl, "button[data-dir-upload]");
+                if (uploadBtn instanceof HTMLButtonElement) {
+                    uploadBtn.dataset.dirUpload = node.path;
+                    uploadBtn.setAttribute("aria-label", `Upload into ${node.path}`);
+                    uploadBtn.title = `Upload into ${node.path}`;
+                }
+                const newBtn = $(dirEl, "button[data-dir-new]");
+                if (newBtn instanceof HTMLButtonElement) {
+                    newBtn.dataset.dirNew = node.path;
+                    newBtn.setAttribute("aria-label", `New file in ${node.path}`);
+                    newBtn.title = `New file in ${node.path}`;
+                }
                 the(dirEl, {
                     "dir-name": node.name,
                     "dir-count": String(node.fileCount),
@@ -407,13 +435,15 @@ export function mountWorkspaceFilesPanel(panel, {
     function renderFileBrowser() {
         syncViewMode();
         syncRulesCountBadge();
-        renderBreadcrumbs();
         if (!(treeRoot instanceof HTMLElement)) return;
+        snapshotExpandedDirs();
+        for (const dir of pendingExpandDirs) expandedDirs.add(dir);
+        pendingExpandDirs.clear();
         treeRoot.replaceChildren();
 
         const needle = filterQuery.trim().toLowerCase();
         const visible = needle === ""
-            ? files.filter((f) => currentPrefix === "" || f.path.startsWith(`${currentPrefix}/`))
+            ? files
             : files.filter((f) => f.path.toLowerCase().includes(needle));
 
         if (emptyFilesEl instanceof HTMLElement) {
@@ -421,9 +451,7 @@ export function mountWorkspaceFilesPanel(panel, {
             the(emptyFilesEl, "files-empty-label",
                 needle !== ""
                     ? "No matching workspace files."
-                    : currentPrefix !== ""
-                        ? `No files under ${currentPrefix}/.`
-                        : "No files in this workspace yet. Upload or create a file to begin.",
+                    : "No files in this workspace yet. Upload or create a file to begin.",
             );
         }
         if (visible.length === 0) return;
@@ -437,7 +465,7 @@ export function mountWorkspaceFilesPanel(panel, {
             }
             return;
         }
-        const tree = buildFileTree(visible, currentPrefix);
+        const tree = buildFileTree(visible, "");
         renderTreeNodes(treeRoot, tree);
     }
 
@@ -651,10 +679,12 @@ export function mountWorkspaceFilesPanel(panel, {
     /**
      * Upload one or more local File objects via streaming `PUT /acp/:workspaceId/files`.
      * @param {FileList | readonly File[]} selectedFiles
+     * @param {string} [targetPrefix]
      */
-    async function uploadFiles(selectedFiles) {
+    async function uploadFiles(selectedFiles, targetPrefix = "") {
         const list = [...selectedFiles];
         if (list.length === 0) return;
+        const cleanPrefix = targetPrefix.trim().replace(/^\/+|\/+$/gu, "");
         const { workspaceId, signal } = getContext();
         let uploadedCount = 0;
         setFeedback(true, `Uploading ${list.length === 1 ? list[0].name : `${list.length} files`}…`, "", "info");
@@ -663,7 +693,7 @@ export function mountWorkspaceFilesPanel(panel, {
                 signal.throwIfAborted();
                 const safeName = file.name.replaceAll("\\", "/").split("/").filter((s) => s !== "" && s !== "." && s !== "..").join("/");
                 if (!safeName) continue;
-                const destPath = currentPrefix ? `${currentPrefix}/${safeName}` : safeName;
+                const destPath = cleanPrefix ? `${cleanPrefix}/${safeName}` : safeName;
                 const url = workspaceFileUrl(workspaceId, destPath);
                 const sendPut = async () => {
                     const headers = await accessHeaders(signal);
@@ -707,6 +737,7 @@ export function mountWorkspaceFilesPanel(panel, {
                 }
                 uploadedCount += 1;
             }
+            if (cleanPrefix !== "") expandDirPath(cleanPrefix);
             setFeedback(
                 false,
                 uploadedCount === 1 ? `Uploaded ${list[0].name}.` : `Uploaded ${uploadedCount} files.`,
@@ -738,9 +769,6 @@ export function mountWorkspaceFilesPanel(panel, {
                 ? raw.items.map(parseFileSummary).filter((item) => item !== null)
                 : [];
             files = parsed;
-            if (currentPrefix !== "" && !files.some((f) => f.path.startsWith(`${currentPrefix}/`))) {
-                currentPrefix = "";
-            }
             renderFileBrowser();
             if (openInitial && pendingInitialFile !== "" && projectRootKind === "project") {
                 const target = pendingInitialFile;
@@ -769,6 +797,21 @@ export function mountWorkspaceFilesPanel(panel, {
         }
     }
 
+    /** @param {string} prefix */
+    function openNewFileForm(prefix) {
+        hideInlineDialogs();
+        if (newForm instanceof HTMLFormElement) {
+            newForm.hidden = false;
+            const input = $(newForm, 'input[name="path"]');
+            if (input instanceof HTMLInputElement) {
+                const clean = prefix.replace(/^\/+|\/+$/gu, "");
+                input.value = clean ? `${clean}/` : "";
+                input.focus();
+                input.setSelectionRange(input.value.length, input.value.length);
+            }
+        }
+    }
+
     // ─── Event Delegation (100% OTM) ───
     const offs = [
         on(panel, "input", "input[data-files-filter]", (_event, input) => {
@@ -776,30 +819,57 @@ export function mountWorkspaceFilesPanel(panel, {
             filterQuery = input.value;
             renderFileBrowser();
         }),
-        on(panel, "click", "[data-breadcrumb-prefix]", (_event, btn) => {
-            if (!(btn instanceof HTMLButtonElement)) return;
-            currentPrefix = btn.dataset.breadcrumbPrefix ?? "";
-            renderFileBrowser();
-        }),
-        on(panel, "click", "[data-dir-enter]", (event, btn) => {
-            event.preventDefault();
-            event.stopPropagation();
-            if (!(btn instanceof HTMLButtonElement)) return;
-            currentPrefix = btn.dataset.dirEnter ?? "";
-            renderFileBrowser();
-        }),
         on(panel, "click", "[data-files-refresh]", () => {
             void refreshList(false);
         }),
         on(panel, "click", "[data-files-upload-trigger]", () => {
+            pendingUploadPrefix = "";
             if (uploadInput instanceof HTMLInputElement) {
                 uploadInput.value = "";
                 uploadInput.click();
             }
         }),
+        on(panel, "click", "[data-dir-upload]", (event, btn) => {
+            event.preventDefault();
+            event.stopPropagation();
+            if (!(btn instanceof HTMLButtonElement)) return;
+            pendingUploadPrefix = btn.dataset.dirUpload ?? "";
+            if (uploadInput instanceof HTMLInputElement) {
+                uploadInput.value = "";
+                uploadInput.click();
+            }
+        }),
+        on(panel, "click", "[data-dir-new]", (event, btn) => {
+            event.preventDefault();
+            event.stopPropagation();
+            if (!(btn instanceof HTMLButtonElement)) return;
+            openNewFileForm(btn.dataset.dirNew ?? "");
+        }),
         on(panel, "change", "input[data-files-upload-input]", (_event, input) => {
             if (input instanceof HTMLInputElement && input.files && input.files.length > 0) {
-                void uploadFiles(input.files);
+                const prefix = pendingUploadPrefix;
+                pendingUploadPrefix = "";
+                void uploadFiles(input.files, prefix);
+            }
+        }),
+        on(panel, "dragover", "[data-dir-dropzone]", (event, zone) => {
+            event.preventDefault();
+            event.stopPropagation();
+            if (browserWrap instanceof HTMLElement) delete browserWrap.dataset.dropActive;
+            if (zone instanceof HTMLElement) zone.dataset.dropActive = "true";
+        }),
+        on(panel, "dragleave", "[data-dir-dropzone]", (event, zone) => {
+            event.stopPropagation();
+            if (zone instanceof HTMLElement) delete zone.dataset.dropActive;
+        }),
+        on(panel, "drop", "[data-dir-dropzone]", (event, zone) => {
+            event.preventDefault();
+            event.stopPropagation();
+            if (browserWrap instanceof HTMLElement) delete browserWrap.dataset.dropActive;
+            if (zone instanceof HTMLElement) delete zone.dataset.dropActive;
+            const prefix = zone instanceof HTMLElement ? (zone.dataset.dirDropzone ?? "") : "";
+            if (event instanceof DragEvent && event.dataTransfer?.files && event.dataTransfer.files.length > 0) {
+                void uploadFiles(event.dataTransfer.files, prefix);
             }
         }),
         on(panel, "dragover", "[data-files-dropzone]", (event, zone) => {
@@ -813,19 +883,11 @@ export function mountWorkspaceFilesPanel(panel, {
             event.preventDefault();
             if (zone instanceof HTMLElement) delete zone.dataset.dropActive;
             if (event instanceof DragEvent && event.dataTransfer?.files && event.dataTransfer.files.length > 0) {
-                void uploadFiles(event.dataTransfer.files);
+                void uploadFiles(event.dataTransfer.files, "");
             }
         }),
         on(panel, "click", "[data-files-new-trigger]", () => {
-            hideInlineDialogs();
-            if (newForm instanceof HTMLFormElement) {
-                newForm.hidden = false;
-                const input = $(newForm, 'input[name="path"]');
-                if (input instanceof HTMLInputElement) {
-                    input.value = currentPrefix ? `${currentPrefix}/` : "";
-                    input.focus();
-                }
-            }
+            openNewFileForm("");
         }),
         on(panel, "click", "[data-files-new-cancel]", () => {
             hideInlineDialogs();
@@ -845,6 +907,7 @@ export function mountWorkspaceFilesPanel(panel, {
                     });
                     hideInlineDialogs();
                     const finalPath = isRecord(created) && typeof created.path === "string" ? created.path : rawPath;
+                    expandAncestors(finalPath);
                     setFeedback(false, `Created ${finalPath}.`, "", "success");
                     await refreshList(false);
                     await openFile(finalPath);
@@ -897,6 +960,7 @@ export function mountWorkspaceFilesPanel(panel, {
                         ...(expectedRevision !== null ? { expectedRevision } : {}),
                     });
                     hideInlineDialogs();
+                    expandAncestors(to);
                     setFeedback(false, `Moved ${from} to ${to}.`, "", "success");
                     await refreshList(false);
                 } catch (error) {

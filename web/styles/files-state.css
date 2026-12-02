@@ -34,40 +34,40 @@
     }
 
     [data-files-toolbar] > input[data-files-filter] {
-        flex: 1 1 14rem;
+        flex: 1 1 12rem;
         min-inline-size: 0;
         margin: 0;
     }
 
-    [data-files-breadcrumbs] > ol {
-        display: flex;
-        flex-wrap: wrap;
-        align-items: center;
-        gap: 0.25rem;
-        margin: 0;
-        padding: 0;
-        list-style: none;
-    }
-
-    [data-files-breadcrumbs] > ol > li {
+    [data-files-toolbar] > button {
         display: inline-flex;
         align-items: center;
-        gap: 0.25rem;
-        margin: 0;
-        padding: 0;
-        list-style: none;
+        justify-content: center;
+        min-inline-size: 2.25rem;
+        min-block-size: 2.25rem;
+        padding: 0.25rem 0.5rem;
+        font-size: 0.95rem;
+        line-height: 1;
     }
 
-    [data-files-breadcrumbs] > ol > li:not(:last-child)::after {
-        content: "/" / "";
-        color: var(--otm-muted-color);
+    /* Uniform secondary-button appearance on native <a download> anchors. */
+    a:is([data-file-download], [data-file-editor-download]) {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        border: var(--otm-border-width) solid var(--otm-secondary-border);
+        border-radius: var(--otm-border-radius);
+        background-color: var(--otm-secondary-background);
+        color: var(--otm-secondary);
+        font-weight: 500;
+        text-decoration: none;
     }
 
-    [data-files-breadcrumbs] button[data-breadcrumb-prefix] {
-        inline-size: auto;
-        margin: 0;
-        padding: 0.15rem 0.4rem;
-        font-size: 0.85rem;
+    a:is([data-file-download], [data-file-editor-download]):is(:hover, :focus-visible) {
+        border-color: var(--otm-secondary-hover-border);
+        background-color: var(--otm-secondary-hover-background);
+        color: var(--otm-secondary-hover);
+        text-decoration: none;
     }
 
     /* Collapsible workspace.members.* rules disclosure beneath the file browser */
@@ -80,6 +80,26 @@
     details[data-members-rules] > summary {
         font-weight: 600;
         cursor: pointer;
+    }
+
+    [data-dir-actions] {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.25rem;
+        margin-inline-start: auto;
+    }
+
+    [data-dir-actions] > button {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        inline-size: auto;
+        min-inline-size: 1.85rem;
+        min-block-size: 1.85rem;
+        margin: 0;
+        padding: 0.1rem 0.4rem;
+        font-size: 0.85rem;
+        line-height: 1;
     }
 
     [data-conflict-actions] {
@@ -151,19 +171,30 @@
         align-items: center;
         gap: 0.45rem;
         padding: 0.3rem 0.4rem;
+        border: var(--otm-border-width) solid transparent;
         border-radius: var(--otm-border-radius);
         cursor: pointer;
+    }
+
+    details[data-files-dir] > summary::before {
+        content: "▸";
+        color: var(--otm-muted-color);
+        font-size: 0.78rem;
+        line-height: 1;
+    }
+
+    details[data-files-dir][open] > summary::before {
+        content: "▾";
     }
 
     details[data-files-dir] > summary:is(:hover, :focus-visible) {
         background-color: var(--plurnk-surface-hover);
     }
 
-    details[data-files-dir] > summary > button[data-dir-enter] {
-        inline-size: auto;
-        margin: 0 0 0 auto;
-        padding: 0.1rem 0.45rem;
-        font-size: 0.78rem;
+    details[data-files-dir] > summary[data-drop-active="true"] {
+        border-color: var(--otm-primary);
+        border-style: dashed;
+        background-color: var(--plurnk-info-surface);
     }
 
     details[data-files-dir] > [data-dir-children] {
@@ -240,12 +271,14 @@
     [data-file-row-actions] :is(a[data-file-download], button):not([hidden]) {
         display: inline-flex;
         align-items: center;
+        justify-content: center;
         inline-size: auto;
+        min-inline-size: 1.85rem;
         min-block-size: 1.85rem;
         margin: 0;
-        padding: 0.15rem 0.5rem;
-        font-size: 0.8rem;
-        line-height: 1.3;
+        padding: 0.15rem 0.45rem;
+        font-size: 0.82rem;
+        line-height: 1.2;
         white-space: nowrap;
     }
 
@@ -292,6 +325,19 @@
         display: none;
     }
 
+    [data-file-editor-header] > button[data-file-back] {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        inline-size: auto;
+        min-inline-size: 2rem;
+        min-block-size: 2rem;
+        margin: 0;
+        padding: 0.2rem 0.5rem;
+        font-size: 0.9rem;
+        line-height: 1;
+    }
+
     [data-file-editor-actions] {
         display: inline-flex;
         flex-wrap: wrap;
@@ -300,10 +346,16 @@
     }
 
     [data-file-editor-actions] :is(button, a) {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
         inline-size: auto;
+        min-inline-size: 2rem;
+        min-block-size: 2rem;
         margin: 0;
-        padding: 0.25rem 0.65rem;
+        padding: 0.25rem 0.6rem;
         font-size: 0.85rem;
+        line-height: 1.2;
     }
 
     [data-file-sync-status] {
