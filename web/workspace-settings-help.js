@@ -49,17 +49,6 @@ export function mountHelpAboutSection(article, { initialHelpFilter = "" } = {}) 
             if (svcVal instanceof HTMLElement) svcVal.hidden = false;
             the(aboutPanel, "about-service-version", svc);
         }
-        const desktopMatch = /\bplurnk-desktop\/([^\s;()]+)/iu.exec(globalThis.navigator?.userAgent ?? "");
-        const desktopTerm = $(aboutPanel, "[data-about-desktop-term]");
-        const desktopVal = $(aboutPanel, "[data-about-desktop-value]");
-        if (desktopMatch?.[1]) {
-            if (desktopTerm instanceof HTMLElement) desktopTerm.hidden = false;
-            if (desktopVal instanceof HTMLElement) desktopVal.hidden = false;
-            the(aboutPanel, "about-desktop-version", desktopMatch[1]);
-        } else {
-            if (desktopTerm instanceof HTMLElement) desktopTerm.hidden = true;
-            if (desktopVal instanceof HTMLElement) desktopVal.hidden = true;
-        }
         const customLinks = customAboutLinks();
         const factsDl = $(aboutPanel, "dl[data-about-facts]");
         if (customLinks !== null && factsDl instanceof HTMLElement && factsDl.dataset.linksHydrated !== "true") {

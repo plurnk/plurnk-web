@@ -1,6 +1,6 @@
-# @plurnk/plurnk-web
+# Plurnk Web (`@plurnk/plurnk-web`)
 
-Native OTM browser module for [`@plurnk/plurnk-service`](https://github.com/plurnk/plurnk-service), installed via `optionalDependencies` and mounted at `/` by default (`plurnk web`, `/web`, or `http://127.0.0.1:1066/`; omit with `npm install --omit=optional`). Contract: [`SPEC.md`](SPEC.md). Boundaries: [`ARCHITECTURE.md`](ARCHITECTURE.md). Knobs: [`.env.defaults`](.env.defaults).
+Browser and installable PWA client for **Plurnk Service** ([`@plurnk/plurnk-service`](https://github.com/plurnk/plurnk-service)), installed via `optionalDependencies` and mounted at `/` by default (`plurnk web [--app]`, `/web`, or `http://127.0.0.1:1066/`; omit with `npm install --omit=optional`). Contract: [`SPEC.md`](SPEC.md). Boundaries: [`ARCHITECTURE.md`](ARCHITECTURE.md). Knobs: [`.env.defaults`](.env.defaults).
 
 `@plurnk/plurnk-web` is a pure `/acp` + `/notifications` client: its Node module mounts only static HTML shells, pre-compressed static assets, and stateless `POST /render/mermaid`, with zero server-side workspace/session backdoors or session cookies.
 

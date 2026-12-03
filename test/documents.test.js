@@ -180,7 +180,6 @@ test("{§web-workspace-settings} {§web-workspace-files} {§web-companion-pane} 
     assert.ok(helpHtml.includes('<section id="about" data-about-section aria-label="About">'));
     assert.ok(helpHtml.includes(`<dt>@plurnk/plurnk-web</dt><dd><code data-text="about-web-version">${WEB_VERSION}</code></dd>`));
     assert.ok(helpHtml.includes('<dt data-about-service-term hidden>@plurnk/plurnk-service</dt>'));
-    assert.ok(helpHtml.includes('<dt data-about-desktop-term hidden>plurnk-desktop</dt>'));
     assert.ok(helpHtml.includes(`<dt data-i18n="license">License</dt><dd>${WEB_LICENSE}</dd>`));
     assert.ok(helpHtml.includes(`href="${BUG_REPORT_URL}"`));
 
