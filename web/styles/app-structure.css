@@ -278,8 +278,31 @@
         gap: 0.35ch;
         max-inline-size: min(26ch, 58vw);
         margin: 0;
-        padding: calc(var(--otm-spacing) * 0.25) calc(var(--otm-spacing) * 0.55);
+        padding: calc(var(--otm-spacing) * 0.25) calc(var(--otm-spacing) * 0.45);
         overflow: hidden;
+    }
+
+    #workspace-tabs :where(ul > li > form) {
+        display: inline-flex;
+        flex: 0 0 auto;
+        align-items: center;
+        margin: 0;
+    }
+
+    #workspace-tabs :where(ul > li > form > button) {
+        --otm-form-element-spacing-block: 0;
+        --otm-form-element-spacing-inline: 0;
+
+        display: inline-flex;
+        flex: 0 0 auto;
+        align-items: center;
+        justify-content: center;
+        inline-size: auto;
+        block-size: auto;
+        margin: 0 calc(var(--otm-spacing) * 0.18) 0 0;
+        padding: calc(var(--otm-spacing) * 0.14) calc(var(--otm-spacing) * 0.28);
+        border-width: 0;
+        line-height: 1;
     }
 
     #workspace-tabs :where(ul > li > a > span:last-child) {

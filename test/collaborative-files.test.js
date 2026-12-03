@@ -182,7 +182,21 @@ async function startCollaborativeFixture() {
     });
 
     /** @param {Record<string, any>} input */
+    let sessionTitle = "Bylaws review";
+    let failNextArchiveWith409 = false;
     const dispatchAcp = (input) => {
+        if (input.method === "session/set_title") {
+            const nextTitle = String(input.params?.title ?? "").trim();
+            if (nextTitle) sessionTitle = nextTitle;
+            return { result: { title: sessionTitle } };
+        }
+        if (input.method === "session/archive") {
+            if (failNextArchiveWith409) {
+                failNextArchiveWith409 = false;
+                return rpcProblem(409, "Session has active work.", "Stop the running loop before archiving.");
+            }
+            return { result: {} };
+        }
         if (input.method === "providers/list") {
             return {
                 result: {
@@ -208,7 +222,7 @@ async function startCollaborativeFixture() {
                         {
                             sessionId: "1#session1",
                             cwd: "/srv/collab",
-                            title: "Bylaws review",
+                            title: sessionTitle,
                             _meta: {
                                 plurnk: {
                                     id: 10,
@@ -216,7 +230,7 @@ async function startCollaborativeFixture() {
                                     origin: "model",
                                     kind: "root",
                                     lifecycle: "idle",
-                                    title: "Bylaws review",
+                                    title: sessionTitle,
                                     archived: false,
                                     parentSessionId: null,
                                     gates: 0,
@@ -244,7 +258,7 @@ async function startCollaborativeFixture() {
                 return {
                     result: {
                         sessions: [
-                            { id: 10, name: "session1", origin: "model", kind: "root", lifecycle: "idle", title: "Bylaws review", archivedAt: null },
+                            { id: 10, name: "session1", origin: "model", kind: "root", lifecycle: "idle", title: sessionTitle, archivedAt: null },
                         ],
                     },
                 };
@@ -533,6 +547,7 @@ async function startCollaborativeFixture() {
         baseUrl: `http://127.0.0.1:${addr.port}`,
         resetFiles,
         setFailNextUpload507(/** @type {boolean} */ value) { failNextUploadWith507 = value; },
+        setFailNextArchive409(/** @type {boolean} */ value) { failNextArchiveWith409 = value; },
         /** Mutate server file directly (simulating model or out-of-band edit). */
         mutateFile(/** @type {string} */ relPath, /** @type {string} */ content, /** @type {"model" | "external" | "client"} */ source, /** @type {boolean} */ broadcast = true) {
             const updated = putFile(relPath, content);
@@ -951,6 +966,28 @@ test("{§web-workspace-files} {§web-companion-pane} collaborative project files
                             assert.equal(wsTracker.connectCount, beforeBackWs);
                             await page.locator("#session-workspace").click();
                             await page.locator('#companion-pane [data-settings-panel="workspaces"]').waitFor({ state: "visible" });
+                            await page.waitForFunction(() => document.querySelector("#companion-pane #workspace-settings")?.getAttribute("aria-busy") === null);
+                            assert.equal(await page.locator('#companion-pane form#workspace-rename input[name="name"]').inputValue(), "collab");
+                            assert.equal(await page.locator('#companion-pane [data-settings-folder] [data-text="project-label"]').textContent(), "~/collab");
+                            assert.equal(await page.locator("#companion-pane [data-workspace-archive-btn]").isVisible(), true);
+                            assert.equal(await page.locator("#companion-pane [data-workspace-delete-btn]").isVisible(), true);
+                            assert.equal(wsTracker.connectCount, beforeBackWs);
+
+                            // Clicking #header-session docks full Session management card (Save title, Fork, Archive) directly beside chat with zero WS drop.
+                            await page.locator("#header-session").click();
+                            await page.locator('#companion-pane [data-settings-panel="sessions"] form#session-title').waitFor({ state: "visible" });
+                            await page.waitForFunction(() => document.querySelector("#companion-pane #workspace-settings")?.getAttribute("aria-busy") === null);
+                            assert.equal(await page.locator('#companion-pane [data-text="session-heading-code"]').textContent(), "#session1");
+                            assert.equal(await page.locator("#companion-pane [data-session-fork]").isVisible(), true);
+                            assert.equal(await page.locator("#companion-pane [data-session-archive-btn]").isVisible(), true);
+                            const nextTitle = `${engine.name()} Bylaws`;
+                            await page.locator('#companion-pane form#session-title input[name="title"]').fill(nextTitle);
+                            await page.locator('#companion-pane form#session-title button[type="submit"]:not([form])').click();
+                            await page.waitForFunction(
+                                (expected) => (document.querySelector('#companion-pane [data-text="ws-settings-message"]')?.textContent ?? "").includes(`Title: ${expected}.`),
+                                nextTitle,
+                            );
+                            assert.equal(await page.locator('#companion-pane form#session-title input[name="title"]').inputValue(), nextTitle);
                             assert.equal(wsTracker.connectCount, beforeBackWs);
                             await page.locator("#header-companion").click(); // closes companion pane
                             await page.waitForFunction(() => document.querySelector("#companion-pane") === null);
@@ -966,7 +1003,19 @@ test("{§web-workspace-files} {§web-companion-pane} collaborative project files
                             await page.locator("#companion-pane textarea[data-file-editor]").waitFor({ state: "visible" });
                             assert.equal(await page.evaluate(() => document.body.dataset.splitRatio), "40");
 
-                            // 8. Expand (↗) navigates to full-screen /settings/members preserving ?file=, where Dock (◫) is visible on >= 64rem and hidden on narrow viewports.
+                            // 8. Inline tab × archive: daemon 409 surfaces diagnostic without hiding tab; succeeding on last session lands on honest #workspace-empty (no phantom session).
+                            fixture.setFailNextArchive409(true);
+                            await page.locator('#workspace-tabs button[data-tab-archive="session1"]').click();
+                            await page.locator('#session-diagnostics [data-diagnostic-level="error"]').waitFor({ state: "visible" });
+                            assert.equal(await page.locator('#workspace-tabs a[data-tab-session="session1"]').count(), 1, "refused archive keeps tab intact");
+                            assert.equal(await page.locator('#workspace-tabs button[data-tab-archive="session1"]').isDisabled(), false, "refused archive re-enables button");
+                            await page.locator('#workspace-tabs button[data-tab-archive="session1"]').click();
+                            await page.locator("#workspace-empty").waitFor({ state: "visible" });
+                            assert.equal(await page.locator("#workspace-tabs").getAttribute("data-tab-count"), "0");
+                            await page.goto(`${fixture.baseUrl}/~/collab?pane=members&file=docs%2Fbylaws.md#session1`);
+                            await page.locator("#companion-pane textarea[data-file-editor]").waitFor({ state: "visible" });
+
+                            // 9. Expand (↗) navigates to full-screen /settings/members preserving ?file=, where Dock (◫) is visible on >= 64rem and hidden on narrow viewports.
                             await page.locator("#companion-pane a[data-companion-expand]").click();
                             await page.waitForURL((url) => url.pathname === "/settings/members" && url.searchParams.get("file") === "docs/bylaws.md");
                             await page.locator("textarea[data-file-editor]").waitFor({ state: "visible" });

@@ -48,7 +48,7 @@ import {
     withAccessTokenQuery,
     writeOidcGrant,
 } from "../web/oidc.js";
-import { isUntouchedDraftSession, matchSnippet, orderByReply, truncateSingleLine } from "../web/session-selection.js";
+import { matchSnippet, orderByReply, truncateSingleLine } from "../web/session-selection.js";
 
 function createMemoryStorage() {
     /** @type {Map<string, string>} */
@@ -444,20 +444,7 @@ test("{§web-bff-auth} BFF login URLs, {returnTo} substitution, 401 redirect wit
     assert.deepEqual(env.assigned, ["/oauth2/start?rd=%2F~%2Falpha%23session1", "/auth/logout"]);
 });
 
-test("{§web-arrival} {§web-search} session selection orders replies newest-first, detects untouched drafts, and extracts bounded snippets", () => {
-    const draft = {
-        parentSessionId: null,
-        kind: "root",
-        lifecycle: "idle",
-        gates: 0,
-        reply: null,
-    };
-    assert.equal(isUntouchedDraftSession(draft, false), true);
-    assert.equal(isUntouchedDraftSession(draft, true), false, "parent with child sessions is not an untouched draft");
-    assert.equal(isUntouchedDraftSession({ ...draft, title: "Named" }, false), false);
-    assert.equal(isUntouchedDraftSession({ ...draft, gates: 1 }, false), false);
-    assert.equal(isUntouchedDraftSession({ ...draft, reply: { id: 5 } }, false), false);
-
+test("{§web-arrival} {§web-search} session selection orders replies newest-first and extracts bounded snippets", () => {
     const ordered = [
         { id: 1, reply: null },
         { id: 2, reply: { id: 10 } },

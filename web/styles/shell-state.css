@@ -310,6 +310,14 @@
             color: var(--otm-color);
         }
 
+        [data-companion-body] {
+            display: flex;
+            flex: 1 1 auto;
+            flex-direction: column;
+            min-inline-size: 0;
+            min-block-size: 0;
+        }
+
         section[data-docked="true"] {
             padding-block: 0 1rem;
         }

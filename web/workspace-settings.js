@@ -38,7 +38,7 @@ const SECTIONS = /** @type {const} */ ([
     "help",
 ]);
 const FAMILY_SECTIONS = new Set(["mcp", "skills", "schedule", "personas", "members", "env"]);
-const SUBSYSTEM_TEMPLATE_SECTIONS = new Set(["models", "mcp", "skills", "personas", "members", "env", "help"]);
+const SUBSYSTEM_TEMPLATE_SECTIONS = new Set(["workspaces", "sessions", "models", "mcp", "skills", "personas", "members", "env", "help"]);
 const SERVICE_CAPABLE_SECTIONS = new Set(["models", "mcp", "skills", "personas", "env"]);
 
 /** @param {unknown} value @returns {value is SettingsSection} */
@@ -935,12 +935,6 @@ export default async function observeWorkspaceSettings(main) {
                     return;
                 }
                 syncNavigationLinks("", null);
-                const activeWsCard = $(article, "[data-active-workspace-card]");
-                const wsSessSection = $(article, "[data-workspace-sessions-section]");
-                const noWsNote = $(article, "[data-no-active-workspace]");
-                if (activeWsCard instanceof HTMLElement) activeWsCard.hidden = true;
-                if (wsSessSection instanceof HTMLElement) wsSessSection.hidden = true;
-                if (noWsNote instanceof HTMLElement) noWsNote.hidden = false;
             } else {
                 workspaceId = matchedWorkspace.id;
                 currentWorkspaceName = matchedWorkspace.name;
@@ -965,21 +959,16 @@ export default async function observeWorkspaceSettings(main) {
                 if (pageLifetime.signal.aborted) return;
 
                 const rawRows = isRecord(sessionsRes) && Array.isArray(sessionsRes.sessions) ? sessionsRes.sessions : [];
-                /** @type {Map<number, Record<string, unknown>>} */
-                const rowById = new Map();
                 /** @type {Array<{ id: number, name: string, title: string | null, archived: boolean }>} */
                 const parsedModelSessions = [];
                 for (const row of rawRows) {
-                    if (isRecord(row) && typeof row.id === "number") {
-                        rowById.set(row.id, row);
-                        if (row.origin === "model" && typeof row.name === "string") {
-                            parsedModelSessions.push({
-                                id: row.id,
-                                name: row.name,
-                                title: typeof row.title === "string" && row.title.trim() !== "" ? row.title.trim() : null,
-                                archived: row.archivedAt !== null && row.archivedAt !== undefined,
-                            });
-                        }
+                    if (isRecord(row) && typeof row.id === "number" && row.origin === "model" && typeof row.name === "string") {
+                        parsedModelSessions.push({
+                            id: row.id,
+                            name: row.name,
+                            title: typeof row.title === "string" && row.title.trim() !== "" ? row.title.trim() : null,
+                            archived: row.archivedAt !== null && row.archivedAt !== undefined,
+                        });
                     }
                 }
                 preloadedSessions = parsedModelSessions.toSorted((a, b) => b.id - a.id);
@@ -995,30 +984,6 @@ export default async function observeWorkspaceSettings(main) {
                 }
                 syncNavigationLinks(currentWorkspaceName, sessionName, { icon: iconGlyph, iconLabel });
 
-                const activeWsCard = $(article, "[data-active-workspace-card]");
-                const wsSessSection = $(article, "[data-workspace-sessions-section]");
-                const noWsNote = $(article, "[data-no-active-workspace]");
-                if (activeWsCard instanceof HTMLElement) activeWsCard.hidden = false;
-                if (wsSessSection instanceof HTMLElement) wsSessSection.hidden = false;
-                if (noWsNote instanceof HTMLElement) noWsNote.hidden = true;
-
-                const folderLine = $(article, "[data-settings-folder]");
-                if (folderLine instanceof HTMLElement) {
-                    if (matchedWorkspace.projectLabel !== null) {
-                        folderLine.hidden = false;
-                        the(folderLine, "project-label", matchedWorkspace.projectLabel);
-                    } else {
-                        folderLine.hidden = true;
-                    }
-                }
-
-                const renameInput = $(article, 'form#workspace-rename input[name="name"]');
-                if (renameInput instanceof HTMLInputElement) renameInput.value = currentWorkspaceName;
-                const wsArchBtn = $(article, "[data-workspace-archive-btn]");
-                const wsUnarchBtn = $(article, "[data-workspace-unarchive-btn]");
-                if (wsArchBtn instanceof HTMLElement) wsArchBtn.hidden = wsArchived;
-                if (wsUnarchBtn instanceof HTMLElement) wsUnarchBtn.hidden = !wsArchived;
-
                 for (const input of $$('input[name="workspace"]')) {
                     if (input instanceof HTMLInputElement && input.type === "hidden" && !input.closest("[data-workspace-row-form]")) {
                         input.value = currentWorkspaceName;
@@ -1028,58 +993,6 @@ export default async function observeWorkspaceSettings(main) {
                     if (input instanceof HTMLInputElement && input.type === "hidden" && !input.closest("[data-session-row-form]")) {
                         input.value = sessionName ?? "";
                     }
-                }
-
-                const headingHandle = $(article, "[data-session-heading-handle]");
-                const parentLine = $(article, "[data-session-parent-line]");
-                const parentSlot = $(article, "[data-session-parent-slot]");
-                const titleForm = $(article, "form#session-title");
-                const noSessionNote = $(article, "[data-no-active-session]");
-                if (isRecord(activeRow) && sessionName !== null) {
-                    if (headingHandle instanceof HTMLElement) {
-                        headingHandle.hidden = false;
-                        the(headingHandle, "session-heading-code", `#${sessionName}`);
-                    }
-                    if (noSessionNote instanceof HTMLElement) noSessionNote.hidden = true;
-                    if (titleForm instanceof HTMLFormElement) {
-                        titleForm.hidden = false;
-                        const titleInput = $(titleForm, 'input[name="title"]');
-                        if (titleInput instanceof HTMLInputElement) {
-                            titleInput.value = typeof activeRow.title === "string" ? activeRow.title : "";
-                        }
-                        const sessArchived = activeRow.archivedAt !== null && activeRow.archivedAt !== undefined;
-                        const sessArchBtn = $(titleForm, "[data-session-archive-btn]");
-                        const sessUnarchBtn = $(titleForm, "[data-session-unarchive-btn]");
-                        if (sessArchBtn instanceof HTMLElement) sessArchBtn.hidden = sessArchived;
-                        if (sessUnarchBtn instanceof HTMLElement) sessUnarchBtn.hidden = !sessArchived;
-                    }
-                    const parentId = typeof activeRow.parentSessionId === "number" ? activeRow.parentSessionId : null;
-                    const parentRow = parentId !== null ? rowById.get(parentId) : undefined;
-                    if (parentLine instanceof HTMLElement && parentSlot instanceof HTMLElement && isRecord(parentRow) && typeof parentRow.name === "string") {
-                        parentLine.hidden = false;
-                        parentSlot.replaceChildren();
-                        const parentHref = parentRow.origin === "model"
-                            ? directoryPath({ kind: "session", workspace: currentWorkspaceName, session: parentRow.name })
-                            : null;
-                        if (parentHref !== null) {
-                            const cloned = $.clone(parentSlot, "#session-parent-link");
-                            const link = $(cloned, "a");
-                            if (link instanceof HTMLAnchorElement) {
-                                link.href = parentHref;
-                                link.textContent = parentRow.name;
-                                parentSlot.replaceChildren(link);
-                            }
-                        } else {
-                            parentSlot.textContent = parentRow.name;
-                        }
-                    } else if (parentLine instanceof HTMLElement) {
-                        parentLine.hidden = true;
-                    }
-                } else {
-                    if (headingHandle instanceof HTMLElement) headingHandle.hidden = true;
-                    if (parentLine instanceof HTMLElement) parentLine.hidden = true;
-                    if (titleForm instanceof HTMLElement) titleForm.hidden = true;
-                    if (noSessionNote instanceof HTMLElement) noSessionNote.hidden = false;
                 }
             }
         } catch (error) {

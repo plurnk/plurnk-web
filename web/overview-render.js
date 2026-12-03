@@ -4,7 +4,6 @@ import card from "./card.js";
 import { populateDatalist } from "./combobox.js";
 import {
     isActiveSession,
-    isUntouchedDraftOverviewSession,
     orderSessions,
     resolveDisplayedExcerpt,
 } from "./overview-state.js";
@@ -235,15 +234,6 @@ export function createOverviewRenderer(workspacesOutlet, suggestionsElement) {
         const showArchived = filters.filterStatus === "archived";
         populateDatalist(suggestionsList, store.collectSuggestionTerms(showArchived));
 
-        const childParents = new Set();
-        for (const s of store.sessionsByKey.values()) {
-            if (s.origin !== "model" || s.parentSessionId === null) continue;
-            const ws = store.workspacesById.get(s.workspaceId);
-            const isArchived = s.archived || Boolean(ws?.archived);
-            if (showArchived ? !isArchived : isArchived) continue;
-            childParents.add(`${s.workspaceId}:${s.parentSessionId}`);
-        }
-
         /** @type {Map<number, OverviewSession[]>} */
         const sessionsByWs = new Map();
         for (const s of store.sessionsByKey.values()) {
@@ -251,7 +241,6 @@ export function createOverviewRenderer(workspacesOutlet, suggestionsElement) {
             const ws = store.workspacesById.get(s.workspaceId);
             const isArchived = s.archived || Boolean(ws?.archived);
             if (showArchived ? !isArchived : isArchived) continue;
-            if (isUntouchedDraftOverviewSession(s, childParents.has(`${s.workspaceId}:${s.id}`))) continue;
             const bucket = sessionsByWs.get(s.workspaceId) ?? [];
             bucket.push(s);
             sessionsByWs.set(s.workspaceId, bucket);

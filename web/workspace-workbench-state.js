@@ -1,6 +1,6 @@
 import { $, $$ } from "on_the_money";
 import managementAction from "./management-action.js";
-import { isUntouchedDraftSession, orderByReply } from "./session-selection.js";
+import { orderByReply } from "./session-selection.js";
 import { asSessionKind, asSessionOrigin, isRecord, lifecycleOfLoopStatus } from "./watch-store.js";
 
 export { asSessionKind, isRecord };
@@ -21,46 +21,15 @@ export { asSessionKind, isRecord };
  * }} WorkbenchSession
  */
 
-/** @param {WorkbenchSession} session @param {boolean} hasModelChildren */
-export function isUntouchedDraftWorkbenchSession(session, hasModelChildren) {
-    return session.parentSessionId === null
-        && session.kind === "root"
-        && session.lifecycle === "idle"
-        && session.replyId === null
-        && !(typeof session.title === "string" && session.title.trim() !== "")
-        && session.gates === 0
-        && !hasModelChildren;
-}
-
-/** @param {WorkbenchSession} session @param {string | null} selectedSession @param {boolean} isDraft */
-export function isVisibleInTabStrip(session, selectedSession, isDraft) {
-    if (session.name === selectedSession) return true;
-    if (session.archived || isDraft) return false;
-    if (session.parentSessionId === null || session.kind === "root" || session.kind === "fork") return true;
-    return ["queued", "running", "parked", "failed"].includes(session.lifecycle) || session.gates > 0;
-}
-
 /**
- * {§web-workspace-tabs} Order unarchived model sessions by creation (`id ASC`) with children grouped immediately after their parent.
+ * {§web-workspace-tabs} Order every unarchived (`archived_at IS NULL`) model session by creation (`id ASC`)
+ * with child sessions grouped immediately after their parent.
  * @param {ReadonlyMap<number, WorkbenchSession>} sessionsById
  * @returns {WorkbenchSession[]}
  */
 export function computeOrderedUnarchived(sessionsById) {
     const unarchived = [...sessionsById.values()]
-        .filter((entry) => {
-            if (entry.archived) return false;
-            const visited = new Set([entry.id]);
-            let cursor = entry;
-            while (cursor.parentSessionId !== null && cursor.parentSessionId !== 0) {
-                if (visited.has(cursor.parentSessionId)) return false;
-                visited.add(cursor.parentSessionId);
-                const parent = sessionsById.get(cursor.parentSessionId);
-                if (!parent) break;
-                if (parent.archived) return false;
-                cursor = parent;
-            }
-            return true;
-        })
+        .filter((entry) => !entry.archived)
         .toSorted((a, b) => a.id - b.id);
     const unarchivedIds = new Set(unarchived.map(({ id }) => id));
     const childrenByParent = Map.groupBy(
@@ -82,12 +51,15 @@ export function computeOrderedUnarchived(sessionsById) {
 
 /**
  * {§web-directory-documents} Select the initial session when no `#<session>` fragment is provided.
+ * Prefers the most recently active unarchived root session, else any unarchived session.
+ * Returns `undefined` when an unarchived workspace has zero unarchived sessions so `#workspace-empty` renders honestly;
+ * for an archived workspace, falls back to the first session so its transcript remains readable.
  * @param {readonly WorkbenchSession[]} allModelSessions
+ * @param {boolean} [workspaceArchived]
  * @returns {WorkbenchSession | undefined}
  */
-export function selectInitialWorkbenchSession(allModelSessions) {
+export function selectInitialWorkbenchSession(allModelSessions, workspaceArchived = false) {
     const unarchivedModel = allModelSessions.filter(({ archived }) => !archived);
-    const childParents = new Set(unarchivedModel.flatMap(({ parentSessionId }) => parentSessionId === null ? [] : [parentSessionId]));
     const withReplyShape = (/** @type {WorkbenchSession} */ entry) => ({
         ...entry,
         reply: entry.replyId !== null ? { id: entry.replyId } : null,
@@ -95,13 +67,11 @@ export function selectInitialWorkbenchSession(allModelSessions) {
     const unarchivedRoots = unarchivedModel
         .filter(({ parentSessionId }) => parentSessionId === null)
         .toSorted((a, b) => orderByReply(withReplyShape(a), withReplyShape(b)) || a.id - b.id);
-    const nonDraftRoots = unarchivedRoots.filter((entry) => !isUntouchedDraftSession(withReplyShape(entry), childParents.has(entry.id)));
-    const candidateRoots = nonDraftRoots.length > 0 ? nonDraftRoots : unarchivedRoots;
-    return candidateRoots.find(({ replyId }) => replyId !== null)
-        ?? candidateRoots.find(({ name }) => name === "session1")
-        ?? candidateRoots[0]
+    return unarchivedRoots.find(({ replyId }) => replyId !== null)
+        ?? unarchivedRoots.find(({ name }) => name === "session1")
+        ?? unarchivedRoots[0]
         ?? unarchivedModel.toSorted((a, b) => orderByReply(withReplyShape(a), withReplyShape(b)) || a.id - b.id)[0]
-        ?? allModelSessions[0];
+        ?? (workspaceArchived ? allModelSessions[0] : undefined);
 }
 
 /**
@@ -130,36 +100,6 @@ export function hydrateSessionsFromTabList(listRoot, sessionsById) {
         const archived = item.dataset.archived === "true";
         sessionsById.set(id, { id, name, parentSessionId, parentName, parentOrigin, kind, lifecycle, gates, title, replyId, archived });
     }
-}
-
-/**
- * @param {string | undefined} rawFolded
- * @param {Map<number, WorkbenchSession>} sessionsById
- */
-export function hydrateFoldedSessions(rawFolded, sessionsById) {
-    if (!rawFolded) return;
-    try {
-        const parsed = JSON.parse(rawFolded);
-        if (Array.isArray(parsed)) {
-            for (const raw of parsed) {
-                if (!isRecord(raw) || typeof raw.id !== "number" || typeof raw.name !== "string") continue;
-                const parentSessionId = typeof raw.parentSessionId === "number" ? raw.parentSessionId : null;
-                sessionsById.set(raw.id, {
-                    id: raw.id,
-                    name: raw.name,
-                    parentSessionId,
-                    parentName: typeof raw.parentName === "string" ? raw.parentName : null,
-                    parentOrigin: typeof raw.parentOrigin === "string" ? raw.parentOrigin : null,
-                    kind: asSessionKind(raw.kind) ?? (parentSessionId === null ? "root" : "work"),
-                    lifecycle: typeof raw.lifecycle === "string" ? raw.lifecycle : "idle",
-                    gates: typeof raw.gates === "number" ? raw.gates : 0,
-                    title: typeof raw.title === "string" ? raw.title : null,
-                    replyId: typeof raw.replyId === "number" ? raw.replyId : null,
-                    archived: raw.archived === true,
-                });
-            }
-        }
-    } catch { /* ignore malformed metadata */ }
 }
 
 /**
