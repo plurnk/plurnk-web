@@ -81,6 +81,8 @@ export default class SessionAgent {
     #fetch;
     /** @type {ReturnType<ReturnType<typeof client>["connect"]> | undefined} */
     #conn = undefined;
+    /** @type {ReturnType<typeof createHttpStream> | undefined} */
+    #stream = undefined;
     /** @type {AbortController | undefined} */
     #connController = undefined;
     /** @type {Promise<void>} */
@@ -175,6 +177,7 @@ export default class SessionAgent {
         this.#connAuth = "";
         const prev = this.#conn;
         this.#conn = undefined;
+        this.#stream = undefined;
         if (prev) {
             prev.close();
         }
@@ -299,6 +302,7 @@ export default class SessionAgent {
 
         const conn = app.connect(stream);
         this.#conn = conn;
+        this.#stream = stream;
         try {
             const initRes = /** @type {unknown} */ (await conn.agent.request(methods.agent.initialize, {
                 protocolVersion: PROTOCOL_VERSION,
@@ -531,6 +535,20 @@ export default class SessionAgent {
                 },
             );
             await this.#drainNotifications();
+            if (this.#transport === "http" && actionKind === "session/cancel") {
+                if (!hadConn && this.#stream !== undefined) {
+                    const activeStream = this.#stream;
+                    signal.onabort = () => { void activeStream.writable.abort().catch(() => {}); };
+                    try {
+                        await activeStream.writable.close();
+                    } finally {
+                        signal.onabort = null;
+                    }
+                    signal.throwIfAborted();
+                } else {
+                    await this.#outboundPostChain;
+                }
+            }
             const rawResult = isRecord(response) ? response : {};
             const metaPlurnk = isRecord(rawResult._meta) && isRecord(rawResult._meta.plurnk)
                 ? rawResult._meta.plurnk
