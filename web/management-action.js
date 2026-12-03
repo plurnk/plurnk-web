@@ -335,7 +335,10 @@ export default async function managementAction(kind, params, sessionId, signal, 
             },
         });
         const conn = client({ name: "@plurnk/plurnk-web" }).connect(stream);
-        const offAbort = on.target(signal, "abort", () => { conn.close(); }, { once: true });
+        const offAbort = on.target(signal, "abort", () => {
+            void stream.writable.abort().catch(() => {});
+            conn.close();
+        }, { once: true });
         try {
             await conn.agent.request(methods.agent.initialize, {
                 protocolVersion: PROTOCOL_VERSION,
@@ -343,6 +346,8 @@ export default async function managementAction(kind, params, sessionId, signal, 
             });
             signal.throwIfAborted();
             await conn.agent.notify(methods.agent.session.cancel, { sessionId });
+            await stream.writable.close();
+            signal.throwIfAborted();
             return {};
         } catch (error) {
             if (httpFailure !== undefined) throw httpFailure;
