@@ -304,6 +304,7 @@ test("{§web-package} packed module on the candidate daemon", { timeout: 600_000
                     await page.waitForURL((url) => new URL(url).pathname === "/settings/help" && new URL(url).hash === "#about");
                     const aboutPanel = page.locator("#workspace-settings [data-about-section]");
                     await aboutPanel.waitFor({ state: "visible" });
+                    await aboutPanel.locator("[data-about-service-term]").waitFor({ state: "visible" });
                     assert.equal(await page.title(), "Help — Acme Studio");
                     assert.equal(await aboutPanel.locator('a[href="https://support.acme.example/"]').count(), 1);
                     assert.equal(await aboutPanel.locator('a[href="https://acme.example/terms"]').count(), 1);
