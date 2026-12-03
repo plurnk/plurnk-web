@@ -130,7 +130,7 @@ export default async function verifySessions({ t, consumer, withDaemon, webPacka
             const initial = await readAcpCensus(base);
             const browser = await launchBrowser(chromium);
             try {
-                const context = await browser.newContext({ userAgent: "Mozilla/5.0 plurnk-desktop/1.4.2" });
+                const context = await browser.newContext();
                 const checkBrowser = browserDiagnostics(context);
                 try {
                     const page = await context.newPage();
@@ -247,7 +247,7 @@ export default async function verifySessions({ t, consumer, withDaemon, webPacka
                     await page.waitForURL((url) => new URL(url).pathname === `/~/${createdWsName}` && new URL(url).hash === "#added-session");
                     await page.waitForFunction(() => document.querySelector('#workspace-tabs a[aria-current="true"]')?.getAttribute("data-tab-session") === "added-session");
 
-                    // Desktop #session-workspace docks Workspace beside chat; expanding opens full-page /settings/workspaces for Rename + unified /settings/help#about (service version, package web version, desktop UA 1.4.2, MIT, issues link)
+                    // Desktop #session-workspace docks Workspace beside chat; expanding opens full-page /settings/workspaces for Rename + unified /settings/help#about (service version, package web version, MIT, issues link)
                     await page.locator("#session-workspace").click();
                     await page.locator('#companion-pane [data-settings-panel="workspaces"]').waitFor({ state: "visible" });
                     await page.locator("#companion-pane a[data-companion-expand]").click();
@@ -261,9 +261,6 @@ export default async function verifySessions({ t, consumer, withDaemon, webPacka
                     await page.waitForFunction(() => /^\d+\.\d+\.\d+/u.test(document.querySelector('#workspace-settings [data-text="about-service-version"]')?.textContent ?? ""));
                     assert.equal(await aboutPanel.locator('[data-text="about-web-version"]').textContent(), WEB_VERSION);
                     assert.match((await aboutPanel.locator('[data-text="about-service-version"]').textContent()) ?? "", /^\d+\.\d+\.\d+/u);
-                    assert.equal(await aboutPanel.locator("[data-about-desktop-term]").isVisible(), true);
-                    assert.equal(await aboutPanel.locator("[data-about-desktop-value]").isVisible(), true);
-                    assert.equal(await aboutPanel.locator('[data-text="about-desktop-version"]').textContent(), "1.4.2");
                     assert.match(await aboutPanel.innerText(), /MIT/u);
                     assert.equal(
                         await aboutPanel.locator('a[href="https://github.com/plurnk/plurnk-service/issues"]').count(),
@@ -410,8 +407,6 @@ export default async function verifySessions({ t, consumer, withDaemon, webPacka
                         const aboutPanel = page.locator("#workspace-settings [data-about-section]");
                         await aboutPanel.waitFor({ state: "visible" });
                         await page.waitForFunction(() => /^\d+\.\d+\.\d+/u.test(document.querySelector('#workspace-settings [data-text="about-service-version"]')?.textContent ?? ""));
-                        assert.equal(await aboutPanel.locator("[data-about-desktop-term]").isHidden(), true, "desktop row hidden on standard browser UA");
-                        assert.equal(await aboutPanel.locator("[data-about-desktop-value]").isHidden(), true, "desktop value hidden on standard browser UA");
                         assert.match((await aboutPanel.locator('[data-text="about-service-version"]').textContent()) ?? "", /^\d+\.\d+\.\d+/u);
 
                         checkBrowser();

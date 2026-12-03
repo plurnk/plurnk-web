@@ -1925,7 +1925,6 @@ export default async function verifyWorkspaceSettingsUnit(t) {
                     await page.waitForFunction(() => document.querySelector('#workspace-settings [data-text="about-service-version"]')?.textContent === "1.0.0");
                     assert.equal(await aboutPanel.locator("[data-about-service-term]").isVisible(), true);
                     assert.match(await aboutPanel.locator('[data-text="about-web-version"]').textContent(), /^\d+\.\d+\.\d+$/u);
-                    assert.equal(await aboutPanel.locator("[data-about-desktop-term]").isVisible(), false, "ordinary browser hides plurnk-desktop row");
                     assert.match(await aboutPanel.textContent(), /MIT/u);
                     assert.equal(await aboutPanel.locator('a[href="https://github.com/plurnk/plurnk-service/issues"]').count(), 1);
                     await page.goto(new URL("/settings/about?workspace=conversation", fixture.url).href);
