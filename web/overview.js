@@ -230,7 +230,7 @@ export default function observeOverview(panel, {
                     isNarrowing,
                     onResync: () => { void fetchAcpSearch(); },
                     onSnapshotHydrated: () => {
-                        if (!isNarrowing && filterStatus !== "archived" && searchAbort !== null) {
+                        if (payload._cached !== true && !isNarrowing && filterStatus !== "archived" && searchAbort !== null) {
                             searchAbort.abort();
                             searchAbort = null;
                             inFlightNotifications.length = 0;

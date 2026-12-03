@@ -194,7 +194,7 @@ export function createOverviewStore() {
                 lifecycle: s.lifecycle,
                 gates: s.gates,
                 archived: false,
-                ...(s.title !== undefined ? { title: s.title } : {}),
+                ...(typeof s.title === "string" && s.title !== "" ? { title: s.title } : {}),
                 ...(openingPrompt ? { openingPrompt } : {}),
                 ...(match?.matchedQuery !== undefined ? { matchedQuery: match.matchedQuery } : {}),
                 ...(match?.matchedExcerpt !== undefined ? { matchedExcerpt: match.matchedExcerpt } : {}),
@@ -214,13 +214,18 @@ export function createOverviewStore() {
         const cacheKey = `${wsId}:${sessName}:${replyId ?? "none"}`;
         const cached = loopPromptsCache.get(cacheKey);
         if (cached !== undefined) return cached;
-        const loopsRes = await managementAction(
-            "session.loops",
-            { workspaceId: wsId, session: sessName },
-            `${wsId}#${sessName}`,
-            signal,
-            { workspaceId: wsId },
-        ).catch(() => null);
+        let loopsRes;
+        try {
+            loopsRes = await managementAction(
+                "session.loops",
+                { workspaceId: wsId, session: sessName },
+                `${wsId}#${sessName}`,
+                signal,
+                { workspaceId: wsId },
+            );
+        } catch {
+            return [];
+        }
         const items = isRecord(loopsRes) && Array.isArray(loopsRes.items) ? loopsRes.items : [];
         /** @type {string[]} */
         const prompts = [];

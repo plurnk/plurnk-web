@@ -7,7 +7,7 @@ import {
 } from "@agentclientprotocol/sdk/experimental/v2/unstable";
 import { createHttpStream } from "@agentclientprotocol/sdk/experimental/http-client";
 import { createWebSocketStream } from "@agentclientprotocol/sdk/experimental/ws-client";
-import { acpUrl, recordDaemonPolicy, recordDaemonSurfaces, recordServiceVersion } from "./endpoints.js";
+import { acpUrl, recordDaemonPolicy, recordDaemonSurfaces, recordServiceVersion, webVersion } from "./endpoints.js";
 import {
     SessionOutcomeQueue,
     awaitRequestOrInterrupt,
@@ -74,8 +74,6 @@ export {
  *   proposalPolicy?: "review" | "accept" | "reject",
  * }} SessionRunOptions
  */
-
-const CLIENT_INFO = Object.freeze({ name: "@plurnk/plurnk-web", version: "5.0.1" });
 
 /** {§web-session-observer} {§web-session-reasoning} Official ACP v2 client over `/acp`. */
 export default class SessionAgent {
@@ -304,7 +302,7 @@ export default class SessionAgent {
         try {
             const initRes = /** @type {unknown} */ (await conn.agent.request(methods.agent.initialize, {
                 protocolVersion: PROTOCOL_VERSION,
-                info: { name: "@plurnk/plurnk-web", version: "5.0.1" },
+                info: { name: "@plurnk/plurnk-web", version: webVersion() },
                 capabilities: {
                     session: {
                         commands: {
@@ -348,7 +346,7 @@ export default class SessionAgent {
                     url: this.url,
                     headers: this.headers,
                     protocolVersion: PROTOCOL_VERSION,
-                    clientInfo: CLIENT_INFO,
+                    clientInfo: { name: "@plurnk/plurnk-web", version: webVersion() },
                     signal,
                 });
             }

@@ -12,7 +12,6 @@ import { parseWorkspaceList } from "./workspace-records.js";
 import {
     applyWorkbenchNotification,
     computeOrderedUnarchived,
-    hydrateSessionsFromTabList,
     loadWorkbenchSessionsFromAcp,
     selectInitialWorkbenchSession,
 } from "./workspace-workbench-state.js";
@@ -62,13 +61,10 @@ export default async function observeWorkspaceWorkbench(tabs) {
         }
     });
 
-    const preseededWorkspaceId = tabs.dataset.workspaceId ?? "";
-    const isPreseededFixture = /^[1-9]\d*$/u.test(preseededWorkspaceId) && tabs.dataset.live !== "true";
-    let workspaceId = isPreseededFixture ? Number(preseededWorkspaceId) : 0;
-    const live = !isPreseededFixture;
+    let workspaceId = 0;
     let currentWorkspaceName = initialMain.dataset.requestedWorkspace
         ?? tabs.dataset.workspaceName
-        ?? (workspaceId > 0 ? String(workspaceId) : "");
+        ?? "";
 
     /** @type {Set<string>} */
     const knownWorkspaceNames = new Set(currentWorkspaceName ? [currentWorkspaceName] : []);
@@ -111,10 +107,6 @@ export default async function observeWorkspaceWorkbench(tabs) {
 
     /** @type {Map<number, WorkbenchSession>} */
     const sessionsById = new Map();
-
-    if (isPreseededFixture) {
-        hydrateSessionsFromTabList(tabsList, sessionsById);
-    }
 
     function syncHeaderPlace() {
         const workspacePath = directoryPath({ kind: "workspace", workspace: currentWorkspaceName });
@@ -364,8 +356,11 @@ export default async function observeWorkspaceWorkbench(tabs) {
         hostMain.dataset.page = "workspace";
         delete hostMain.dataset.sessionName;
         const wsPath = directoryPath({ kind: "workspace", workspace: currentWorkspaceName });
-        if (wsPath !== null && `${location.pathname}${location.search}${location.hash}` !== wsPath) {
-            history.replaceState(null, "", wsPath);
+        if (wsPath !== null) {
+            const nextEmptyUrl = `${wsPath}${location.search}`;
+            if (`${location.pathname}${location.search}${location.hash}` !== nextEmptyUrl) {
+                history.replaceState(null, "", nextEmptyUrl);
+            }
         }
         const headerSession = $("#header-session");
         if (headerSession instanceof HTMLElement) headerSession.hidden = true;
@@ -532,7 +527,7 @@ export default async function observeWorkspaceWorkbench(tabs) {
 
         const controller = observeSession(nextFooter, {
             main: nextMain,
-            transport: live ? "ws" : "http",
+            transport: "ws",
             onNavigate: navigateHref,
             getWorkbenchSnapshot,
         });
@@ -614,7 +609,7 @@ export default async function observeWorkspaceWorkbench(tabs) {
     on.target(window, "hashchange", () => {
         const hashSession = parseSessionHash(location.hash);
         if (hashSession !== null && hashSession !== selectedSessionName) {
-            if (live && !Array.from(sessionsById.values()).some(({ name }) => name === hashSession)) {
+            if (!Array.from(sessionsById.values()).some(({ name }) => name === hashSession)) {
                 const currentMain = $("#main");
                 if (currentMain instanceof HTMLElement) {
                     for (const pane of panesBySession.values()) pane.controller.dispose();
@@ -627,30 +622,6 @@ export default async function observeWorkspaceWorkbench(tabs) {
             void selectSession(hashSession, { updateHistory: "none" });
         }
     });
-
-    if (isPreseededFixture) {
-        const statusFooter = $("#session-status");
-        if (statusFooter instanceof HTMLElement && serverSessionName !== null) {
-            const observeSession = await getObserveSession();
-            const controller = observeSession(statusFooter, {
-                main: initialMain,
-                transport: "http",
-                onNavigate: navigateHref,
-                getWorkbenchSnapshot,
-            });
-            const entry = { sessionName: serverSessionName, main: initialMain, footer: statusFooter, controller };
-            panesBySession.set(serverSessionName, entry);
-            activePane = entry;
-            syncHeaderPlace();
-            const hashSession = parseSessionHash(location.hash);
-            if (hashSession !== null && hashSession !== serverSessionName) {
-                await selectSession(hashSession, { updateHistory: "none" });
-            } else if (!location.hash) {
-                history.replaceState(null, "", `#${encodeURIComponent(serverSessionName)}`);
-            }
-        }
-        return;
-    }
 
     try {
         const listedWorkspaces = parseWorkspaceList(
@@ -725,6 +696,16 @@ export default async function observeWorkspaceWorkbench(tabs) {
                 suggestionWorkspaces.add(name);
                 recomputeWorkspaceMarker();
             },
+            onWorkspaceArchived(archived) {
+                if (archived) {
+                    tabs.dataset.workspaceArchived = "true";
+                    suggestionWorkspaces.delete(currentWorkspaceName);
+                } else {
+                    delete tabs.dataset.workspaceArchived;
+                    suggestionWorkspaces.add(currentWorkspaceName);
+                }
+                workbenchUi.reconcileTabs();
+            },
             onWorkspaceDeleted() {
                 navigateHref("/settings/service");
             },
@@ -739,12 +720,32 @@ export default async function observeWorkspaceWorkbench(tabs) {
                 else if (meta.projectLabel === null) projectLabel = null;
                 recomputeWorkspaceMarker();
             },
+            onSessionArchived(_sid, existing) {
+                if (!existing) return;
+                const pane = panesBySession.get(existing.name);
+                if (pane && pane !== activePane) {
+                    pane.controller.dispose();
+                    panesBySession.delete(existing.name);
+                }
+            },
             onSessionDeleted(_sid, existing) {
-                if (existing) {
-                    const pane = panesBySession.get(existing.name);
-                    if (pane && pane !== activePane) {
-                        pane.controller.dispose();
-                        panesBySession.delete(existing.name);
+                if (!existing) return;
+                const pane = panesBySession.get(existing.name);
+                if (pane) {
+                    pane.controller.dispose();
+                    panesBySession.delete(existing.name);
+                    if (pane === activePane) {
+                        pane.main.remove();
+                        pane.footer.remove();
+                        activePane = null;
+                        const remaining = computeOrderedUnarchived(
+                            new Map([...sessionsById].filter(([id]) => id !== existing.id)),
+                        );
+                        if (remaining.length > 0) {
+                            void selectSession(remaining[0].name, { updateHistory: "replace" });
+                        } else {
+                            showEmptyWorkspace();
+                        }
                     }
                 }
             },

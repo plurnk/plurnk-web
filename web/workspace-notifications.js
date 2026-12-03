@@ -4,6 +4,7 @@ import accessHeaders from "./access-headers.js";
 import { acpOrigin, notificationsUrl, recordStorageSummary } from "./endpoints.js";
 import { hasActiveOidcGrant, onOidcGrantChange, recoverFromUnauthorized } from "./oidc.js";
 import { isRetryableObservationFailure } from "./passive-reconnect.js";
+import { createWatchState, isRecord, projectWatchOverview, reduceWatchNotification } from "./watch-store.js";
 
 const NOTIFICATION_EVENT_LIST = [
     "notifications/snapshot",
@@ -48,8 +49,28 @@ const LEASE_RENEW_MS = 3_000;
  * }} NotificationListener
  */
 
-/** @param {unknown} value @returns {value is Record<string, unknown>} */
-const isRecord = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+/**
+ * Synthesize a live `notifications/snapshot` envelope from the reduced `WatchState` (`_cached: true` marks hub replay).
+ * @param {import("./watch-store.js").WatchState} state
+ * @returns {Record<string, unknown> | null}
+ */
+function buildLiveSnapshot(state) {
+    if (!state.hydrated) return null;
+    const projected = projectWatchOverview(state);
+    return {
+        id: state.lastEventId,
+        event: "notifications/snapshot",
+        workspaceId: null,
+        sessionId: null,
+        _cached: true,
+        data: {
+            reason: "initial",
+            ...(state.epoch !== null ? { epoch: state.epoch } : {}),
+            latestId: state.lastEventId,
+            ...projected,
+        },
+    };
+}
 
 /**
  * Check whether a daemon-wide `/notifications` envelope applies to a listener scoped to `workspaceId`.
@@ -86,7 +107,7 @@ function createTabId() {
 /**
  * @typedef {{
  *   state: NotificationState,
- *   latestSnapshot: Record<string, unknown> | null,
+ *   watchState: import("./watch-store.js").WatchState,
  *   listeners: Set<NotificationListener>,
  *   initialAuthSettled: Promise<void>,
  *   close: () => void,
@@ -182,8 +203,8 @@ export function subscribeWorkspaceNotifications({ workspaceId, onNotification, o
          */
         const dispatchPayload = (payload, { broadcast = false } = {}) => {
             const isSnapshot = payload.event === "notifications/snapshot";
-            if (isSnapshot && hub) {
-                hub.latestSnapshot = payload;
+            if (hub) {
+                hub.watchState = reduceWatchNotification(hub.watchState, payload).state;
             }
             if (payload.event === "storage/changed" && isRecord(payload.data)) {
                 recordStorageSummary(payload.data);
@@ -386,7 +407,8 @@ export function subscribeWorkspaceNotifications({ workspaceId, onNotification, o
                             type: "sync",
                             from: tabId,
                             state: currentState,
-                            snapshot: hub?.latestSnapshot ?? null,
+                            snapshot: hub ? buildLiveSnapshot(hub.watchState) : null,
+                            storage: hub?.watchState.storage ?? null,
                         });
                     }
                     return;
@@ -396,12 +418,27 @@ export function subscribeWorkspaceNotifications({ workspaceId, onNotification, o
                         ? msg.state
                         : "connecting";
                     setState(nextState);
+                    if (isRecord(msg.storage)) {
+                        recordStorageSummary(msg.storage);
+                        if (hub) {
+                            hub.watchState = reduceWatchNotification(hub.watchState, {
+                                id: hub.watchState.lastEventId,
+                                event: "storage/changed",
+                                workspaceId: null,
+                                sessionId: null,
+                                data: msg.storage,
+                            }).state;
+                        }
+                    }
                     if (isRecord(msg.snapshot) && typeof msg.snapshot.event === "string" && isRecord(msg.snapshot.data)) {
-                        if (hub) hub.latestSnapshot = msg.snapshot;
+                        const replayed = { ...msg.snapshot, _cached: true };
+                        if (hub) {
+                            hub.watchState = reduceWatchNotification(hub.watchState, replayed).state;
+                        }
                         for (const listener of listeners) {
-                            if (listener.deliveredSnapshot || !matchesListenerWorkspace(msg.snapshot, listener.workspaceId)) continue;
+                            if (listener.deliveredSnapshot || !matchesListenerWorkspace(replayed, listener.workspaceId)) continue;
                             listener.deliveredSnapshot = true;
-                            listener.onNotification?.(msg.snapshot);
+                            listener.onNotification?.(replayed);
                         }
                         resolveInitialAuth();
                     }
@@ -426,7 +463,7 @@ export function subscribeWorkspaceNotifications({ workspaceId, onNotification, o
                 if (msg.type === "sign-out" && isLeader && !hasActiveOidcGrant()) {
                     stream?.close();
                     stream = null;
-                    if (hub) hub.latestSnapshot = null;
+                    if (hub) hub.watchState = createWatchState();
                     setState("signed-out", { broadcast: true });
                     return;
                 }
@@ -442,10 +479,10 @@ export function subscribeWorkspaceNotifications({ workspaceId, onNotification, o
                 if (isLeader) {
                     stream?.close();
                     stream = null;
-                    if (hub) hub.latestSnapshot = null;
+                    if (hub) hub.watchState = createWatchState();
                     setState("signed-out", { broadcast: true });
                 } else {
-                    if (hub) hub.latestSnapshot = null;
+                    if (hub) hub.watchState = createWatchState();
                     setState("signed-out");
                     post({ type: "sign-out", from: tabId });
                 }
@@ -464,7 +501,7 @@ export function subscribeWorkspaceNotifications({ workspaceId, onNotification, o
                 syncFallbackTimer = null;
             }
             stepDown();
-            if (hub) hub.latestSnapshot = null;
+            if (hub) hub.watchState = createWatchState();
             setState("closed");
         });
         const offPageShow = on.target(window, "pageshow", (event) => {
@@ -477,7 +514,7 @@ export function subscribeWorkspaceNotifications({ workspaceId, onNotification, o
 
         hub = {
             state: currentState,
-            latestSnapshot: null,
+            watchState: createWatchState(),
             listeners,
             initialAuthSettled,
             close() {
@@ -501,7 +538,7 @@ export function subscribeWorkspaceNotifications({ workspaceId, onNotification, o
         startCoordination();
     }
 
-    const hadPriorSnapshot = hub.latestSnapshot;
+    const hadPriorSnapshot = buildLiveSnapshot(hub.watchState);
     /** @type {NotificationListener} */
     const listener = {
         workspaceId,

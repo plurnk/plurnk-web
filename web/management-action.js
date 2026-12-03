@@ -1,7 +1,7 @@
 import { on } from "on_the_money";
 import { PROTOCOL_VERSION, client, createHttpStream, methods } from "./session-agent.js";
 import accessHeaders from "./access-headers.js";
-import { acpUrl, recordDaemonPolicy, recordDaemonSurfaces, recordServiceVersion } from "./endpoints.js";
+import { acpUrl, recordDaemonPolicy, recordDaemonSurfaces, recordServiceVersion, webVersion } from "./endpoints.js";
 import { recoverFromUnauthorized } from "./oidc.js";
 import problemFromResponse from "./problem-response.js";
 
@@ -234,7 +234,7 @@ function createPooledConnection(poolKey, endpoint, headers, needsConnSse) {
     pool.initPromise = (async () => {
         const initRes = /** @type {unknown} */ (await conn.agent.request(methods.agent.initialize, {
             protocolVersion: PROTOCOL_VERSION,
-            info: { name: "@plurnk/plurnk-web", version: "5.0.1" },
+            info: { name: "@plurnk/plurnk-web", version: webVersion() },
         }));
         if (isRecord(initRes)) {
             if (isRecord(initRes.info)) recordServiceVersion(initRes.info.version);
@@ -340,7 +340,7 @@ export default async function managementAction(kind, params, sessionId, signal, 
         try {
             await conn.agent.request(methods.agent.initialize, {
                 protocolVersion: PROTOCOL_VERSION,
-                info: { name: "@plurnk/plurnk-web", version: "5.0.1" },
+                info: { name: "@plurnk/plurnk-web", version: webVersion() },
             });
             signal.throwIfAborted();
             await conn.agent.notify(methods.agent.session.cancel, { sessionId });

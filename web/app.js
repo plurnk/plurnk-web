@@ -149,16 +149,14 @@ if (main instanceof HTMLElement && isArrivalHome) {
         if (footer instanceof HTMLElement) footer.hidden = false;
     }
 } else if (page === "session" || page === "workspace") {
+    const status = $("#session-status");
     const tabs = $("#workspace-tabs");
-    if (tabs instanceof HTMLElement) {
+    if (status instanceof HTMLElement) {
+        const { default: observeSession } = await import("./session.js");
+        observeSession(status);
+    } else if (tabs instanceof HTMLElement) {
         const { default: observeWorkspaceWorkbench } = await import("./workspace-workbench.js");
         await observeWorkspaceWorkbench(tabs);
-    } else if (page === "session") {
-        const status = $("#session-status");
-        if (status instanceof HTMLElement) {
-            const { default: observeSession } = await import("./session.js");
-            observeSession(status);
-        }
     }
 } else if (main instanceof HTMLElement && page === "settings") {
     const { default: observeWorkspaceSettings } = await import("./workspace-settings.js");

@@ -249,6 +249,29 @@ export default async function conversationFixture(entryURL = new URL("./conversa
             return;
         }
         const outcome = await acpHandler(input, request.headers);
+        let resolvedResult = outcome.result ?? {};
+        if (
+            !outcome.error
+            && input.method === "_plurnk/action"
+            && Object.keys(resolvedResult).length === 0
+        ) {
+            if (input.params?.kind === "workspace.list") {
+                resolvedResult = {
+                    workspaces: [
+                        { id: 7, name: "conversation", projectRoot: null, projectLabel: null, archivedAt: null },
+                        { id: 8, name: "sandbox", projectRoot: null, projectLabel: null, archivedAt: null },
+                    ],
+                };
+            } else if (input.params?.kind === "workspace.sessions") {
+                resolvedResult = {
+                    sessions: [
+                        { id: 9, name: "session1", origin: "model", kind: "root", lifecycle: "idle", gates: 0, archivedAt: null },
+                        { id: 10, name: "user", origin: "model", kind: "root", lifecycle: "idle", gates: 0, archivedAt: null },
+                        { id: 11, name: "ops", origin: "model", kind: "fork", lifecycle: "completed", gates: 0, archivedAt: null },
+                    ],
+                };
+            }
+        }
         for (const update of outcome.updates ?? []) {
             writeSse(key, `data: ${JSON.stringify({
                 jsonrpc: "2.0",
@@ -258,7 +281,7 @@ export default async function conversationFixture(entryURL = new URL("./conversa
         }
         const rpcFrame = outcome.error
             ? { jsonrpc: "2.0", id: input.id, error: outcome.error }
-            : { jsonrpc: "2.0", id: input.id, result: outcome.result ?? {} };
+            : { jsonrpc: "2.0", id: input.id, result: resolvedResult };
         writeSse(key, `data: ${JSON.stringify(rpcFrame)}\n\n`);
         if (outcome.closeStream) {
             closeSse(key);
@@ -310,14 +333,11 @@ export default async function conversationFixture(entryURL = new URL("./conversa
                 response.end("Not found");
                 return;
             }
-            const wsIdAttr = wsName === "sandbox" ? ' data-workspace-id="8"' : wsName === "conversation" ? ' data-workspace-id="7"' : "";
             const body = documents.settings(rawSec, {
                 workspace: wsName,
                 session: sessName,
                 openCreate,
-            })
-                .toString()
-                .replace('<main id="main" data-page="settings"', `<main id="main" data-page="settings"${wsIdAttr}`);
+            });
             response.writeHead(200, { ...privateHeaders, "content-type": "text/html; charset=utf-8" });
             response.end(body);
             return;

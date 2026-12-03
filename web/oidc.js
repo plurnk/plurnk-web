@@ -456,6 +456,19 @@ export async function ensureValidAccessToken(signal, fetchImpl = globalThis.fetc
     return grant.accessToken;
 }
 
+/** @param {string} raw @returns {boolean} */
+function isValidHttpEndpointUrl(raw) {
+    try {
+        const parsed = new URL(raw);
+        return (parsed.protocol === "http:" || parsed.protocol === "https:")
+            && parsed.username === ""
+            && parsed.password === ""
+            && parsed.hash === "";
+    } catch {
+        return false;
+    }
+}
+
 /**
  * {§web-oidc} Recover from a `401` on `/acp`:
  * 1. Try `refreshToken` at `tokenEndpoint` first if present;
@@ -524,7 +537,9 @@ export async function recoverFromUnauthorized(options = {}) {
                 return { status: /** @type {const} */ ("unavailable") };
             }
             const issuer = prm.authorization_servers[0].trim();
-            if (issuer === "") return { status: /** @type {const} */ ("unavailable") };
+            if (issuer === "" || !isValidHttpEndpointUrl(issuer)) {
+                return { status: /** @type {const} */ ("unavailable") };
+            }
             const issuerBase = issuer.replace(/\/+$/u, "");
 
             let metaRes = await fetchImpl(`${issuerBase}/.well-known/openid-configuration`, {
@@ -541,8 +556,9 @@ export async function recoverFromUnauthorized(options = {}) {
             const meta = await metaRes.json();
             if (
                 !isRecord(meta)
-                || typeof meta.authorization_endpoint !== "string" || meta.authorization_endpoint.trim() === ""
-                || typeof meta.token_endpoint !== "string" || meta.token_endpoint.trim() === ""
+                || typeof meta.issuer !== "string" || meta.issuer.trim().replace(/\/+$/u, "") !== issuerBase
+                || typeof meta.authorization_endpoint !== "string" || !isValidHttpEndpointUrl(meta.authorization_endpoint.trim())
+                || typeof meta.token_endpoint !== "string" || !isValidHttpEndpointUrl(meta.token_endpoint.trim())
             ) {
                 return { status: /** @type {const} */ ("unavailable") };
             }
@@ -550,9 +566,13 @@ export async function recoverFromUnauthorized(options = {}) {
             const clientId = typeof prm.client_id === "string" && prm.client_id.trim() !== ""
                 ? prm.client_id.trim()
                 : DEFAULT_CLIENT_ID;
+            const webOrigin = currentWebOrigin();
             const redirectUri = typeof prm.redirect_uri === "string" && prm.redirect_uri.trim() !== ""
                 ? prm.redirect_uri.trim()
-                : new URL("/auth/callback", currentWebOrigin()).href;
+                : new URL("/auth/callback", webOrigin).href;
+            if (!isValidHttpEndpointUrl(redirectUri) || new URL(redirectUri).origin !== webOrigin) {
+                return { status: /** @type {const} */ ("unavailable") };
+            }
             const scopes = Array.isArray(prm.scopes_supported)
                 && prm.scopes_supported.length > 0
                 && prm.scopes_supported.every((s) => typeof s === "string" && s.trim() !== "")
@@ -619,13 +639,6 @@ export async function completeOidcCallback(options = {}) {
     const rawTx = safeStorageGet("sessionStorage", OIDC_PKCE_KEY);
     safeStorageRemove("sessionStorage", OIDC_PKCE_KEY);
 
-    const params = new URLSearchParams(search);
-    const oauthError = params.get("error");
-    if (oauthError) {
-        const desc = params.get("error_description")?.trim();
-        return { ok: false, message: desc || `Sign-in was refused (${oauthError}).` };
-    }
-
     /** @type {OidcPkceTransaction | null} */
     let tx = null;
     if (rawTx !== null && rawTx !== "") {
@@ -638,7 +651,7 @@ export async function completeOidcCallback(options = {}) {
                 && typeof parsed.acpOrigin === "string" && parsed.acpOrigin !== ""
                 && typeof parsed.issuer === "string" && parsed.issuer !== ""
                 && typeof parsed.clientId === "string" && parsed.clientId !== ""
-                && typeof parsed.tokenEndpoint === "string" && parsed.tokenEndpoint !== ""
+                && typeof parsed.tokenEndpoint === "string" && isValidHttpEndpointUrl(parsed.tokenEndpoint)
                 && typeof parsed.redirectUri === "string" && parsed.redirectUri !== ""
             ) {
                 tx = {
@@ -658,9 +671,20 @@ export async function completeOidcCallback(options = {}) {
         }
     }
 
+    const params = new URLSearchParams(search);
     const stateParam = params.get("state") ?? "";
+    if (tx === null || stateParam === "" || stateParam !== tx.state) {
+        return { ok: false, message: "Sign-in state did not match this browser tab. Start sign-in again from Home." };
+    }
+
+    const oauthError = params.get("error");
+    if (oauthError) {
+        const desc = params.get("error_description")?.trim();
+        return { ok: false, message: desc || `Sign-in was refused (${oauthError}).` };
+    }
+
     const codeParam = params.get("code") ?? "";
-    if (tx === null || stateParam === "" || stateParam !== tx.state || codeParam === "") {
+    if (codeParam === "") {
         return { ok: false, message: "Sign-in state did not match this browser tab. Start sign-in again from Home." };
     }
 

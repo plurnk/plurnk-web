@@ -773,7 +773,7 @@ presentation, including error cards, native controls, light/dark mode and narrow
 | Identity | Brand green `#148800`; Google Noto hamster SVG with glasses and a green bow, retaining Apache-2.0 licensing and modification attribution. |
 | Icons | Scalable SVG (`sizes: any`) paired with pre-rasterized PNG exports (`192x192` and `512x512` `purpose: any`, plus opaque full-bleed `512x512` `purpose: maskable` alongside the generated maskable SVG with artwork inside the 40% safe circle) for universal Chromium, Edge, Firefox, Safari, Android, and iOS/macOS PWA compatibility, plus an opaque padded `180x180` `<link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png">`. |
 | Document metadata | UTF-8, language, zoomable `viewport-fit=cover` viewport, description, application name, early `color-scheme: light dark` and brand theme color. The standard manifest owns standalone launch; no legacy `apple-mobile-web-app-*` or `mobile-web-app-capable` launch meta tags. |
-| Privacy | Discourage indexing with `noindex, nofollow`; limit referrers to the same origin. No external fonts, analytics or deployment-specific canonical URL. |
+| Privacy | Discourage indexing with `noindex, nofollow`; suppress referrers with `no-referrer` (`<meta name="referrer" content="no-referrer">` matching HTTP `Referrer-Policy: no-referrer`). No external fonts, analytics or deployment-specific canonical URL. |
 | Installation | Browser-owned installation and standalone launch. HTTPS is required remotely; localhost/loopback is eligible without TLS. Browser and OS support varies. |
 | Availability | Requires the daemon. No offline cache, background sync, notifications or claim of offline functionality. |
 

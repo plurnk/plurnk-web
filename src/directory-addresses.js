@@ -211,6 +211,68 @@ export function scopeTargetHref(targetScope, currentSection, { workspace = null,
 }
 
 /**
+ * {§web-workspace-settings} Project the exact state and URLs for the containment scope bar (`Service › Workspace › Session`)
+ * shared identically by server-rendered HTML (`Documents`) and browser navigation (`workspace-settings.js` / `companion-pane.js`).
+ * @param {string} section
+ * @param {SettingsScope} activeScope
+ * @param {{
+ *   readonly workspace?: string | null,
+ *   readonly session?: string | null,
+ *   readonly openCreate?: boolean,
+ * }} [options]
+ */
+export function projectScopeBarState(section, activeScope, {
+    workspace = null,
+    session = null,
+    openCreate = false,
+} = {}) {
+    const creatingWorkspace = section === "workspaces" && openCreate;
+    const creatingSession = section === "sessions" && openCreate;
+    const standaloneCreate = creatingWorkspace || creatingSession;
+
+    const wsTrimmed = workspace ?? "";
+    const hasRepresentableWs = !creatingWorkspace
+        && activeScope !== "service"
+        && wsTrimmed !== ""
+        && directoryPath({ kind: "workspace", workspace: wsTrimmed }) !== null;
+    const wsParam = hasRepresentableWs ? wsTrimmed : null;
+    const sessTrimmed = session ?? "";
+    const sessParam = !creatingSession
+        && activeScope === "session"
+        && hasRepresentableWs
+        && sessTrimmed !== ""
+        && sessTrimmed.isWellFormed()
+        ? sessTrimmed
+        : null;
+    const scopeCtx = { workspace: wsParam, session: sessParam };
+
+    const serviceHref = scopeTargetHref("service", standaloneCreate ? "service" : section, scopeCtx) ?? "/settings/service";
+    const workspaceHref = (wsParam !== null ? scopeTargetHref("workspace", creatingSession ? "workspaces" : section, scopeCtx) : null)
+        ?? "/settings/workspaces";
+    const sessionHref = (wsParam !== null && sessParam !== null ? scopeTargetHref("session", section, scopeCtx) : null)
+        ?? settingsPath("sessions", { workspace: wsParam })
+        ?? "/settings/sessions";
+
+    return {
+        creatingWorkspace,
+        creatingSession,
+        standaloneCreate,
+        wsParam,
+        sessParam,
+        scopeCtx,
+        serviceHref,
+        workspaceHref,
+        sessionHref,
+        serviceCurrent: activeScope === "service" && !standaloneCreate,
+        wsCurrent: activeScope === "workspace" && !standaloneCreate,
+        sessCurrent: activeScope === "session" && !standaloneCreate,
+        showSessionSegment: !creatingWorkspace && activeScope !== "service" && (wsParam !== null || section === "sessions"),
+        wsSegmentActive: creatingWorkspace || (activeScope === "workspace" && !standaloneCreate),
+        sessSegmentActive: creatingSession || (activeScope === "session" && !standaloneCreate),
+    };
+}
+
+/**
  * {§web-workspace-settings} Decode `/settings/<section>` against the admitted built-in and extension sections.
  * @param {string} pathname
  * @param {ReadonlySet<string>} allowedSections

@@ -1,5 +1,5 @@
 import { isLoopbackHost } from "@plurnk/plurnk-contracts";
-import { ConfigurationError } from "@plurnk/plurnk-meta";
+import { ConfigurationError, Knob } from "@plurnk/plurnk-meta";
 
 /**
  * @param {string | readonly string[] | undefined} raw
@@ -133,10 +133,7 @@ export function parseAuthConfig(env = process.env) {
         env.PLURNK_WEB_AUTH_LOGOUT_URL,
         "PLURNK_WEB_AUTH_LOGOUT_URL",
     );
-    const rawMethod = env.PLURNK_WEB_AUTH_LOGOUT_METHOD;
-    if (rawMethod === undefined) {
-        throw new Error("PLURNK_WEB_AUTH_LOGOUT_METHOD is missing from the assembled environment floor.");
-    }
+    const rawMethod = Knob.text("PLURNK_WEB_AUTH_LOGOUT_METHOD", env);
     const logoutMethod = rawMethod.trim().toUpperCase();
     if (logoutMethod !== "POST" && logoutMethod !== "GET") {
         throw new ConfigurationError("PLURNK_WEB_AUTH_LOGOUT_METHOD", "must be POST or GET");
@@ -183,7 +180,7 @@ export function parseAcpEndpoint(raw = process.env.PLURNK_ACP_URL) {
 }
 
 /**
- * {§web-browser-security} Extract an external `http(s):` OIDC issuer origin from `PLURNK_AUTH_ISSUER` or the credential authority face.
+ * {§web-browser-security} Extract an external `http(s):` OIDC issuer origin from the credential authority face.
  * @param {unknown} face
  * @param {import("@plurnk/plurnk-contracts").RequestHeaders} [req]
  * @returns {string | null}
@@ -194,9 +191,6 @@ export function resolveIssuerOrigin(face, req) {
     if (face !== null && typeof face === "object" && "authorizationServer" in face) {
         const authServer = /** @type {{ authorizationServer?: unknown }} */ (face).authorizationServer;
         if (typeof authServer === "string" && authServer.trim() !== "") candidate = authServer;
-    }
-    if (candidate === null) {
-        candidate = process.env.PLURNK_AUTH_ISSUER ?? "";
     }
     if (typeof candidate !== "string" || candidate.trim() === "") {
         if (face !== null && typeof face === "object" && "issuer" in face) {
@@ -224,13 +218,23 @@ export function resolveIssuerOrigin(face, req) {
 
 /**
  * {§web-browser-security} Compose the strict `Content-Security-Policy` header (`script-src 'self'`), expanding
- * `connect-src` and `img-src` only for an explicitly configured external `PLURNK_ACP_URL` or OIDC issuer origin.
- * @param {{ readonly acpHttpOrigin?: string | null, readonly acpWsOrigin?: string | null, readonly issuerOrigin?: string | null }} [options]
+ * `connect-src` and `img-src` only for an explicitly configured external `PLURNK_ACP_URL` or OIDC issuer/token origin.
+ * @param {{
+ *   readonly acpHttpOrigin?: string | null,
+ *   readonly acpWsOrigin?: string | null,
+ *   readonly issuerOrigin?: string | null,
+ *   readonly extraConnectOrigins?: readonly string[],
+ * }} [options]
  */
-export function contentSecurityPolicy({ acpHttpOrigin = null, acpWsOrigin = null, issuerOrigin = null } = {}) {
+export function contentSecurityPolicy({
+    acpHttpOrigin = null,
+    acpWsOrigin = null,
+    issuerOrigin = null,
+    extraConnectOrigins = [],
+} = {}) {
     /** @type {string[]} */
     const connectSources = ["'self'"];
-    for (const source of [acpHttpOrigin, acpWsOrigin, issuerOrigin]) {
+    for (const source of [acpHttpOrigin, acpWsOrigin, issuerOrigin, ...extraConnectOrigins]) {
         if (typeof source === "string" && source !== "" && !connectSources.includes(source)) {
             connectSources.push(source);
         }

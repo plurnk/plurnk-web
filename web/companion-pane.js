@@ -3,8 +3,7 @@
 
 import { $, $$, on, the } from "on_the_money";
 import { directoryPath, settingsPath, workbenchPaneHref } from "../src/directory-addresses.js";
-import { isRecord } from "./workspace-records.js";
-import { createWorkspaceSettingsController } from "./workspace-settings.js";
+import { createWorkspaceSettingsController, dispatchSettingsNotification } from "./workspace-settings.js";
 
 /** @typedef {import("./workspace-records.js").WorkspaceSettingsContext} WorkspaceSettingsContext */
 
@@ -356,23 +355,15 @@ export function createCompanionPane({
 
     /** Forward live Watch SSE envelopes from the workbench subscription into the docked controller. @param {Record<string, unknown>} raw */
     function notify(raw) {
-        if (settingsController === null || !isRecord(raw) || typeof raw.event !== "string") return;
-        const { event, data } = raw;
-        if (event === "workspace/file-changed") {
-            settingsController.notifyFileChanged(data);
-            return;
-        }
-        if (event === "config/changed") {
-            settingsController.notifyChanged("config");
-        } else if (event === "functionality/changed" && isRecord(data) && typeof data.family === "string") {
-            settingsController.notifyChanged(data.family);
-        } else if (event === "session/created" || event === "session/archived" || event === "session/deleted" || event === "session/titled") {
-            settingsController.notifyChanged("sessions");
-        } else if (event === "session/policy") {
-            settingsController.notifyChanged("policy");
-        } else if (event === "notifications/resync") {
-            settingsController.notifyChanged("resync");
-        }
+        if (settingsController === null) return;
+        dispatchSettingsNotification(raw, {
+            workspaceId: getWorkspaceId(),
+            controller: settingsController,
+            onCurrentWorkspaceRenamed() {
+                syncExpandLink();
+                syncUrl("replace");
+            },
+        });
     }
 
     // Restore docked state on browser Back/Forward without disturbing chat WS.
