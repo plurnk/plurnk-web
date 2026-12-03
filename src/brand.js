@@ -2,7 +2,7 @@ import { readFile, stat } from "node:fs/promises";
 import { extname, isAbsolute } from "node:path";
 import { promisify } from "node:util";
 import { brotliCompress, gzip } from "node:zlib";
-import { ConfigurationError } from "@plurnk/plurnk-meta";
+import { ConfigurationError, Knob } from "@plurnk/plurnk-meta";
 
 const compressBrotli = promisify(brotliCompress);
 const compressGzip = promisify(gzip);
@@ -100,19 +100,6 @@ export const DEFAULT_BRAND = Object.freeze({
     maskableIcon: null,
     settingsTabs: Object.freeze([]),
 });
-
-/**
- * @param {NodeJS.ProcessEnv} env
- * @param {string} key
- * @returns {string}
- */
-function requireFloor(env, key) {
-    const raw = env[key];
-    if (raw === undefined) {
-        throw new Error(`${key} is missing from the assembled environment floor.`);
-    }
-    return raw;
-}
 
 /**
  * @param {string} raw
@@ -340,18 +327,18 @@ function parseSettingsTabs(raw) {
  * @returns {BrandConfig}
  */
 export function parseBrandConfig(env = process.env) {
-    const appName = parseLabelText(requireFloor(env, "PLURNK_WEB_APP_NAME"), "PLURNK_WEB_APP_NAME", MAX_APP_NAME_CHARS);
+    const appName = parseLabelText(Knob.text("PLURNK_WEB_APP_NAME", env), "PLURNK_WEB_APP_NAME", MAX_APP_NAME_CHARS);
     const appDescription = parseLabelText(
-        requireFloor(env, "PLURNK_WEB_APP_DESCRIPTION"),
+        Knob.text("PLURNK_WEB_APP_DESCRIPTION", env),
         "PLURNK_WEB_APP_DESCRIPTION",
         MAX_APP_DESCRIPTION_CHARS,
     );
-    const themeColor = parseThemeColor(requireFloor(env, "PLURNK_WEB_THEME_COLOR"));
-    const aboutLinks = parseAboutLinks(requireFloor(env, "PLURNK_WEB_ABOUT_LINKS"));
+    const themeColor = parseThemeColor(Knob.text("PLURNK_WEB_THEME_COLOR", env));
+    const aboutLinks = parseAboutLinks(Knob.text("PLURNK_WEB_ABOUT_LINKS", env));
     const themeCssFile = parseOptionalAbsoluteCssFile(env.PLURNK_WEB_THEME_CSS_FILE, "PLURNK_WEB_THEME_CSS_FILE");
     const icon = parseOptionalIconFile(env.PLURNK_WEB_ICON_FILE, "PLURNK_WEB_ICON_FILE", "icon");
     const maskableIcon = parseOptionalIconFile(env.PLURNK_WEB_MASKABLE_ICON_FILE, "PLURNK_WEB_MASKABLE_ICON_FILE", "maskable");
-    const settingsTabs = parseSettingsTabs(requireFloor(env, "PLURNK_WEB_SETTINGS_TABS"));
+    const settingsTabs = parseSettingsTabs(Knob.text("PLURNK_WEB_SETTINGS_TABS", env));
 
     return Object.freeze({
         appName,

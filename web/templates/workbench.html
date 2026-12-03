@@ -71,6 +71,17 @@
 </template>
 <template id="companion-settings-host">
     <section id="workspace-settings" data-docked="true" data-active-section="members" aria-label="Workspace settings" data-bind="aria-busy:ws-settings-loading">
+        <nav aria-label="Configuration scope" data-service-scope-bar data-active-scope="workspace" hidden>
+            <a href="/settings/service" data-scope-link="service" title="Service scope"><span data-i18n="ws-settings-scope-service">Service</span></a>
+            <span aria-hidden="true" data-scope-sep>›</span>
+            <div data-scope-segment="workspace" data-scope-active="true">
+                <a href="/settings/workspaces" data-scope-link="workspace" title="Workspace scope"><span aria-hidden="true" data-text="scope-workspace-glyph">☁️</span> <span data-text="scope-workspace-label"></span></a>
+            </div>
+            <span aria-hidden="true" data-scope-sep data-scope-session-sep hidden>›</span>
+            <div data-scope-segment="session" data-scope-active="false" hidden>
+                <a href="/settings/sessions" data-scope-link="session" title="Session scope"><span data-text="scope-session-label"></span></a>
+            </div>
+        </nav>
         <aside data-settings-feedback data-feedback-level="idle" role="status" aria-live="polite" hidden>
             <span data-feedback-glyph aria-hidden="true"></span>
             <div data-feedback-body>

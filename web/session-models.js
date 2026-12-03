@@ -1,17 +1,25 @@
+import { flattenConfigSelectOptions, isRecord, parseSessionConfigOptions } from "@plurnk/plurnk-contracts";
+
+/**
+ * Normalize ACPv2 `configOptions` entries (`configId` -> `id`) before delegating to `parseSessionConfigOptions`.
+ * @param {unknown} rawConfigOptions
+ */
+export function readSessionConfigOptions(rawConfigOptions) {
+    const normalized = Array.isArray(rawConfigOptions)
+        ? rawConfigOptions.map((item) =>
+            isRecord(item) && typeof item.id !== "string" && typeof item.configId === "string"
+                ? { ...item, id: item.configId }
+                : item)
+        : rawConfigOptions;
+    return parseSessionConfigOptions(normalized);
+}
+
 /** @typedef {(kind: string, params?: Record<string, unknown>, signal?: AbortSignal) => Promise<unknown>} Action */
 /** @typedef {import("@plurnk/plurnk-contracts").ModelRoute} ModelRoute */
-/**
- * @typedef {{
- *   readonly inputPer1M: number,
- *   readonly outputPer1M: number,
- *   readonly reasoningPer1M?: number,
- *   readonly cacheReadPer1M?: number,
- *   readonly cacheWritePer1M?: number,
- * }} ModelCatalogCost
- */
-/** @typedef {import("@plurnk/plurnk-contracts").ModelCatalogEntry & { readonly cost?: ModelCatalogCost }} ModelCatalogEntry */
-/** @typedef {Omit<import("@plurnk/plurnk-contracts").ModelCatalogPage, "items"> & { readonly items: readonly ModelCatalogEntry[] }} ModelCatalogPage */
-/** @typedef {"selector" | "cost-asc" | "cost-desc" | "context-desc"} ModelCatalogSort */
+/** @typedef {import("@plurnk/plurnk-contracts").ModelCatalogCost} ModelCatalogCost */
+/** @typedef {import("@plurnk/plurnk-contracts").ModelCatalogEntry} ModelCatalogEntry */
+/** @typedef {import("@plurnk/plurnk-contracts").ModelCatalogPage} ModelCatalogPage */
+/** @typedef {NonNullable<import("@plurnk/plurnk-contracts").ModelCatalogQuery["sort"]>} ModelCatalogSort */
 /** @typedef {ModelRoute & { readonly alias: string, readonly active: boolean }} ModelAliasEntry */
 /**
  * @typedef {{
@@ -123,30 +131,6 @@ export function formatModelPriceDetail(cost) {
 }
 
 /**
- * @param {unknown} raw
- * @returns {ModelCatalogCost | undefined}
- */
-function parseOptionalModelCost(raw) {
-    if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return undefined;
-    const rec = /** @type {Record<string, unknown>} */ (raw);
-    if (typeof rec.inputPer1M !== "number" || !Number.isFinite(rec.inputPer1M) || rec.inputPer1M < 0) return undefined;
-    if (typeof rec.outputPer1M !== "number" || !Number.isFinite(rec.outputPer1M) || rec.outputPer1M < 0) return undefined;
-    return {
-        inputPer1M: rec.inputPer1M,
-        outputPer1M: rec.outputPer1M,
-        ...(typeof rec.reasoningPer1M === "number" && Number.isFinite(rec.reasoningPer1M) && rec.reasoningPer1M >= 0
-            ? { reasoningPer1M: rec.reasoningPer1M }
-            : {}),
-        ...(typeof rec.cacheReadPer1M === "number" && Number.isFinite(rec.cacheReadPer1M) && rec.cacheReadPer1M >= 0
-            ? { cacheReadPer1M: rec.cacheReadPer1M }
-            : {}),
-        ...(typeof rec.cacheWritePer1M === "number" && Number.isFinite(rec.cacheWritePer1M) && rec.cacheWritePer1M >= 0
-            ? { cacheWritePer1M: rec.cacheWritePer1M }
-            : {}),
-    };
-}
-
-/**
  * @param {Action} call
  * @param {AbortSignal} [signal]
  * @returns {Promise<ModelAliasEntry[]>}
@@ -174,56 +158,6 @@ export async function listAliases(call, signal) {
             active: alias.active,
         };
     });
-}
-
-/**
- * Validate a `models.list` page while tolerating optional `providers` and item `cost` across contracts versions.
- * @param {unknown} raw
- * @param {(input: unknown) => import("@plurnk/plurnk-contracts").ModelCatalogPage} assertPage
- * @returns {{ readonly catalog: ModelCatalogPage, readonly providers: readonly string[] }}
- */
-function parseModelCatalogResponse(raw, assertPage) {
-    if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
-        return { catalog: assertPage(raw), providers: [] };
-    }
-    const rec = /** @type {Record<string, unknown>} */ (raw);
-    const providers = Array.isArray(rec.providers)
-        ? rec.providers.filter((entry) => typeof entry === "string" && entry.length > 0)
-        : [];
-    /** @type {(ModelCatalogCost | undefined)[]} */
-    const itemCosts = [];
-    const strippedItems = Array.isArray(rec.items)
-        ? rec.items.map((item) => {
-            if (typeof item !== "object" || item === null || Array.isArray(item)) {
-                itemCosts.push(undefined);
-                return item;
-            }
-            const itemRec = /** @type {Record<string, unknown>} */ (item);
-            itemCosts.push(parseOptionalModelCost(itemRec.cost));
-            if (!Object.hasOwn(itemRec, "cost")) return itemRec;
-            const { cost: _cost, ...rest } = itemRec;
-            return rest;
-        })
-        : rec.items;
-    const core = {
-        items: strippedItems,
-        offset: rec.offset,
-        total: rec.total,
-        ...(rec.nextOffset !== undefined ? { nextOffset: rec.nextOffset } : {}),
-    };
-    const validated = assertPage(core);
-    /** @type {ModelCatalogEntry[]} */
-    const items = validated.items.map((entry, idx) => {
-        const cost = itemCosts[idx];
-        return cost === undefined ? entry : { ...entry, cost };
-    });
-    return {
-        catalog: {
-            ...validated,
-            items,
-        },
-        providers,
-    };
 }
 
 /**
@@ -277,7 +211,8 @@ export async function listModels(call, search = "", options = {}) {
             || alias.alias.toLowerCase().includes(needle)
             || `${alias.provider}/${alias.model}`.toLowerCase().includes(needle);
     });
-    const { catalog, providers } = parseModelCatalogResponse(rawCatalog, (v) => Validator.assertModelCatalogPage(v));
+    const catalog = Validator.assertModelCatalogPage(rawCatalog);
+    const providers = catalog.providers ?? [];
     return { aliases, catalog, providers };
 }
 
@@ -515,8 +450,8 @@ export function createModelSearchCache(call) {
             availability: "configured",
             limit,
         }, options.signal);
-        const { catalog: page, providers } = parseModelCatalogResponse(raw, (v) => Validator.assertModelCatalogPage(v));
-        recordProviders(providers);
+        const page = Validator.assertModelCatalogPage(raw);
+        recordProviders(page.providers ?? []);
         recordCatalogItems(page.items);
         if (catalogPages.size >= MODEL_SEARCH_CACHE_MAX) {
             const oldestKey = catalogPages.keys().next().value;
@@ -679,42 +614,27 @@ export async function sessionModel(call, selector, effort) {
         : activeProviderRoute(plurnk?.providers, Validator.assertModelRoute);
 }
 
-/** @param {unknown} options @returns {Record<string, unknown>[]} */
-export function flattenSelectOptions(options) {
-    if (!Array.isArray(options)) return [];
-    return options.flatMap((entry) => {
-        if (typeof entry !== "object" || entry === null || Array.isArray(entry)) return [];
-        const rec = /** @type {Record<string, unknown>} */ (entry);
-        if (Array.isArray(rec.options)) {
-            return rec.options.filter((item) => typeof item === "object" && item !== null && !Array.isArray(item));
-        }
-        return [rec];
-    });
-}
-
 /** @param {Action} call @param {string} [selection] */
 export async function sessionEffort(call, selection) {
     const { Validator } = await import("@plurnk/plurnk-contracts");
-    const response = /** @type {{configOptions?: Array<{configId?: string, currentValue?: unknown, options?: unknown}>, _meta?: {plurnk?: {status?: Record<string, unknown>, providers?: unknown}}}} */ (
+    const response = /** @type {{configOptions?: unknown, _meta?: {plurnk?: {status?: Record<string, unknown>, providers?: unknown}}}} */ (
         await call(
             selection === undefined ? "session/resume" : "session/set_config_option",
             selection === undefined ? { replayFrom: null } : { configId: "thought_level", value: selection },
         )
     );
-    const thought = Array.isArray(response?.configOptions)
-        ? response.configOptions.find((option) => option?.configId === "thought_level")
-        : undefined;
     const status = response?._meta?.plurnk?.status;
     if (!Array.isArray(response?.configOptions) || !status || !Object.hasOwn(status, "model")) {
         throw new Error("Effort result is invalid.");
     }
+    const { thoughtLevel } = readSessionConfigOptions(response.configOptions);
     const model = status.model !== null
         ? Validator.assertModelRoute(status.model)
         : activeProviderRoute(response?._meta?.plurnk?.providers, Validator.assertModelRoute);
-    const supported = thought && model !== null
-        ? flattenSelectOptions(thought.options).map((option) => Validator.assertEffort(option.value))
+    const supported = thoughtLevel && model !== null
+        ? thoughtLevel.options.map((option) => Validator.assertEffort(option.value))
         : [];
-    const rawEffort = model?.effort ?? (typeof thought?.currentValue === "string" && thought.currentValue ? thought.currentValue : undefined);
+    const rawEffort = model?.effort ?? (typeof thoughtLevel?.currentValue === "string" && thoughtLevel.currentValue ? thoughtLevel.currentValue : undefined);
     if (model === null || rawEffort === undefined) {
         return { effort: null, source: "default", supported };
     }
@@ -885,6 +805,7 @@ export function unsetSessionConfig(call, key) {
  *   readonly editable: boolean,
  *   readonly shadows?: { readonly origin: string, readonly source: string, readonly value: string },
  * }} ConfigEntryView
+ * @typedef {ReadonlyMap<string, ConfigEntryView> & { readonly allowlist: ReadonlySet<string> }} ConfigEntryMap
  */
 
 /**
@@ -893,7 +814,7 @@ export function unsetSessionConfig(call, key) {
  * @param {Action} call
  * @param {"service" | "workspace" | "session"} scope
  * @param {AbortSignal} [signal]
- * @returns {Promise<ReadonlyMap<string, ConfigEntryView> | null>}
+ * @returns {Promise<ConfigEntryMap | null>}
  */
 export async function listConfigEntries(call, scope, signal) {
     let raw;
@@ -907,6 +828,9 @@ export async function listConfigEntries(call, scope, signal) {
     if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return null;
     const rec = /** @type {Record<string, unknown>} */ (raw);
     if (!Array.isArray(rec.entries)) return null;
+    const allowlist = new Set(
+        Array.isArray(rec.allowlist) ? rec.allowlist.filter(/** @returns {k is string} */ (k) => typeof k === "string" && k.length > 0) : [],
+    );
     /** @type {Map<string, ConfigEntryView>} */
     const out = new Map();
     for (const item of rec.entries) {
@@ -936,7 +860,7 @@ export async function listConfigEntries(call, scope, signal) {
             ...(shadows === undefined ? {} : { shadows }),
         });
     }
-    return out;
+    return Object.assign(out, { allowlist });
 }
 
 /**
@@ -966,7 +890,7 @@ export function formatConfigOrigin(entry, scope) {
 
 /** @param {Action} call @param {"persona" | "child" | "mode"} configId @param {string} [selection] */
 export async function sessionConfigOption(call, configId, selection) {
-    const response = /** @type {{configOptions?: Array<{configId?: string, currentValue?: unknown, options?: unknown}>}} */ (
+    const response = /** @type {{configOptions?: unknown}} */ (
         await call(
             selection === undefined ? "session/options" : "session/set_config_option",
             selection === undefined ? {} : { configId, value: selection },
@@ -975,9 +899,11 @@ export async function sessionConfigOption(call, configId, selection) {
     if (!Array.isArray(response?.configOptions)) {
         throw new Error("Configuration options result is invalid.");
     }
-    const option = response.configOptions.find((entry) => entry?.configId === configId);
+    const parsed = readSessionConfigOptions(response.configOptions);
+    const option = parsed.byId.get(configId);
     const currentValue = typeof option?.currentValue === "string" ? option.currentValue : "";
-    const supported = flattenSelectOptions(option?.options)
-        .flatMap((item) => typeof item.value === "string" && item.value ? [item.value] : []);
+    const supported = option
+        ? flattenConfigSelectOptions(option.options).map((item) => item.value).filter(Boolean)
+        : [];
     return { currentValue, supported };
 }

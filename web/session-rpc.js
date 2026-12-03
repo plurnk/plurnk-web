@@ -183,6 +183,7 @@ export async function probeWebSocketAuthFailure({
  *     readonly setConfigOption: unknown,
  *     readonly resume: unknown,
  *     readonly fork: unknown,
+ *     readonly options: unknown,
  *     readonly cancel: unknown,
  *     readonly list: unknown,
  *     readonly setTitle: unknown,
@@ -194,70 +195,103 @@ export async function probeWebSocketAuthFailure({
  * }} agentMethods
  * @param {{
  *   readonly sessionId: string | null,
+ *   readonly targetSessionId?: string,
  *   readonly actionKind: string,
  *   readonly actionParams: Record<string, unknown>,
  *   readonly workspace?: string,
+ *   readonly workspaceId?: number,
  *   readonly projectRoot?: string,
+ *   readonly resumeLinks?: boolean,
  * }} options
  * @returns {Promise<unknown>}
  */
 export async function executeAgentAction(agentRpc, agentMethods, {
     sessionId,
+    targetSessionId,
     actionKind,
     actionParams,
     workspace,
+    workspaceId,
     projectRoot,
+    resumeLinks = false,
 }) {
+    const resolvedTargetId = targetSessionId !== undefined && targetSessionId !== ""
+        ? targetSessionId
+        : (typeof actionParams.sessionId === "string" && actionParams.sessionId ? actionParams.sessionId : (sessionId || "session1"));
     if (actionKind === "session/new") {
+        const rawMeta = isRecord(actionParams._meta) ? actionParams._meta : undefined;
+        const extraPlurnk = {
+            ...(sessionId ? { session: sessionId } : {}),
+            ...(workspace ? { workspace } : {}),
+            ...(projectRoot !== undefined ? { projectRoot } : {}),
+        };
+        const mergedMeta = rawMeta
+            ? (Object.keys(extraPlurnk).length > 0
+                ? { ...rawMeta, plurnk: { ...(isRecord(rawMeta.plurnk) ? rawMeta.plurnk : {}), ...extraPlurnk } }
+                : rawMeta)
+            : (Object.keys(extraPlurnk).length > 0 ? { plurnk: extraPlurnk } : undefined);
         return await agentRpc.request(agentMethods.session.new, {
-            cwd: "/",
-            _meta: {
-                plurnk: {
-                    ...(sessionId ? { session: sessionId } : {}),
-                    ...(workspace ? { workspace } : {}),
-                    ...(projectRoot !== undefined ? { projectRoot } : {}),
-                },
-            },
+            cwd: typeof actionParams.cwd === "string" && actionParams.cwd ? actionParams.cwd : "/",
+            ...(mergedMeta ? { _meta: mergedMeta } : {}),
+        });
+    }
+    if (actionKind === "session/options") {
+        return await agentRpc.request(agentMethods.session.options, {
+            cwd: typeof actionParams.cwd === "string" && actionParams.cwd ? actionParams.cwd : "/",
+            ...(sessionId ? { sessionId } : {}),
+            ...(typeof workspaceId === "number" ? { _meta: { plurnk: { workspaceId } } } : {}),
         });
     }
     if (actionKind === "session/set_config_option") {
         const configId = String(actionParams.configId ?? "");
-        const value = String(actionParams.value ?? "");
-        return await agentRpc.request(agentMethods.session.setConfigOption, {
-            sessionId: sessionId ?? "session1",
-            type: "id",
-            configId,
-            value,
-            _meta: {
-                plurnk: {
-                    ...(workspace ? { workspace } : {}),
-                    ...(projectRoot !== undefined ? { projectRoot } : {}),
+        const extraMeta = workspace || projectRoot !== undefined
+            ? {
+                _meta: {
+                    plurnk: {
+                        ...(workspace ? { workspace } : {}),
+                        ...(projectRoot !== undefined ? { projectRoot } : {}),
+                    },
                 },
-            },
+            }
+            : {};
+        return await agentRpc.request(agentMethods.session.setConfigOption, {
+            sessionId: sessionId || "session1",
+            ...(typeof actionParams.value === "boolean"
+                ? { type: "boolean", configId, value: actionParams.value }
+                : { type: "id", configId, value: String(actionParams.value ?? "") }),
+            ...extraMeta,
         });
     }
     if (actionKind === "session/resume") {
+        const paramPlurnk = isRecord(actionParams._meta) && isRecord(actionParams._meta.plurnk)
+            ? actionParams._meta.plurnk
+            : {};
         return await agentRpc.request(agentMethods.session.resume, {
-            sessionId: sessionId ?? "session1",
+            sessionId: sessionId || "session1",
             cwd: "/",
-            ...(actionParams.replayFrom !== undefined ? { replayFrom: actionParams.replayFrom } : {}),
+            ...(resumeLinks ? { replayFrom: null, ...actionParams } : (actionParams.replayFrom !== undefined ? { replayFrom: actionParams.replayFrom } : {})),
             _meta: {
                 plurnk: {
                     control: false,
+                    ...(resumeLinks ? { reasoning: "link", bodies: "link" } : {}),
                     ...(workspace ? { workspace } : {}),
                     ...(projectRoot !== undefined ? { projectRoot } : {}),
+                    ...paramPlurnk,
                 },
             },
         });
     }
     if (actionKind === "session/fork") {
         return await agentRpc.request(agentMethods.session.fork, {
-            sessionId: sessionId ?? "session1",
-            cwd: "/",
-            ...(typeof actionParams.name === "string" ? { title: actionParams.name } : {}),
+            sessionId: sessionId || "session1",
+            cwd: typeof actionParams.cwd === "string" && actionParams.cwd ? actionParams.cwd : "/",
+            ...(typeof actionParams.cursorId === "string" && actionParams.cursorId ? { cursorId: actionParams.cursorId } : {}),
+            ...(typeof actionParams.name === "string" && !resumeLinks ? { title: actionParams.name } : {}),
             _meta: {
                 plurnk: {
-                    ...(typeof actionParams.name === "string" ? { sessionName: actionParams.name, name: actionParams.name } : {}),
+                    ...(typeof actionParams.name === "string" && actionParams.name
+                        ? { sessionName: actionParams.name, ...(!resumeLinks ? { name: actionParams.name } : {}) }
+                        : {}),
                     ...(workspace ? { workspace } : {}),
                     ...(projectRoot !== undefined ? { projectRoot } : {}),
                 },
@@ -266,7 +300,7 @@ export async function executeAgentAction(agentRpc, agentMethods, {
     }
     if (actionKind === "session/cancel") {
         await agentRpc.notify(agentMethods.session.cancel, {
-            sessionId: sessionId ?? "session1",
+            sessionId: sessionId || "session1",
             ...(typeof actionParams.reason === "string"
                 ? { _meta: { plurnk: { reason: actionParams.reason } } }
                 : {}),
@@ -275,7 +309,7 @@ export async function executeAgentAction(agentRpc, agentMethods, {
     }
     if (actionKind === "session/list") {
         return await agentRpc.request(agentMethods.session.list, {
-            ...(typeof actionParams.cwd === "string" ? { cwd: actionParams.cwd } : {}),
+            ...(typeof actionParams.cwd === "string" && actionParams.cwd ? { cwd: actionParams.cwd } : {}),
             ...(actionParams.archived === "exclude" || actionParams.archived === "include" || actionParams.archived === "only"
                 ? { archived: actionParams.archived }
                 : {}),
@@ -284,24 +318,18 @@ export async function executeAgentAction(agentRpc, agentMethods, {
     }
     if (actionKind === "session/set_title") {
         return await agentRpc.request(agentMethods.session.setTitle, {
-            sessionId: typeof actionParams.sessionId === "string" ? actionParams.sessionId : (sessionId ?? "session1"),
+            sessionId: resolvedTargetId,
             title: String(actionParams.title ?? ""),
         });
     }
     if (actionKind === "session/archive") {
-        return await agentRpc.request(agentMethods.session.archive, {
-            sessionId: typeof actionParams.sessionId === "string" ? actionParams.sessionId : (sessionId ?? "session1"),
-        });
+        return await agentRpc.request(agentMethods.session.archive, { sessionId: resolvedTargetId });
     }
     if (actionKind === "session/unarchive") {
-        return await agentRpc.request(agentMethods.session.unarchive, {
-            sessionId: typeof actionParams.sessionId === "string" ? actionParams.sessionId : (sessionId ?? "session1"),
-        });
+        return await agentRpc.request(agentMethods.session.unarchive, { sessionId: resolvedTargetId });
     }
     if (actionKind === "session/delete") {
-        return await agentRpc.request(agentMethods.session.delete, {
-            sessionId: typeof actionParams.sessionId === "string" ? actionParams.sessionId : (sessionId ?? "session1"),
-        });
+        return await agentRpc.request(agentMethods.session.delete, { sessionId: resolvedTargetId });
     }
     if (actionKind === "providers/list") {
         return await agentRpc.request(agentMethods.providers.list, {});
@@ -310,6 +338,7 @@ export async function executeAgentAction(agentRpc, agentMethods, {
         kind: actionKind,
         params: actionParams,
         ...(sessionId ? { sessionId } : {}),
+        ...(typeof workspaceId === "number" ? { workspaceId } : {}),
         ...(workspace ? { workspace } : {}),
         ...(projectRoot !== undefined ? { projectRoot } : {}),
     });

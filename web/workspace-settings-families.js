@@ -1,5 +1,5 @@
 import { $, $$, on, the } from "on_the_money";
-import { EFFORTS } from "@plurnk/plurnk-contracts";
+import { EFFORTS, tokenizeSlashArgs } from "@plurnk/plurnk-contracts";
 import { resolveSettingsScope } from "../src/directory-addresses.js";
 import { attachModelCombobox } from "./combobox.js";
 import { createModelEffortSync } from "./effort-select.js";
@@ -7,9 +7,9 @@ import { daemonPolicy } from "./endpoints.js";
 import { populateEnvPanel } from "./env-panel.js";
 import {
     createModelSearchCache,
-    flattenSelectOptions,
     listConfigEntries,
     listModelProviders,
+    readSessionConfigOptions,
     sessionConfigOption,
     setServiceConfig,
     setSessionConfig,
@@ -219,7 +219,7 @@ const FAMILY_SAVE_SPECS = [
             const command = String(data.get("command") ?? "").trim();
             if (!command) throw new Error("Enter a server command.");
             const rawArgs = String(data.get("args") ?? "").trim();
-            const args = rawArgs ? rawArgs.split(/\s+/u) : [];
+            const args = rawArgs ? tokenizeSlashArgs(rawArgs) : [];
             const cwd = String(data.get("cwd") ?? "").trim();
             return {
                 label: alias,
@@ -390,6 +390,8 @@ export function mountFamilyAndEnvSections(article, {
     let lastEnvConfigEntries = null;
     /** @type {ReadonlySet<string>} */
     let lastEditableConfigKeys = new Set();
+    /** @type {ReadonlySet<string>} */
+    let lastConfigAllowlist = new Set();
     /** @type {ReadonlySet<string>} */
     let lastProviderCredentialKeys = new Set();
     let envFilterQuery = "";
@@ -663,7 +665,7 @@ export function mountFamilyAndEnvSections(article, {
         } catch (error) {
             const status = Reflect.get(Object(error), "status");
             if (status !== 404 && status !== 400 && status !== 501) {
-                if (signal.aborted) throw error;
+                throw error;
             }
         }
         mcpSecretsByServer = next;
@@ -710,16 +712,15 @@ export function mountFamilyAndEnvSections(article, {
             form.hidden = true;
             return;
         }
-        const personaOption = sessionRes.configOptions.find((entry) => isRecord(entry) && entry.configId === "persona");
-        const rawChoices = isRecord(personaOption) ? flattenSelectOptions(personaOption.options) : [];
+        const personaOption = readSessionConfigOptions(sessionRes.configOptions).persona;
+        const rawChoices = personaOption?.options ?? [];
         const choices = rawChoices.length > 0
-            ? rawChoices.flatMap((entry) => {
-                if (typeof entry.value !== "string" || typeof entry.name !== "string") return [];
-                const desc = typeof entry.description === "string" && entry.description.length > 0 ? ` — ${entry.description}` : "";
-                return [{ value: entry.value, label: `${entry.name}${desc}` }];
+            ? rawChoices.map((entry) => {
+                const desc = entry.description ? ` — ${entry.description}` : "";
+                return { value: entry.value, label: `${entry.name}${desc}` };
             })
             : [{ value: "none", label: "None (default)" }];
-        const current = isRecord(personaOption) && typeof personaOption.currentValue === "string" && personaOption.currentValue
+        const current = typeof personaOption?.currentValue === "string" && personaOption.currentValue
             ? personaOption.currentValue
             : "none";
         $.cloneEach(select, "#setting-option", choices, (optEl, choice) => {
@@ -732,6 +733,7 @@ export function mountFamilyAndEnvSections(article, {
 
     /** @param {WorkspaceFamily} family */
     async function loadFamilySection(family) {
+        applyDaemonPolicy(daemonPolicy());
         const scope = resolvedScopeFor(family);
         const ctx = getContext();
         listLookups.get(family)?.abort();
@@ -787,6 +789,35 @@ export function mountFamilyAndEnvSections(article, {
         }
     }
 
+    /**
+     * Paginate `${scope}.env.list` across all pages so large environments never truncate at page 1.
+     * @param {FamilyScope} scope
+     * @param {AbortSignal} signal
+     */
+    async function fetchAllEnvDefinitions(scope, signal) {
+        /** @type {unknown[]} */
+        const definitions = [];
+        let offset = 0;
+        /** @type {Record<string, unknown> | null} */
+        let firstPage = null;
+        for (let page = 0; page < 25; page += 1) {
+            const raw = await invoke(
+                `${scope}.env.list`,
+                { limit: 100, ...(offset > 0 ? { offset } : {}) },
+                { requireSession: scope === "session", signal },
+            );
+            if (!isRecord(raw)) return raw;
+            if (firstPage === null) firstPage = raw;
+            if (Array.isArray(raw.definitions)) {
+                definitions.push(...raw.definitions);
+            }
+            const nextOffset = typeof raw.nextOffset === "number" && raw.nextOffset > offset ? raw.nextOffset : undefined;
+            if (nextOffset === undefined) break;
+            offset = nextOffset;
+        }
+        return firstPage ? { ...firstPage, definitions } : { definitions };
+    }
+
     async function loadEnvSection() {
         const scope = resolvedScopeFor("env");
         const ctx = getContext();
@@ -803,10 +834,7 @@ export function mountFamilyAndEnvSections(article, {
                 invoke(kind, params, { requireSession: true, signal: sig });
 
             const [res, svcCfg, wsCfg, sessCfg, providers] = await Promise.all([
-                invoke(`${scope}.env.list`, { limit: 100 }, {
-                    requireSession: scope === "session",
-                    signal: req.signal,
-                }),
+                fetchAllEnvDefinitions(scope, req.signal),
                 scope === "service" || includeReadOnly
                     ? listConfigEntries(callCfg, "service", req.signal)
                     : Promise.resolve(null),
@@ -817,7 +845,7 @@ export function mountFamilyAndEnvSections(article, {
                     ? listConfigEntries(callSessionCfg, "session", req.signal)
                     : Promise.resolve(null),
                 scope === "service"
-                    ? listModelProviders(callCfg, req.signal).catch(() => null)
+                    ? listModelProviders(callCfg, req.signal)
                     : Promise.resolve(null),
             ]);
             if (req.signal.aborted || ctx.signal.aborted) return;
@@ -826,6 +854,9 @@ export function mountFamilyAndEnvSections(article, {
             let mergedCfg = null;
             /** @type {Set<string>} */
             const editableKeys = new Set();
+            const activeCfg = scope === "session" ? sessCfg : scope === "workspace" ? wsCfg : svcCfg;
+            /** @type {Set<string>} */
+            const allowlist = new Set(activeCfg?.allowlist ?? []);
 
             if (scope === "service") {
                 if (svcCfg !== null) {
@@ -886,6 +917,7 @@ export function mountFamilyAndEnvSections(article, {
             lastEnvRes = res;
             lastEnvConfigEntries = mergedCfg;
             lastEditableConfigKeys = editableKeys;
+            lastConfigAllowlist = allowlist;
             lastProviderCredentialKeys = credKeys;
             loadedReadOnlyScope = includeReadOnly || scope === "service" ? scope : null;
             rerenderEnvPanel(false);
@@ -1282,8 +1314,10 @@ export function mountFamilyAndEnvSections(article, {
         const value = valueInput.value;
         const targetScope = resolvedScopeFor("env");
         const isConfigWrite = alias.startsWith("PLURNK_")
+            || alias.startsWith("OTEL_")
+            || lastConfigAllowlist.has(alias)
             || lastEditableConfigKeys.has(alias)
-            || (targetScope === "service" && (alias === "TZ" || alias === "OPENAI_BASE_URL" || lastProviderCredentialKeys.has(alias)));
+            || (targetScope === "service" && lastProviderCredentialKeys.has(alias));
         void runMutation(async () => {
             if (isConfigWrite) {
                 const callTarget = (/** @type {string} */ action, /** @type {Record<string, unknown>} */ params = {}) =>
@@ -1318,7 +1352,12 @@ export function mountFamilyAndEnvSections(article, {
             const knownEntry = lastEnvConfigEntries?.get(trimmed);
             const nonSecret = knownEntry !== undefined
                 ? !knownEntry.secret
-                : (trimmed.startsWith("PLURNK_") && !trimmed.includes("_SECRET") && !trimmed.endsWith("_BEARER"));
+                : ((trimmed.startsWith("PLURNK_") || trimmed.startsWith("OTEL_"))
+                    && !trimmed.includes("_SECRET")
+                    && !trimmed.includes("_TOKEN")
+                    && !trimmed.endsWith("_KEY")
+                    && !trimmed.endsWith("_BEARER")
+                    && !trimmed.includes("HEADERS"));
             valueInput.type = nonSecret ? "text" : "password";
         }
     });
@@ -1345,14 +1384,20 @@ export function mountFamilyAndEnvSections(article, {
     function applyDaemonPolicy(policy) {
         const projectRootMode = policy?.projectRoot ?? "unrestricted";
         const hasProjectRoot = getContext().hasProjectRoot;
-        const localUsable = projectRootMode !== "none" && !(projectRootMode === "confined" && hasProjectRoot === false);
+        const mcpScope = resolvedScopeFor("mcp");
+        const skillsScope = resolvedScopeFor("skills");
+        const personasScope = resolvedScopeFor("personas");
+        const skillsLocalUsable = projectRootMode !== "none" && !(skillsScope !== "service" && projectRootMode === "confined" && hasProjectRoot === false);
+        const personasLocalUsable = projectRootMode !== "none" && !(personasScope !== "service" && projectRootMode === "confined" && hasProjectRoot === false);
 
-        // 1. MCP transport allowlist & publicOnly posture
+        // 1. MCP transport allowlist & publicOnly posture (workspaceTransports governs workspace scope only)
         const mcpDisclosure = $(article, 'details[data-family-disclosure="mcp"]');
         const mcpForm = $(article, "form[data-mcp-save-form]");
         const transportSelect = mcpForm ? $(mcpForm, 'select[name="transport"]') : null;
         const mcpHttpNote = $(article, '[data-policy-note="mcp-http"]');
-        const allowedTransports = policy?.mcp ? policy.mcp.workspaceTransports : /** @type {const} */ (["stdio", "streamable-http"]);
+        const allowedTransports = mcpScope !== "service" && policy?.mcp
+            ? policy.mcp.workspaceTransports
+            : /** @type {const} */ (["stdio", "streamable-http"]);
         if (allowedTransports.length === 0) {
             if (mcpDisclosure instanceof HTMLDetailsElement) {
                 mcpDisclosure.hidden = true;
@@ -1375,7 +1420,7 @@ export function mountFamilyAndEnvSections(article, {
             }
         }
         if (mcpHttpNote instanceof HTMLElement) {
-            const publicOnly = policy?.mcp?.publicOnly === true;
+            const publicOnly = mcpScope !== "service" && policy?.mcp?.publicOnly === true;
             mcpHttpNote.hidden = !publicOnly;
             mcpHttpNote.textContent = publicOnly
                 ? "Public HTTP(S) endpoints only (private and loopback addresses are refused)."
@@ -1383,8 +1428,10 @@ export function mountFamilyAndEnvSections(article, {
         }
 
         // 2. Skills source allowlist, publicOnly posture, and projectRoot local containment
-        const admittedSources = policy?.skills ? policy.skills.workspaceSources : /** @type {const} */ (["mcp", "git", "local"]);
-        const usableSources = admittedSources.filter((kind) => kind !== "local" || localUsable);
+        const admittedSources = skillsScope !== "service" && policy?.skills
+            ? policy.skills.workspaceSources
+            : /** @type {const} */ (["mcp", "git", "local"]);
+        const usableSources = admittedSources.filter((kind) => kind !== "local" || skillsLocalUsable);
         const skillsDisclosure = $(article, 'details[data-family-disclosure="skills"]');
         const skillsNote = $(article, '[data-policy-note="skills"]');
         const skillsDiscoverSource = $(article, '[data-family-discover-form][data-family="skills"] input[name="source"]');
@@ -1400,19 +1447,20 @@ export function mountFamilyAndEnvSections(article, {
             const allowGit = usableSources.includes("git");
             const allowLocal = usableSources.includes("local");
             const allowMcp = usableSources.includes("mcp");
-            const publicOnly = policy?.skills?.publicOnly === true;
+            const publicOnly = skillsScope !== "service" && policy?.skills?.publicOnly === true;
+            const confinedWorkspace = skillsScope !== "service" && projectRootMode === "confined";
             if (skillsSaveRef instanceof HTMLInputElement) {
                 skillsSaveRef.hidden = !allowGit;
                 if (!allowGit) skillsSaveRef.value = "";
             }
-            const defaultUnrestricted = allowGit && allowLocal && allowMcp && projectRootMode === "unrestricted" && !publicOnly;
+            const defaultUnrestricted = allowGit && allowLocal && allowMcp && !confinedWorkspace && !publicOnly;
             if (skillsDiscoverSource instanceof HTMLInputElement) {
                 if (defaultUnrestricted) {
                     skillsDiscoverSource.placeholder = "Git URL, folder, archive, or server:///skills";
                 } else {
                     const parts = [
                         ...(allowGit ? [publicOnly ? "https://git.example/skills.git" : "Git URL"] : []),
-                        ...(allowLocal ? [projectRootMode === "confined" ? "./skills/my-skill" : "folder or archive"] : []),
+                        ...(allowLocal ? [confinedWorkspace ? "./skills/my-skill" : "folder or archive"] : []),
                         ...(allowMcp ? ["server:///skills"] : []),
                     ];
                     skillsDiscoverSource.placeholder = parts.join(" or ");
@@ -1424,7 +1472,7 @@ export function mountFamilyAndEnvSections(article, {
                 } else {
                     const parts = [
                         ...(allowGit ? ["https://git.example/skills.git"] : []),
-                        ...(allowLocal ? [projectRootMode === "confined" ? "./skills/my-skill" : "/path/to/skill"] : []),
+                        ...(allowLocal ? [confinedWorkspace ? "./skills/my-skill" : "/path/to/skill"] : []),
                         ...(allowMcp ? ["server:///skills"] : []),
                     ];
                     skillsSaveSource.placeholder = parts.join(" or ");
@@ -1436,12 +1484,12 @@ export function mountFamilyAndEnvSections(article, {
                 if (allowGit && publicOnly) {
                     notes.push("Public HTTPS Git sources only.");
                 }
-                if (allowLocal && projectRootMode === "confined") {
+                if (allowLocal && confinedWorkspace) {
                     notes.push("Local paths must stay inside this workspace's project folder (archives disabled).");
                 } else if (!allowLocal && admittedSources.includes("local")) {
                     notes.push("Local filesystem skill sources are unavailable for this workspace.");
                 }
-                if (policy?.skills && usableSources.length < 3) {
+                if (skillsScope !== "service" && policy?.skills && usableSources.length < 3) {
                     notes.push(`Allowed skill sources: ${usableSources.join(", ")}.`);
                 }
                 skillsNote.hidden = notes.length === 0;
@@ -1455,7 +1503,8 @@ export function mountFamilyAndEnvSections(article, {
         const personaSourceOpt = personaModeSelect ? $(personaModeSelect, 'option[value="source"]') : null;
         const personaDiscoverSource = $(article, '[data-family-discover-form][data-family="personas"] input[name="source"]');
         const personaSourceNote = $(article, '[data-policy-note="personas-source"]');
-        if (!localUsable) {
+        const confinedPersonas = personasScope !== "service" && projectRootMode === "confined";
+        if (!personasLocalUsable) {
             if (personaSourceOpt instanceof HTMLOptionElement) {
                 personaSourceOpt.hidden = true;
                 personaSourceOpt.disabled = true;
@@ -1477,14 +1526,13 @@ export function mountFamilyAndEnvSections(article, {
             }
             if (personaDiscoverSource instanceof HTMLInputElement) {
                 personaDiscoverSource.hidden = false;
-                personaDiscoverSource.placeholder = projectRootMode === "confined"
+                personaDiscoverSource.placeholder = confinedPersonas
                     ? "Project-relative folder or file (optional)"
                     : "Directory or file path (optional)";
             }
             if (personaSourceNote instanceof HTMLElement) {
-                const confined = projectRootMode === "confined";
-                personaSourceNote.hidden = !confined;
-                personaSourceNote.textContent = confined
+                personaSourceNote.hidden = !confinedPersonas;
+                personaSourceNote.textContent = confinedPersonas
                     ? "Path must stay inside this workspace's project folder."
                     : "";
             }

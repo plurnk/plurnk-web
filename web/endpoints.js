@@ -209,6 +209,22 @@ export function webVersion() {
 }
 
 /**
+ * {§web-brand} Custom `PLURNK_WEB_ABOUT_LINKS` stamped on the HTML shell (`null` when using the default About links).
+ * @returns {readonly { readonly label: string, readonly url: string }[] | null}
+ */
+export function customAboutLinks() {
+    const raw = rootDataset()?.aboutLinks;
+    if (typeof raw !== "string" || raw.trim() === "") return null;
+    try {
+        const parsed = JSON.parse(raw);
+        if (!Array.isArray(parsed)) return null;
+        return parsed.filter((item) => isRecord(item) && typeof item.label === "string" && typeof item.url === "string");
+    } catch {
+        return null;
+    }
+}
+
+/**
  * {§web-brand} Configured brand application name stamped on `<html>` (`data-app-name`, default `"Plurnk"`).
  */
 export function appName() {

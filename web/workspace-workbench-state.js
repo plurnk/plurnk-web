@@ -1,4 +1,3 @@
-import { $, $$ } from "on_the_money";
 import managementAction from "./management-action.js";
 import { orderByReply } from "./session-selection.js";
 import { asSessionKind, asSessionOrigin, isRecord, lifecycleOfLoopStatus } from "./watch-store.js";
@@ -20,6 +19,19 @@ export { asSessionKind, isRecord };
  *   readonly archived: boolean,
  * }} WorkbenchSession
  */
+
+/** @type {WeakMap<Map<number, WorkbenchSession>, Map<number, Set<string>>>} */
+const openGatesByStore = new WeakMap();
+
+/** @param {Map<number, WorkbenchSession>} sessionsById */
+function getOpenGatesMap(sessionsById) {
+    let map = openGatesByStore.get(sessionsById);
+    if (!map) {
+        map = new Map();
+        openGatesByStore.set(sessionsById, map);
+    }
+    return map;
+}
 
 /**
  * {§web-workspace-tabs} Order every unarchived (`archived_at IS NULL`) model session by creation (`id ASC`)
@@ -75,34 +87,6 @@ export function selectInitialWorkbenchSession(allModelSessions, workspaceArchive
 }
 
 /**
- * @param {ParentNode} listRoot
- * @param {Map<number, WorkbenchSession>} sessionsById
- */
-export function hydrateSessionsFromTabList(listRoot, sessionsById) {
-    for (const item of $$(listRoot, ":scope > li[data-tab-id]")) {
-        if (!(item instanceof HTMLLIElement)) continue;
-        const idMatch = /^(\d+):(\d+)$/u.exec(item.dataset.tabId ?? "");
-        if (!idMatch) continue;
-        const id = Number(idMatch[2]);
-        const link = $(item, "a[data-tab-session]");
-        const name = link instanceof HTMLElement ? (link.dataset.tabSession ?? String(id)) : String(id);
-        const rawParent = item.dataset.parentId;
-        const parentSessionId = rawParent && /^\d+$/u.test(rawParent) ? Number(rawParent) : null;
-        const parentName = item.dataset.parentName ?? null;
-        const parentOrigin = item.dataset.parentOrigin ?? null;
-        const kind = asSessionKind(item.dataset.sessionKind) ?? (parentSessionId === null ? "root" : "work");
-        const lifecycle = $(item, "[data-lifecycle]")?.getAttribute("data-lifecycle") ?? "idle";
-        const rawGates = $(item, "[data-session-gates]")?.getAttribute("data-session-gates");
-        const gates = rawGates && /^\d+$/u.test(rawGates) ? Number(rawGates) : 0;
-        const title = item.dataset.sessionTitle ?? null;
-        const rawReply = item.dataset.replyId;
-        const replyId = rawReply && /^\d+$/u.test(rawReply) ? Number(rawReply) : null;
-        const archived = item.dataset.archived === "true";
-        sessionsById.set(id, { id, name, parentSessionId, parentName, parentOrigin, kind, lifecycle, gates, title, replyId, archived });
-    }
-}
-
-/**
  * {§web-directory-documents} Hydrate `sessionsById` from a single `/acp` `session/list` (`archived: "include"`) call for `workspaceName`.
  * @param {string} workspaceName
  * @param {AbortSignal} signal
@@ -116,6 +100,7 @@ export async function loadWorkbenchSessionsFromAcp(workspaceName, signal, sessio
 
     const rawOverviewSessions = isRecord(overviewRes) && Array.isArray(overviewRes.sessions) ? overviewRes.sessions : [];
     sessionsById.clear();
+    openGatesByStore.delete(sessionsById);
     for (const item of rawOverviewSessions) {
         if (!isRecord(item)) continue;
         const meta = isRecord(item._meta) && isRecord(item._meta.plurnk) ? item._meta.plurnk : null;
@@ -142,14 +127,16 @@ export async function loadWorkbenchSessionsFromAcp(workspaceName, signal, sessio
 }
 
 /**
- * {§web-workspace-tabs} Apply a live `/notifications/<workspace>` Watch SSE event to `sessionsById` and workspace metadata.
+ * {§web-workspace-tabs} Apply a live `/notifications` Watch SSE event to `sessionsById` and workspace metadata.
  * @param {unknown} raw
  * @param {{
  *   readonly workspaceId: number,
  *   readonly sessionsById: Map<number, WorkbenchSession>,
  *   readonly onWorkspaceRenamed: (name: string) => void,
+ *   readonly onWorkspaceArchived?: (archived: boolean) => void,
  *   readonly onWorkspaceDeleted?: () => void,
  *   readonly onWorkspaceMetaFromSession: (meta: { workspaceName?: string, projectRoot?: string | null, projectLabel?: string | null }) => void,
+ *   readonly onSessionArchived?: (id: number, existing: WorkbenchSession | undefined) => void,
  *   readonly onSessionDeleted: (id: number, existing: WorkbenchSession | undefined) => void,
  *   readonly onReconcileTabs: () => void,
  *   readonly onSyncHeaderPlace: () => void,
@@ -162,6 +149,7 @@ export function applyWorkbenchNotification(raw, ctx) {
     const notifWorkspaceId = typeof raw.workspaceId === "number" ? raw.workspaceId : null;
     const notifSessionId = typeof raw.sessionId === "number" ? raw.sessionId : null;
     const { workspaceId, sessionsById } = ctx;
+    const gatesBySession = getOpenGatesMap(sessionsById);
 
     switch (event) {
         case "notifications/snapshot": {
@@ -183,6 +171,33 @@ export function applyWorkbenchNotification(raw, ctx) {
                 });
             }
             const rawSessions = Array.isArray(data.sessions) ? data.sessions : [];
+            /** @type {Set<number>} */
+            const wsSessionIds = new Set();
+            for (const s of rawSessions) {
+                if (isRecord(s) && s.workspaceId === workspaceId && typeof s.id === "number") {
+                    wsSessionIds.add(s.id);
+                    gatesBySession.set(s.id, new Set());
+                }
+            }
+            const rawProposals = Array.isArray(data.proposals) ? data.proposals : [];
+            for (const p of rawProposals) {
+                if (!isRecord(p) || typeof p.sessionId !== "number" || typeof p.logEntryId !== "number") continue;
+                if (isRecord(p.disposition) && p.disposition.decision !== "review") continue;
+                if (wsSessionIds.has(p.sessionId) || notifWorkspaceId === workspaceId) {
+                    let set = gatesBySession.get(p.sessionId);
+                    if (!set) { set = new Set(); gatesBySession.set(p.sessionId, set); }
+                    set.add(`p:${p.logEntryId}`);
+                }
+            }
+            const rawInteractions = Array.isArray(data.interactions) ? data.interactions : [];
+            for (const i of rawInteractions) {
+                if (!isRecord(i) || typeof i.sessionId !== "number" || typeof i.interactionId !== "number") continue;
+                if (wsSessionIds.has(i.sessionId) || notifWorkspaceId === workspaceId) {
+                    let set = gatesBySession.get(i.sessionId);
+                    if (!set) { set = new Set(); gatesBySession.set(i.sessionId, set); }
+                    set.add(`i:${i.interactionId}`);
+                }
+            }
             let changed = false;
             for (const s of rawSessions) {
                 if (!isRecord(s) || s.workspaceId !== workspaceId || typeof s.id !== "number" || typeof s.name !== "string") {
@@ -193,7 +208,8 @@ export function applyWorkbenchNotification(raw, ctx) {
                 const title = typeof s.title === "string" && s.title.trim() !== "" ? s.title.trim() : (prev?.title ?? null);
                 const replyId = isRecord(s.reply) && typeof s.reply.id === "number" ? s.reply.id : (prev?.replyId ?? null);
                 const lifecycle = typeof s.lifecycle === "string" ? s.lifecycle : (prev?.lifecycle ?? "idle");
-                const gates = typeof s.gates === "number" ? s.gates : (prev?.gates ?? 0);
+                const trackedCount = gatesBySession.get(s.id)?.size ?? 0;
+                const reportedGates = typeof s.gates === "number" ? s.gates : (prev?.gates ?? 0);
                 sessionsById.set(s.id, {
                     id: s.id,
                     name: s.name,
@@ -202,7 +218,7 @@ export function applyWorkbenchNotification(raw, ctx) {
                     parentOrigin: asSessionOrigin(s.parentOrigin) ?? prev?.parentOrigin ?? null,
                     kind: asSessionKind(s.kind) ?? prev?.kind ?? (parentSessionId === null ? "root" : "work"),
                     lifecycle,
-                    gates,
+                    gates: Math.max(reportedGates, trackedCount),
                     title,
                     replyId,
                     archived: false,
@@ -227,6 +243,13 @@ export function applyWorkbenchNotification(raw, ctx) {
             ctx.onReconcileTabs();
             return;
         }
+        case "workspace/archived": {
+            const id = typeof data.id === "number" ? data.id : notifWorkspaceId;
+            if (id !== workspaceId) return;
+            const isArchived = data.archivedAt !== null && data.archivedAt !== undefined;
+            ctx.onWorkspaceArchived?.(isArchived);
+            return;
+        }
         case "workspace/deleted": {
             const id = typeof data.id === "number" ? data.id : notifWorkspaceId;
             if (id !== workspaceId) return;
@@ -249,6 +272,7 @@ export function applyWorkbenchNotification(raw, ctx) {
             const lifecycle = typeof data.lifecycle === "string" ? data.lifecycle : "idle";
             const title = typeof data.title === "string" && data.title.trim() !== "" ? data.title.trim() : null;
             const prev = sessionsById.get(id);
+            const trackedCount = gatesBySession.get(id)?.size ?? 0;
             sessionsById.set(id, {
                 id,
                 name: data.name,
@@ -257,7 +281,7 @@ export function applyWorkbenchNotification(raw, ctx) {
                 parentOrigin: parentSessionId === null ? null : (parentEntry !== undefined ? "model" : (prev?.parentOrigin ?? "_plurnk")),
                 kind,
                 lifecycle: prev?.lifecycle && prev.lifecycle !== "idle" ? prev.lifecycle : lifecycle,
-                gates: prev?.gates ?? 0,
+                gates: Math.max(prev?.gates ?? 0, trackedCount),
                 title: title ?? prev?.title ?? null,
                 replyId: prev?.replyId ?? null,
                 archived: false,
@@ -282,12 +306,18 @@ export function applyWorkbenchNotification(raw, ctx) {
             if (notifWorkspaceId !== workspaceId) return;
             const isArchived = data.archivedAt !== null && data.archivedAt !== undefined;
             const ids = Array.isArray(data.sessionIds) ? data.sessionIds : (typeof data.id === "number" ? [data.id] : []);
+            if (!isArchived && ids.some((sid) => typeof sid === "number" && !sessionsById.has(sid))) {
+                ctx.onResync();
+                return;
+            }
             let changed = false;
             for (const sid of ids) {
                 if (typeof sid !== "number") continue;
+                if (isArchived) gatesBySession.delete(sid);
                 const cur = sessionsById.get(sid);
+                if (isArchived) ctx.onSessionArchived?.(sid, cur);
                 if (cur && cur.archived !== isArchived) {
-                    sessionsById.set(sid, { ...cur, archived: isArchived });
+                    sessionsById.set(sid, { ...cur, archived: isArchived, ...(isArchived ? { gates: 0 } : {}) });
                     changed = true;
                 }
             }
@@ -300,6 +330,7 @@ export function applyWorkbenchNotification(raw, ctx) {
             let changed = false;
             for (const sid of ids) {
                 if (typeof sid !== "number") continue;
+                gatesBySession.delete(sid);
                 const existing = sessionsById.get(sid);
                 ctx.onSessionDeleted(sid, existing);
                 if (sessionsById.delete(sid)) {
@@ -322,11 +353,24 @@ export function applyWorkbenchNotification(raw, ctx) {
         }
         case "loop/proposal":
         case "loop/interaction": {
-            if (notifWorkspaceId !== workspaceId || notifSessionId === null) return;
+            const sid = typeof data.sessionId === "number" ? data.sessionId : notifSessionId;
+            if (notifWorkspaceId !== workspaceId || sid === null) return;
             if (event === "loop/proposal" && isRecord(data.disposition) && data.disposition.decision !== "review") return;
-            const cur = sessionsById.get(notifSessionId);
+            const gateId = event === "loop/proposal"
+                ? (typeof data.logEntryId === "number" ? `p:${data.logEntryId}` : null)
+                : (typeof data.interactionId === "number" ? `i:${data.interactionId}` : null);
+            let gateSet = gatesBySession.get(sid);
+            if (gateId !== null) {
+                if (!gateSet) {
+                    gateSet = new Set();
+                    gatesBySession.set(sid, gateSet);
+                }
+                gateSet.add(gateId);
+            }
+            const cur = sessionsById.get(sid);
             if (!cur) return;
-            sessionsById.set(notifSessionId, { ...cur, lifecycle: "running", gates: cur.gates + 1 });
+            const nextGates = gateSet ? Math.max(gateSet.size, gateId === null ? cur.gates + 1 : gateSet.size) : cur.gates + 1;
+            sessionsById.set(sid, { ...cur, lifecycle: "running", gates: nextGates });
             ctx.onReconcileTabs();
             return;
         }
@@ -335,6 +379,19 @@ export function applyWorkbenchNotification(raw, ctx) {
             const sid = typeof data.sessionId === "number" ? data.sessionId : notifSessionId;
             if (sid === null) return;
             const cur = sessionsById.get(sid);
+            const gateId = data.kind === "proposal" && typeof data.logEntryId === "number"
+                ? `p:${data.logEntryId}`
+                : data.kind === "interaction" && typeof data.interactionId === "number"
+                    ? `i:${data.interactionId}`
+                    : null;
+            const gateSet = gatesBySession.get(sid);
+            if (gateSet !== undefined) {
+                if (gateId !== null && !gateSet.delete(gateId)) return;
+                if (!cur || cur.gates === gateSet.size) return;
+                sessionsById.set(sid, { ...cur, gates: gateSet.size });
+                ctx.onReconcileTabs();
+                return;
+            }
             if (!cur || cur.gates <= 0) return;
             sessionsById.set(sid, { ...cur, gates: Math.max(0, cur.gates - 1) });
             ctx.onReconcileTabs();
@@ -345,9 +402,31 @@ export function applyWorkbenchNotification(raw, ctx) {
             if (notifWorkspaceId !== workspaceId) return;
             const sid = typeof data.sessionId === "number" ? data.sessionId : notifSessionId;
             if (sid === null) return;
-            const cur = sessionsById.get(sid);
-            if (!cur) return;
             const lifecycle = event === "loop/parked" ? "parked" : "running";
+            const cur = sessionsById.get(sid);
+            if (!cur) {
+                if (event === "loop/started" && isRecord(data.session)) {
+                    const snap = data.session;
+                    if (typeof snap.name !== "string") return;
+                    const parentSessionId = typeof snap.parentSessionId === "number" ? snap.parentSessionId : null;
+                    const trackedCount = gatesBySession.get(sid)?.size ?? 0;
+                    sessionsById.set(sid, {
+                        id: sid,
+                        name: snap.name,
+                        parentSessionId,
+                        parentName: typeof snap.parentName === "string" ? snap.parentName : null,
+                        parentOrigin: asSessionOrigin(snap.parentOrigin),
+                        kind: asSessionKind(snap.kind) ?? (parentSessionId === null ? "root" : "work"),
+                        lifecycle: "running",
+                        gates: Math.max(typeof snap.gates === "number" ? snap.gates : 0, trackedCount),
+                        title: typeof snap.title === "string" && snap.title.trim() !== "" ? snap.title.trim() : null,
+                        replyId: isRecord(snap.reply) && typeof snap.reply.id === "number" ? snap.reply.id : null,
+                        archived: false,
+                    });
+                    ctx.onReconcileTabs();
+                }
+                return;
+            }
             if (cur.lifecycle !== lifecycle) {
                 sessionsById.set(sid, { ...cur, lifecycle });
                 ctx.onReconcileTabs();
@@ -358,6 +437,7 @@ export function applyWorkbenchNotification(raw, ctx) {
             if (notifWorkspaceId !== workspaceId) return;
             const sid = typeof data.sessionId === "number" ? data.sessionId : notifSessionId;
             if (sid === null) return;
+            gatesBySession.delete(sid);
             const cur = sessionsById.get(sid);
             if (!cur) return;
             const status = isRecord(data.result) && typeof data.result.status === "number" ? data.result.status : 200;

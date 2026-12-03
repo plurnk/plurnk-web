@@ -346,14 +346,46 @@ test("{§web-oidc} PKCE S256 challenge, protected-resource discovery, callback c
     assert.equal(seenUrls.filter((u) => u.endsWith("/token")).length, 2, "concurrent refreshes share a single token request");
     assert.deepEqual(await accessHeaders(), { Authorization: "Bearer header.refreshed-jwt.sig" });
 
-    // 4. Mismatched callback state is rejected cleanly without touching localStorage grant
+    // 4. Mismatched callback state is rejected cleanly without touching localStorage grant or reflecting spoofed error_description
     clearOidcState();
     env.sessionStorage.setItem(OIDC_PKCE_KEY, JSON.stringify({ ...savedPkce, state: "expected-state" }));
-    globalThis.location.search = "?code=abc&state=wrong-state";
-    const badState = await completeOidcCallback();
-    assert.equal(badState.ok, false);
+    globalThis.location.search = "?error=access_denied&error_description=Spoofed+attacker+text&state=wrong-state";
+    const spoofedError = await completeOidcCallback();
+    assert.equal(spoofedError.ok, false);
+    assert.match(spoofedError.message, /Sign-in state did not match/u);
     assert.equal(env.sessionStorage.getItem(OIDC_PKCE_KEY), null);
     assert.equal(env.localStorage.getItem(OIDC_GRANT_KEY), null);
+
+    // State-verified IdP error surfaces error_description cleanly
+    env.sessionStorage.setItem(OIDC_PKCE_KEY, JSON.stringify({ ...savedPkce, state: "expected-state" }));
+    globalThis.location.search = "?error=access_denied&error_description=User+cancelled+consent&state=expected-state";
+    const verifiedError = await completeOidcCallback();
+    assert.deepEqual(verifiedError, { ok: false, message: "User cancelled consent" });
+
+    // Discovery rejects mismatched meta.issuer, javascript: endpoints, and cross-origin redirect_uri
+    assert.deepEqual(await recoverFromUnauthorized({
+        redirectOnDiscovery: true,
+        fetchImpl: async (url) => String(url).endsWith("/oauth-protected-resource")
+            ? Response.json({ authorization_servers: ["http://127.0.0.1:4300"] })
+            : Response.json({
+                issuer: "https://spoofed.example",
+                authorization_endpoint: "http://127.0.0.1:4300/authorize",
+                token_endpoint: "http://127.0.0.1:4300/token",
+            }),
+    }), { status: "unavailable" });
+    assert.deepEqual(await recoverFromUnauthorized({
+        redirectOnDiscovery: true,
+        fetchImpl: async (url) => String(url).endsWith("/oauth-protected-resource")
+            ? Response.json({
+                authorization_servers: ["http://127.0.0.1:4300"],
+                redirect_uri: "https://evil.example/auth/callback",
+            })
+            : Response.json({
+                issuer: "http://127.0.0.1:4300",
+                authorization_endpoint: "http://127.0.0.1:4300/authorize",
+                token_endpoint: "http://127.0.0.1:4300/token",
+            }),
+    }), { status: "unavailable" });
 
     // 5. signOut clears grant + PKCE state and navigates to "/"
     writeOidcGrant({

@@ -3,6 +3,7 @@ import { STATUS_CODES } from "node:http";
 import {
     BUG_REPORT_URL,
     BUILTIN_SETTINGS_SECTIONS,
+    DEFAULT_ABOUT_LINKS,
     DEFAULT_APP_NAME,
     DEFAULT_APPLE_TOUCH_ICON_HREF,
     DEFAULT_BRAND,
@@ -12,8 +13,8 @@ import {
 import {
     directoryPath,
     isServiceTreeSection,
+    projectScopeBarState,
     resolveSettingsScope,
-    scopeTargetHref,
     settingsPath,
     subtabHref,
     subtabsForScope,
@@ -22,7 +23,10 @@ import {
 import { DEFAULT_ACP_URL, DEFAULT_AUTH_CONFIG, escapeHtml } from "./http.js";
 
 const WEB_MANIFEST = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
-export const WEB_VERSION = typeof WEB_MANIFEST.version === "string" && WEB_MANIFEST.version.length > 0 ? WEB_MANIFEST.version : "5.0.1";
+if (typeof WEB_MANIFEST.version !== "string" || WEB_MANIFEST.version.length === 0) {
+    throw new Error("package.json must declare a non-empty version.");
+}
+export const WEB_VERSION = WEB_MANIFEST.version;
 export const WEB_LICENSE = typeof WEB_MANIFEST.license === "string" && WEB_MANIFEST.license.length > 0 ? WEB_MANIFEST.license : "MIT";
 export { BUG_REPORT_URL };
 
@@ -236,11 +240,14 @@ export default class Documents {
         const acpAttr = this.#acpUrl === null ? "invalid" : this.#acpUrl;
         const sessionsAttr = this.#overviewSessions === null ? "invalid" : String(this.#overviewSessions);
         const excerptAttr = this.#overviewExcerptChars === null ? "invalid" : String(this.#overviewExcerptChars);
+        const customAboutLinks = this.#brand.aboutLinks.length !== DEFAULT_ABOUT_LINKS.length
+            || this.#brand.aboutLinks.some((item, i) => item.label !== DEFAULT_ABOUT_LINKS[i]?.label || item.url !== DEFAULT_ABOUT_LINKS[i]?.url);
         return ` data-acp-url="${escapeHtml(acpAttr)}"`
             + ` data-app-name="${escapeHtml(this.#brand.appName)}"`
             + ` data-overview-sessions="${escapeHtml(sessionsAttr)}"`
             + ` data-overview-excerpt-chars="${escapeHtml(excerptAttr)}"`
             + ` data-web-version="${escapeHtml(WEB_VERSION)}"`
+            + (customAboutLinks ? ` data-about-links="${escapeHtml(JSON.stringify(this.#brand.aboutLinks))}"` : "")
             + (this.#auth.loginUrl !== null ? ` data-auth-login-url="${escapeHtml(this.#auth.loginUrl)}"` : "")
             + (this.#auth.logoutUrl !== null
                 ? ` data-auth-logout-url="${escapeHtml(this.#auth.logoutUrl)}" data-auth-logout-method="${escapeHtml(this.#auth.logoutMethod)}"`
@@ -449,28 +456,31 @@ export default class Documents {
      * @param {boolean} openCreate
      */
     #serviceScopeChrome(section, activeScope, workspaceName, sessionName, openCreate) {
-        const creatingWorkspace = section === "workspaces" && openCreate;
-        const creatingSession = section === "sessions" && openCreate;
-        const standaloneCreate = creatingWorkspace || creatingSession;
+        const {
+            creatingWorkspace,
+            creatingSession,
+            standaloneCreate,
+            wsParam,
+            sessParam,
+            scopeCtx,
+            serviceHref,
+            workspaceHref,
+            sessionHref,
+            serviceCurrent: isServiceCurrent,
+            wsCurrent: isWsCurrent,
+            sessCurrent: isSessCurrent,
+            showSessionSegment,
+            wsSegmentActive,
+            sessSegmentActive,
+        } = projectScopeBarState(section, activeScope, {
+            workspace: workspaceName,
+            session: sessionName,
+            openCreate,
+        });
 
-        const hasRepresentableWs = !creatingWorkspace && activeScope !== "service"
-            && workspaceName !== "" && directoryPath({ kind: "workspace", workspace: workspaceName }) !== null;
-        const wsParam = hasRepresentableWs ? workspaceName : null;
-        const sessParam = !creatingSession && activeScope === "session"
-            && hasRepresentableWs && sessionName !== "" && sessionName.isWellFormed()
-            ? sessionName
-            : null;
-        const ctx = { workspace: wsParam, session: sessParam };
-
-        const serviceHref = scopeTargetHref("service", standaloneCreate ? "service" : section, ctx) ?? "/settings/service";
-        const workspaceHref = (wsParam !== null ? scopeTargetHref("workspace", creatingSession ? "workspaces" : section, ctx) : null) ?? "/settings/workspaces";
-        const sessionHref = (wsParam !== null && sessParam !== null ? scopeTargetHref("session", section, ctx) : null)
-            ?? settingsPath("sessions", { workspace: wsParam })
-            ?? "/settings/sessions";
-
-        const serviceCurrent = activeScope === "service" && !standaloneCreate ? ' aria-current="true"' : "";
-        const wsCurrent = activeScope === "workspace" && !standaloneCreate ? ' aria-current="true"' : "";
-        const sessCurrent = activeScope === "session" && !standaloneCreate ? ' aria-current="true"' : "";
+        const serviceCurrent = isServiceCurrent ? ' aria-current="true"' : "";
+        const wsCurrent = isWsCurrent ? ' aria-current="true"' : "";
+        const sessCurrent = isSessCurrent ? ' aria-current="true"' : "";
 
         const wsOptions = creatingWorkspace
             ? '<option value="" disabled data-i18n="ws-settings-select-workspace">Workspace…</option><option value="__new__" selected data-i18n="ws-settings-new-workspace-option">+ New workspace…</option>'
@@ -482,10 +492,6 @@ export default class Documents {
             : sessParam !== null
                 ? `<option value="" selected hidden>▾</option><option value="${escapeHtml(sessParam)}">#${escapeHtml(sessParam)}</option><option value="__new__" data-i18n="ws-settings-new-session-option">+ New session…</option>`
                 : '<option value="" selected disabled data-i18n="ws-settings-select-session">Session…</option><option value="__new__" data-i18n="ws-settings-new-session-option">+ New session…</option>';
-
-        const showSessionSegment = !creatingWorkspace && activeScope !== "service" && (wsParam !== null || section === "sessions");
-        const wsSegmentActive = creatingWorkspace || (activeScope === "workspace" && !standaloneCreate);
-        const sessSegmentActive = creatingSession || (activeScope === "session" && !standaloneCreate);
 
         const scopeBar = `<nav aria-label="Configuration scope" data-service-scope-bar data-active-scope="${activeScope}">`
             + `<a href="${escapeHtml(serviceHref)}" data-scope-link="service"${serviceCurrent} title="Service scope"><span data-i18n="ws-settings-scope-service">Service</span></a>`
@@ -509,7 +515,7 @@ export default class Documents {
             const meta = BUILTIN_SECTION_META[id];
             const label = meta.label;
             const i18nKey = meta.i18n;
-            const href = subtabHref(id, activeScope, ctx) ?? `/settings/${id}`;
+            const href = subtabHref(id, activeScope, scopeCtx) ?? `/settings/${id}`;
             const currentAttr = id === section ? ' aria-current="page"' : "";
             return `<li><a href="${escapeHtml(href)}" data-settings-section="${escapeHtml(id)}"${currentAttr} title="${escapeHtml(label)}"><span data-tab-label data-i18n="${i18nKey}">${escapeHtml(label)}</span></a></li>`;
         }).join("");

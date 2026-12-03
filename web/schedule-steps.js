@@ -22,12 +22,13 @@ export { extractGuidedFields };
  * @param {HTMLOListElement} stepsList
  * @param {{
  *   getContext: () => { readonly workspaceId: number, readonly sessionName: string | null, readonly signal: AbortSignal },
+ *   invoke?: (kind: string, params?: Record<string, unknown>, opts?: { requireSession?: boolean }) => Promise<unknown>,
  *   invokeForSession: (kind: string, params: Record<string, unknown>, sessionName: string, signal?: AbortSignal) => Promise<unknown>,
  *   getReadSessionName: () => string | null,
  *   isActivated: () => boolean,
  * }} options
  */
-export function createScheduleStepList(stepsList, { getContext, invokeForSession, getReadSessionName, isActivated }) {
+export function createScheduleStepList(stepsList, { getContext, invoke, invokeForSession, getReadSessionName, isActivated }) {
     /** @type {Map<string, ServerCatalogEntry>} */
     const serverCatalog = new Map([
         ["plurnk", {
@@ -62,10 +63,12 @@ export function createScheduleStepList(stepsList, { getContext, invokeForSession
         if (!entry || entry.hydrated || hydratingServers.has(server)) return;
         const ctx = getContext();
         const sessionForRead = ctx.sessionName ?? getReadSessionName();
-        if (!sessionForRead || ctx.workspaceId <= 0) return;
+        if (ctx.workspaceId <= 0 || (!sessionForRead && !invoke)) return;
         hydratingServers.add(server);
         try {
-            const res = await invokeForSession("entry.read", { target: `mcp:///${server}.json` }, sessionForRead, ctx.signal);
+            const res = sessionForRead
+                ? await invokeForSession("entry.read", { target: `mcp:///${server}.json` }, sessionForRead, ctx.signal)
+                : await invoke?.("entry.read", { scope: "workspace", target: `mcp:///${server}.json` });
             if (ctx.signal.aborted) return;
             const parsedTools = parseToolCatalogEntry(server, res);
             if (parsedTools && parsedTools.length > 0) {

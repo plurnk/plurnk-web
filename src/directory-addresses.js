@@ -211,6 +211,68 @@ export function scopeTargetHref(targetScope, currentSection, { workspace = null,
 }
 
 /**
+ * {§web-workspace-settings} Project the exact state and URLs for the containment scope bar (`Service › Workspace › Session`)
+ * shared identically by server-rendered HTML (`Documents`) and browser navigation (`workspace-settings.js` / `companion-pane.js`).
+ * @param {string} section
+ * @param {SettingsScope} activeScope
+ * @param {{
+ *   readonly workspace?: string | null,
+ *   readonly session?: string | null,
+ *   readonly openCreate?: boolean,
+ * }} [options]
+ */
+export function projectScopeBarState(section, activeScope, {
+    workspace = null,
+    session = null,
+    openCreate = false,
+} = {}) {
+    const creatingWorkspace = section === "workspaces" && openCreate;
+    const creatingSession = section === "sessions" && openCreate;
+    const standaloneCreate = creatingWorkspace || creatingSession;
+
+    const wsTrimmed = workspace ?? "";
+    const hasRepresentableWs = !creatingWorkspace
+        && activeScope !== "service"
+        && wsTrimmed !== ""
+        && directoryPath({ kind: "workspace", workspace: wsTrimmed }) !== null;
+    const wsParam = hasRepresentableWs ? wsTrimmed : null;
+    const sessTrimmed = session ?? "";
+    const sessParam = !creatingSession
+        && activeScope === "session"
+        && hasRepresentableWs
+        && sessTrimmed !== ""
+        && sessTrimmed.isWellFormed()
+        ? sessTrimmed
+        : null;
+    const scopeCtx = { workspace: wsParam, session: sessParam };
+
+    const serviceHref = scopeTargetHref("service", standaloneCreate ? "service" : section, scopeCtx) ?? "/settings/service";
+    const workspaceHref = (wsParam !== null ? scopeTargetHref("workspace", creatingSession ? "workspaces" : section, scopeCtx) : null)
+        ?? "/settings/workspaces";
+    const sessionHref = (wsParam !== null && sessParam !== null ? scopeTargetHref("session", section, scopeCtx) : null)
+        ?? settingsPath("sessions", { workspace: wsParam })
+        ?? "/settings/sessions";
+
+    return {
+        creatingWorkspace,
+        creatingSession,
+        standaloneCreate,
+        wsParam,
+        sessParam,
+        scopeCtx,
+        serviceHref,
+        workspaceHref,
+        sessionHref,
+        serviceCurrent: activeScope === "service" && !standaloneCreate,
+        wsCurrent: activeScope === "workspace" && !standaloneCreate,
+        sessCurrent: activeScope === "session" && !standaloneCreate,
+        showSessionSegment: !creatingWorkspace && activeScope !== "service" && (wsParam !== null || section === "sessions"),
+        wsSegmentActive: creatingWorkspace || (activeScope === "workspace" && !standaloneCreate),
+        sessSegmentActive: creatingSession || (activeScope === "session" && !standaloneCreate),
+    };
+}
+
+/**
  * {§web-workspace-settings} Decode `/settings/<section>` against the admitted built-in and extension sections.
  * @param {string} pathname
  * @param {ReadonlySet<string>} allowedSections
@@ -223,22 +285,29 @@ export function parseSettingsSection(pathname, allowedSections) {
 }
 
 /**
- * {§web-companion-pane} Build `/~/<workspace>?pane=<section>[&file=<path>][#<session>]` for docking Settings/Files beside chat.
+ * {§web-companion-pane} Build `/~/<workspace>?pane=<section>[&scope=<scope>][&file=<path>][#<session>]` for docking Settings/Files beside chat.
  * Returns `null` when the workspace address or pane section is invalid.
  * @param {{
  *   readonly workspace: string,
  *   readonly session?: string | null,
  *   readonly pane: string,
+ *   readonly scope?: SettingsScope | null,
  *   readonly file?: string | null,
  * }} options
  * @returns {string | null}
  */
-export function workbenchPaneHref({ workspace, session = null, pane, file = null }) {
+export function workbenchPaneHref({ workspace, session = null, pane, scope = null, file = null }) {
     if (!SETTINGS_SECTION_PATTERN.test(pane)) return null;
     const base = directoryPath({ kind: "workspace", workspace });
     if (base === null) return null;
     const params = new URLSearchParams();
     params.set("pane", pane);
+    if (scope === "service" || scope === "workspace" || scope === "session") {
+        const natural = resolveSettingsScope(pane, { workspace, session });
+        if (natural !== null && scope !== natural) {
+            params.set("scope", scope);
+        }
+    }
     if (typeof file === "string" && file !== "" && file.isWellFormed()) {
         params.set("file", file);
     }
