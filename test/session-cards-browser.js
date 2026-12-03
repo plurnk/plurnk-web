@@ -475,8 +475,12 @@ export default async function verifySessionCards(t) {
 
                 emitNotification("session/replied", 7, 2, {
                     sessionId: 2,
+                    workspaceName: "work",
+                    sessionName: "parent",
                     loopId: 1,
                     loopSeq: 1,
+                    op: "done",
+                    uri: "log:///1/1/3/done",
                     reply: {
                         id: 40,
                         coordinate: "1/1/3",

@@ -177,7 +177,7 @@ test("{§web-search} {§web-workspace-settings} {§web-page-shell} watch-store h
         timestamp: 1300,
         workspaceId: 1,
         sessionId: null,
-        data: { id: 1, deletedFiles: false, reclaimedBytes: 2048 },
+        data: { id: 1, name: "alpha", deletedFiles: false, reclaimedBytes: 2048 },
     });
     state = deleted.state;
     assert.equal(deleted.changed, true);
