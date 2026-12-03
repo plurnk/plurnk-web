@@ -4,6 +4,8 @@ import accessHeaders from "./access-headers.js";
 import { acpUrl, recordDaemonPolicy, recordDaemonSurfaces, recordServiceVersion, webVersion } from "./endpoints.js";
 import { recoverFromUnauthorized } from "./oidc.js";
 import problemFromResponse from "./problem-response.js";
+import { executeAgentAction } from "./session-rpc.js";
+import { isRecord } from "./session-translator.js";
 
 // Firefox delays resolving fetch() on chunked text/event-stream responses until the first body byte arrives.
 const SSE_HEADERS_FLUSH_MS = 25;
@@ -19,9 +21,6 @@ const DAEMON_SCOPED_ACTIONS = new Set([
 
 /** @param {string} kind */
 const isDaemonScopedAction = (kind) => DAEMON_SCOPED_ACTIONS.has(kind) || kind.startsWith("service.");
-
-/** @param {unknown} value @returns {value is Record<string, unknown>} */
-const isRecord = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
 
 /**
  * Race an async promise against a per-caller `AbortSignal` without tearing down shared transport state.
@@ -375,89 +374,22 @@ export default async function managementAction(kind, params, sessionId, signal, 
             await raceWithSignal(pool.initPromise, signal);
             signal.throwIfAborted();
             const conn = pool.conn;
-            /** @type {Promise<unknown>} */
-            let pending;
-            if (kind === "providers/list") {
-                pending = conn.agent.request(methods.agent.providers.list, {});
-            } else if (kind === "session/list") {
-                pending = conn.agent.request(methods.agent.session.list, {
-                    ...(typeof params.cwd === "string" && params.cwd ? { cwd: params.cwd } : {}),
-                    ...(params.archived === "exclude" || params.archived === "include" || params.archived === "only"
-                        ? { archived: params.archived }
-                        : {}),
-                    ...(isRecord(params._meta) ? { _meta: params._meta } : {}),
-                });
-            } else if (kind === "session/options") {
-                pending = conn.agent.request(methods.agent.session.options, {
-                    cwd: typeof params.cwd === "string" && params.cwd ? params.cwd : "/",
-                    ...(wireSessionId ? { sessionId: wireSessionId } : {}),
-                    ...(typeof options.workspaceId === "number"
-                        ? { _meta: { plurnk: { workspaceId: options.workspaceId } } }
-                        : {}),
-                });
-            } else if (kind === "session/new") {
-                const rawMeta = isRecord(params._meta) ? params._meta : undefined;
-                pending = conn.agent.request(methods.agent.session.new, {
-                    cwd: typeof params.cwd === "string" && params.cwd ? params.cwd : "/",
-                    ...(rawMeta ? { _meta: rawMeta } : {}),
-                });
-            } else if (kind === "session/fork") {
-                pending = conn.agent.request(methods.agent.session.fork, {
-                    sessionId: wireSessionId,
-                    cwd: typeof params.cwd === "string" && params.cwd ? params.cwd : "/",
-                    ...(typeof params.cursorId === "string" && params.cursorId ? { cursorId: params.cursorId } : {}),
-                    ...(typeof params.name === "string" && params.name
-                        ? { _meta: { plurnk: { sessionName: params.name } } }
-                        : {}),
-                });
-            } else if (kind === "session/archive") {
-                pending = conn.agent.request(methods.agent.session.archive, {
-                    sessionId: targetSessionId,
-                });
-            } else if (kind === "session/unarchive") {
-                pending = conn.agent.request(methods.agent.session.unarchive, {
-                    sessionId: targetSessionId,
-                });
-            } else if (kind === "session/set_title") {
-                pending = conn.agent.request(methods.agent.session.setTitle, {
-                    sessionId: targetSessionId,
-                    title: String(params.title ?? ""),
-                });
-            } else if (kind === "session/delete") {
-                pending = conn.agent.request(methods.agent.session.delete, {
-                    sessionId: targetSessionId,
-                });
-            } else if (kind === "session/resume") {
-                pending = conn.agent.request(methods.agent.session.resume, {
-                    sessionId: wireSessionId,
-                    cwd: "/",
-                    replayFrom: null,
-                    ...params,
-                    _meta: {
-                        plurnk: {
-                            control: false,
-                            reasoning: "link",
-                            bodies: "link",
-                            ...(isRecord(params._meta) && isRecord(params._meta.plurnk) ? params._meta.plurnk : {}),
-                        },
-                    },
-                });
-            } else if (kind === "session/set_config_option") {
-                pending = conn.agent.request(methods.agent.session.setConfigOption, {
-                    sessionId: wireSessionId,
-                    ...(typeof params.value === "boolean"
-                        ? { type: "boolean", configId: String(params.configId ?? ""), value: params.value }
-                        : { type: "id", configId: String(params.configId ?? ""), value: String(params.value ?? "") }),
-                });
-            } else {
-                pending = conn.agent.request("_plurnk/action", {
-                    kind,
-                    params,
-                    ...(wireSessionId ? { sessionId: wireSessionId } : {}),
+            const pending = executeAgentAction(
+                {
+                    request: (method, rpcParams) => conn.agent.request(/** @type {never} */ (method), /** @type {never} */ (rpcParams)),
+                    notify: (method, rpcParams) => conn.agent.notify(/** @type {never} */ (method), /** @type {never} */ (rpcParams)),
+                },
+                methods.agent,
+                {
+                    sessionId: wireSessionId || null,
+                    targetSessionId,
+                    actionKind: kind,
+                    actionParams: params,
                     ...(typeof options.workspaceId === "number" && !daemonScoped ? { workspaceId: options.workspaceId } : {}),
                     ...(typeof options.workspace === "string" && options.workspace !== "" && !daemonScoped ? { workspace: options.workspace } : {}),
-                });
-            }
+                    resumeLinks: true,
+                },
+            );
             const outcome = await raceWithSignal(pending, signal);
             signal.throwIfAborted();
             if (outcome === undefined || outcome === null || typeof outcome !== "object") {

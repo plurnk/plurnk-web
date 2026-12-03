@@ -131,8 +131,10 @@ export async function createWorkspaceSettingsController(article, getContext, {
 
     /** @type {ReturnType<typeof import("./workspace-settings-session.js").mountWorkspaceAndSessionSettings> | null} */
     let sessionController = null;
-    /** @type {ReturnType<typeof import("./workspace-settings-models.js").mountModelsHelpAboutSections> | null} */
-    let modelsHelpAboutController = null;
+    /** @type {ReturnType<typeof import("./workspace-settings-models.js").mountModelsSection> | null} */
+    let modelsController = null;
+    /** @type {ReturnType<typeof import("./workspace-settings-help.js").mountHelpAboutSection> | null} */
+    let helpAboutController = null;
     /** @type {ReturnType<typeof import("./workspace-settings-families.js").mountFamilyAndEnvSections> | null} */
     let familiesEnvController = null;
     /** @type {ReturnType<typeof import("./schedule-panel.js").mountSchedulePanel> | null} */
@@ -343,12 +345,12 @@ export async function createWorkspaceSettingsController(article, getContext, {
             return;
         }
         if (activeSection === "help") {
-            modelsHelpAboutController?.applyHelpFilter();
-            modelsHelpAboutController?.syncAboutPanel();
+            helpAboutController?.applyHelpFilter();
+            helpAboutController?.syncAboutPanel();
             if (serviceVersion() === null) {
                 const ctx = getContext();
                 await managementAction("workspace.list", {}, "", ctx.signal).catch(() => null);
-                modelsHelpAboutController?.syncAboutPanel();
+                helpAboutController?.syncAboutPanel();
             }
             if (!busy) setFeedback(false, "", "", "idle");
             releaseInitialLoad();
@@ -383,7 +385,7 @@ export async function createWorkspaceSettingsController(article, getContext, {
                 return;
             }
             if (activeSection === "models") {
-                await modelsHelpAboutController?.loadModelsCatalog();
+                await modelsController?.loadModelsCatalog();
                 return;
             }
             if (activeSection === "env") {
@@ -541,10 +543,10 @@ export async function createWorkspaceSettingsController(article, getContext, {
                 onNavigateWorkbenchSession,
                 openCreate,
             });
-        } else if (activeSection === "models" || activeSection === "help") {
-            const { mountModelsHelpAboutSections } = await import("./workspace-settings-models.js");
+        } else if (activeSection === "models") {
+            const { mountModelsSection } = await import("./workspace-settings-models.js");
             if (getContext().signal.aborted) return;
-            modelsHelpAboutController = mountModelsHelpAboutSections(article, {
+            modelsController = mountModelsSection(article, {
                 getContext,
                 getScope: () => currentEffectiveScope() ?? "service",
                 invoke,
@@ -552,9 +554,12 @@ export async function createWorkspaceSettingsController(article, getContext, {
                 setFeedback,
                 invokeModelSearch,
                 initialQuery,
-                initialHelpFilter,
                 onRefreshModels: () => refreshActiveSection(false),
             });
+        } else if (activeSection === "help") {
+            const { mountHelpAboutSection } = await import("./workspace-settings-help.js");
+            if (getContext().signal.aborted) return;
+            helpAboutController = mountHelpAboutSection(article, { initialHelpFilter });
         } else if (FAMILY_SECTIONS.has(activeSection)) {
             const [{ mountFamilyAndEnvSections }, scheduleMod, filesMod] = await Promise.all([
                 import("./workspace-settings-families.js"),
@@ -643,7 +648,8 @@ export async function createWorkspaceSettingsController(article, getContext, {
             offPolicy();
             offEscape();
             sessionController?.dispose();
-            modelsHelpAboutController?.dispose();
+            modelsController?.dispose();
+            helpAboutController?.dispose();
             familiesEnvController?.dispose();
             schedulePanelController?.dispose();
             filesPanelController?.dispose();

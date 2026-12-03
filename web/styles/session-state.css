@@ -186,14 +186,6 @@
         max-inline-size: 100%;
     }
 
-    #session-effort [data-text="effort"]:not(:empty)::before {
-        content: "(" / "";
-    }
-
-    #session-effort [data-text="effort"]:not(:empty)::after {
-        content: ")" / "";
-    }
-
     #session-effort:has(> [data-text="effort"]:empty) {
         display: none;
     }
@@ -450,10 +442,6 @@
 
     #session-status [data-text="effort"]:not(:empty)::after {
         content: ")" / "";
-    }
-
-    #session-effort:has([data-text="effort"]:empty)::before {
-        content: "(—)" / "";
     }
 
     #session-status [data-status-field="gated"]::before {

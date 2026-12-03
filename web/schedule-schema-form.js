@@ -1,6 +1,6 @@
 import { $, the } from "on_the_money";
 import { EFFORTS } from "@plurnk/plurnk-contracts";
-import { isRecord } from "./session-translator.js";
+import { extractPrimaryType, isSchemaRecord as isRecord, resolveLocalSchemaRef } from "./schema-fields.js";
 
 const TURN_ONLY_PLURNK_TOOLS = new Set(["done", "fail", "wait", "question"]);
 
@@ -42,271 +42,63 @@ const TURN_ONLY_PLURNK_TOOLS = new Set(["done", "fail", "wait", "question"]);
  */
 
 /**
- * Curated fallback catalog for built-in schedule-safe `plurnk` tools when `mcp:///plurnk.json`
- * is not yet available (e.g. zero-session workspace or minimal unit fixture). Live `entry.read`
- * schemas from `mcp:///plurnk.json` enrich and supersede these entries whenever available.
+ * @param {string} description
+ * @param {Record<string, unknown>} [extra]
+ */
+const strProp = (description, extra = {}) => ({ type: "string", description, ...extra });
+/** @param {string} description */
+const boolProp = (description) => ({ type: "boolean", description });
+/**
+ * @param {string} name
+ * @param {string} description
+ * @param {readonly string[]} required
+ * @param {Record<string, Record<string, unknown>>} properties
+ * @returns {ToolCatalogEntry}
+ */
+const builtinTool = (name, description, required, properties) => ({
+    name,
+    description,
+    inputSchema: {
+        type: "object",
+        ...(required.length > 0 ? { required } : {}),
+        properties,
+    },
+});
+
+const DELEGATION_PROPS = {
+    target: strProp("Child session URI (e.g. session://worker)."),
+    text: strProp("Complete task prompt."),
+    persona: strProp("Optional workspace persona."),
+    model: strProp("Optional model selector."),
+    effort: strProp("Optional reasoning effort.", { enum: [...EFFORTS] }),
+};
+
+/**
+ * Compact fallback catalog for schedule-safe `plurnk` tools before live `mcp:///plurnk.json` hydration resolves.
  * @type {readonly ToolCatalogEntry[]}
  */
 export const BUILTIN_PLURNK_TOOLS = Object.freeze([
-    {
-        name: "sh",
-        description: "Run shell code in the workspace.",
-        inputSchema: {
-            type: "object",
-            required: ["text"],
-            properties: {
-                text: { type: "string", description: "Shell command or script to run." },
-                cwd: { type: "string", description: "Optional working directory." },
-            },
-        },
-    },
-    {
-        name: "js",
-        description: "Run JavaScript code in the workspace.",
-        inputSchema: {
-            type: "object",
-            required: ["text"],
-            properties: {
-                text: { type: "string", description: "JavaScript code to run." },
-                cwd: { type: "string", description: "Optional working directory." },
-            },
-        },
-    },
-    {
-        name: "python3",
-        description: "Run Python 3 code in the workspace.",
-        inputSchema: {
-            type: "object",
-            required: ["text"],
-            properties: {
-                text: { type: "string", description: "Python 3 code to run." },
-                cwd: { type: "string", description: "Optional working directory." },
-            },
-        },
-    },
-    {
-        name: "read",
-        description: "Read files, workspace entries, streams, or matching lines.",
-        inputSchema: {
-            type: "object",
-            required: ["path"],
-            properties: {
-                path: { type: "string", description: "Project path or URI (e.g. workspace:///notes.md)." },
-                range: { type: "string", description: "Optional line range (e.g. 1,100)." },
-                pattern: { type: "string", description: "Optional content matcher." },
-            },
-        },
-    },
-    {
-        name: "find",
-        description: "List matching paths or search pattern locations.",
-        inputSchema: {
-            type: "object",
-            required: ["path"],
-            properties: {
-                path: { type: "string", description: "Glob or URI (e.g. src/**/*.ts)." },
-                pattern: { type: "string", description: "Optional content matcher." },
-                range: { type: "string", description: "Optional result page range." },
-            },
-        },
-    },
-    {
-        name: "edit",
-        description: "Create or edit a file or workspace entry.",
-        inputSchema: {
-            type: "object",
-            required: ["path"],
-            properties: {
-                path: { type: "string", description: "Project path or URI (e.g. workspace:///notes.md)." },
-                range: { type: "string", description: "Optional line range (e.g. 1,-1, 0, -1)." },
-                pattern: { type: "string", description: "Optional pattern to replace." },
-                text: { type: "string", description: "Replacement or file text." },
-            },
-        },
-    },
-    {
-        name: "copy",
-        description: "Copy files, entries, streams, or text regions.",
-        inputSchema: {
-            type: "object",
-            required: ["from", "to"],
-            properties: {
-                from: { type: "string", description: "Source path or URI." },
-                to: { type: "string", description: "Destination path or URI." },
-            },
-        },
-    },
-    {
-        name: "move",
-        description: "Move files, entries, streams, or text regions.",
-        inputSchema: {
-            type: "object",
-            required: ["from", "to"],
-            properties: {
-                from: { type: "string", description: "Source path or URI." },
-                to: { type: "string", description: "Destination path or URI." },
-            },
-        },
-    },
-    {
-        name: "kill",
-        description: "Delete an entry or stop a live stream or child session.",
-        inputSchema: {
-            type: "object",
-            required: ["path"],
-            properties: {
-                path: { type: "string", description: "Target path, stream URI, or session URI." },
-                range: { type: "string", description: "Optional range to delete." },
-                pattern: { type: "string", description: "Optional pattern to delete." },
-                remote: { type: "boolean", description: "Issue HTTP DELETE for http(s):// URLs." },
-            },
-        },
-    },
-    {
-        name: "note",
-        description: "Record a durable note in working memory.",
-        inputSchema: {
-            type: "object",
-            required: ["text"],
-            properties: {
-                text: { type: "string", description: "Note text to record." },
-            },
-        },
-    },
-    {
-        name: "send",
-        description: "Send a message to a session://<name> or stream target.",
-        inputSchema: {
-            type: "object",
-            required: ["text"],
-            properties: {
-                target: { type: "string", description: "Recipient URI (e.g. session://session1)." },
-                text: { type: "string", description: "Message text to deliver." },
-            },
-        },
-    },
-    {
-        name: "work",
-        description: "Delegate a task to a child session with a fresh log.",
-        inputSchema: {
-            type: "object",
-            required: ["text"],
-            properties: {
-                target: { type: "string", description: "Child session URI (e.g. session://worker)." },
-                text: { type: "string", description: "Complete task prompt." },
-                persona: { type: "string", description: "Optional workspace persona." },
-                model: { type: "string", description: "Optional model selector." },
-                effort: { type: "string", enum: [...EFFORTS], description: "Optional reasoning effort." },
-            },
-        },
-    },
-    {
-        name: "fork",
-        description: "Delegate a task to a forked child session.",
-        inputSchema: {
-            type: "object",
-            required: ["text"],
-            properties: {
-                target: { type: "string", description: "Child session URI (e.g. session://branch)." },
-                text: { type: "string", description: "Task prompt." },
-                persona: { type: "string", description: "Optional workspace persona." },
-                model: { type: "string", description: "Optional model selector." },
-                effort: { type: "string", enum: [...EFFORTS], description: "Optional reasoning effort." },
-            },
-        },
-    },
-    {
-        name: "bare",
-        description: "Run a single stateless, toolless model call.",
-        inputSchema: {
-            type: "object",
-            required: ["text"],
-            properties: {
-                text: { type: "string", description: "Self-contained prompt." },
-            },
-        },
-    },
-    {
-        name: "schedule",
-        description: "Trigger, inspect, or update another workspace schedule.",
-        inputSchema: {
-            type: "object",
-            properties: {
-                alias: { type: "string", description: "Target schedule alias." },
-                trigger: { type: "boolean", description: "Set true to trigger immediately." },
-                status: { type: "string", enum: ["open", "done", "fail"], description: "Optional lifecycle status." },
-            },
-        },
-    },
-    {
-        name: "env",
-        description: "Inspect or update workspace environment variables.",
-        inputSchema: {
-            type: "object",
-            properties: {
-                alias: { type: "string", description: "Environment variable name." },
-                value: { type: "string", description: "Variable value." },
-            },
-        },
-    },
-    {
-        name: "mcp",
-        description: "Inspect or toggle workspace MCP servers.",
-        inputSchema: {
-            type: "object",
-            properties: {
-                alias: { type: "string", description: "MCP server alias." },
-                enabled: { type: "boolean", description: "Enable or disable." },
-            },
-        },
-    },
-    {
-        name: "skills",
-        description: "Inspect or toggle workspace skills.",
-        inputSchema: {
-            type: "object",
-            properties: {
-                alias: { type: "string", description: "Skill alias." },
-                enabled: { type: "boolean", description: "Enable or disable." },
-            },
-        },
-    },
-    {
-        name: "personas",
-        description: "Inspect or toggle workspace personas.",
-        inputSchema: {
-            type: "object",
-            properties: {
-                alias: { type: "string", description: "Persona alias." },
-                enabled: { type: "boolean", description: "Enable or disable." },
-            },
-        },
-    },
-    {
-        name: "members",
-        description: "Inspect or manage workspace file member rules.",
-        inputSchema: {
-            type: "object",
-            properties: {
-                path: { type: "string", description: "Path or glob pattern." },
-            },
-        },
-    },
+    builtinTool("sh", "Run shell code in the workspace.", ["text"], { text: strProp("Shell command or script to run."), cwd: strProp("Optional working directory.") }),
+    builtinTool("js", "Run JavaScript code in the workspace.", ["text"], { text: strProp("JavaScript code to run."), cwd: strProp("Optional working directory.") }),
+    builtinTool("python3", "Run Python 3 code in the workspace.", ["text"], { text: strProp("Python 3 code to run."), cwd: strProp("Optional working directory.") }),
+    builtinTool("read", "Read files, workspace entries, streams, or matching lines.", ["path"], { path: strProp("Project path or URI (e.g. workspace:///notes.md)."), range: strProp("Optional line range (e.g. 1,100)."), pattern: strProp("Optional content matcher.") }),
+    builtinTool("find", "List matching paths or search pattern locations.", ["path"], { path: strProp("Glob or URI (e.g. src/**/*.ts)."), pattern: strProp("Optional content matcher."), range: strProp("Optional result page range.") }),
+    builtinTool("edit", "Create or edit a file or workspace entry.", ["path"], { path: strProp("Project path or URI (e.g. workspace:///notes.md)."), range: strProp("Optional line range (e.g. 1,-1, 0, -1)."), pattern: strProp("Optional pattern to replace."), text: strProp("Replacement or file text.") }),
+    builtinTool("copy", "Copy files, entries, streams, or text regions.", ["from", "to"], { from: strProp("Source path or URI."), to: strProp("Destination path or URI.") }),
+    builtinTool("move", "Move files, entries, streams, or text regions.", ["from", "to"], { from: strProp("Source path or URI."), to: strProp("Destination path or URI.") }),
+    builtinTool("kill", "Delete an entry or stop a live stream or child session.", ["path"], { path: strProp("Target path, stream URI, or session URI."), range: strProp("Optional range to delete."), pattern: strProp("Optional pattern to delete."), remote: boolProp("Issue HTTP DELETE for http(s):// URLs.") }),
+    builtinTool("note", "Record a durable note in working memory.", ["text"], { text: strProp("Note text to record.") }),
+    builtinTool("send", "Send a message to a session://<name> or stream target.", ["text"], { target: strProp("Recipient URI (e.g. session://session1)."), text: strProp("Message text to deliver.") }),
+    builtinTool("work", "Delegate a task to a child session with a fresh log.", ["text"], DELEGATION_PROPS),
+    builtinTool("fork", "Delegate a task to a forked child session.", ["text"], DELEGATION_PROPS),
+    builtinTool("bare", "Run a single stateless, toolless model call.", ["text"], { text: strProp("Self-contained prompt.") }),
+    builtinTool("schedule", "Trigger, inspect, or update another workspace schedule.", [], { alias: strProp("Target schedule alias."), trigger: boolProp("Set true to trigger immediately."), status: strProp("Optional lifecycle status.", { enum: ["open", "done", "fail"] }) }),
+    builtinTool("env", "Inspect or update workspace environment variables.", [], { alias: strProp("Environment variable name."), value: strProp("Variable value.") }),
+    builtinTool("mcp", "Inspect or toggle workspace MCP servers.", [], { alias: strProp("MCP server alias."), enabled: boolProp("Enable or disable.") }),
+    builtinTool("skills", "Inspect or toggle workspace skills.", [], { alias: strProp("Skill alias."), enabled: boolProp("Enable or disable.") }),
+    builtinTool("personas", "Inspect or toggle workspace personas.", [], { alias: strProp("Persona alias."), enabled: boolProp("Enable or disable.") }),
+    builtinTool("members", "Inspect or manage workspace file member rules.", [], { path: strProp("Path or glob pattern.") }),
 ]);
-
-/**
- * Resolve a local `#/$defs/<name>` `$ref` when present on a property schema.
- * @param {Record<string, unknown>} rawProp
- * @param {Record<string, unknown> | null} defs
- * @returns {Record<string, unknown>}
- */
-function resolveLocalSchemaRef(rawProp, defs) {
-    const ref = typeof rawProp.$ref === "string" ? rawProp.$ref : "";
-    if (!defs || !ref.startsWith("#/$defs/")) return rawProp;
-    const key = ref.slice("#/$defs/".length);
-    const target = defs[key];
-    return isRecord(target) ? { ...target, ...rawProp } : rawProp;
-}
 
 /**
  * {§web-workspace-settings} Extract compact guided scalar and string-list fields from a JSON Schema object.
@@ -319,27 +111,6 @@ export function extractGuidedFields(schema) {
     const requiredSet = new Set(
         Array.isArray(schema.required) ? schema.required.filter((k) => typeof k === "string") : [],
     );
-    /** @param {Record<string, unknown>} prop @returns {string | undefined} */
-    const primaryTypeOf = (prop) => {
-        const rawType = prop.type;
-        if (typeof rawType === "string") return rawType;
-        if (Array.isArray(rawType)) {
-            return rawType.find((t) => typeof t === "string" && t !== "null");
-        }
-        const union = Array.isArray(prop.oneOf) ? prop.oneOf : Array.isArray(prop.anyOf) ? prop.anyOf : null;
-        if (union) {
-            for (const preferred of ["string", "integer", "number", "boolean", "array"]) {
-                for (const rawBranch of union) {
-                    if (!isRecord(rawBranch)) continue;
-                    const branch = resolveLocalSchemaRef(rawBranch, defs);
-                    if (branch.type === preferred || (Array.isArray(branch.type) && branch.type.includes(preferred))) {
-                        return preferred;
-                    }
-                }
-            }
-        }
-        return undefined;
-    };
     /** @type {GuidedArgField[]} */
     const fields = [];
     for (const [name, rawEntry] of Object.entries(schema.properties)) {
@@ -351,7 +122,7 @@ export function extractGuidedFields(schema) {
             fields.push({ name, type: "enum", required, description, enumValues: rawProp.enum });
             continue;
         }
-        const primaryType = primaryTypeOf(rawProp);
+        const primaryType = extractPrimaryType(rawProp, defs);
         if (primaryType === "boolean") {
             fields.push({ name, type: "boolean", required, description });
         } else if (primaryType === "integer" || primaryType === "number") {

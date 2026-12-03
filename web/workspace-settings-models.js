@@ -2,13 +2,10 @@ import { $, $$, on, the } from "on_the_money";
 import { EFFORTS } from "@plurnk/plurnk-contracts";
 import { attachModelCombobox } from "./combobox.js";
 import { createModelEffortSync } from "./effort-select.js";
-import { customAboutLinks, onServiceVersion, serviceVersion, webVersion } from "./endpoints.js";
 import describeFailure from "./failure.js";
 import managementAction from "./management-action.js";
-import { primaryModifierLabel } from "./session-commands.js";
 import {
     createModelSearchCache,
-    flattenSelectOptions,
     formatConfigOrigin,
     formatContextExact,
     formatModelPrice,
@@ -18,6 +15,7 @@ import {
     listModelProviders,
     listModels,
     modelLabel,
+    readSessionConfigOptions,
     sessionConfigOption,
     sessionEffort,
     sessionModel,
@@ -76,7 +74,7 @@ function rowActionLabelsForScope(scope) {
 }
 
 /**
- * {§web-workspace-settings} Mount `models` across `service`, `workspace`, and `session` scopes alongside `help` and `about`.
+ * {§web-workspace-settings} Mount `models` across `service`, `workspace`, and `session` scopes.
  * @param {HTMLElement} article
  * @param {{
  *   readonly getContext: () => WorkspaceSettingsContext,
@@ -86,11 +84,10 @@ function rowActionLabelsForScope(scope) {
  *   readonly setFeedback: (busy: boolean, message?: string, recovery?: string, level?: "idle" | "info" | "success" | "warning" | "error") => void,
  *   readonly invokeModelSearch: (kind: string, params?: Record<string, unknown>, signal?: AbortSignal) => Promise<unknown>,
  *   readonly initialQuery?: string,
- *   readonly initialHelpFilter?: string,
  *   readonly onRefreshModels: () => Promise<void>,
  * }} host
  */
-export function mountModelsHelpAboutSections(article, {
+export function mountModelsSection(article, {
     getContext,
     getScope = () => "service",
     invoke,
@@ -98,7 +95,6 @@ export function mountModelsHelpAboutSections(article, {
     setFeedback,
     invokeModelSearch,
     initialQuery = "",
-    initialHelpFilter = "",
     onRefreshModels,
 }) {
     const modelSearchCache = createModelSearchCache(invokeModelSearch);
@@ -115,7 +111,6 @@ export function mountModelsHelpAboutSections(article, {
     let modelsNextOffset;
     /** @type {Set<string>} */
     const knownCatalogProviders = new Set();
-    let helpFilterQuery = initialHelpFilter;
     /** @type {AbortController | null} */
     let modelsLookup = null;
     /** @type {AbortController | null} */
@@ -229,74 +224,9 @@ export function mountModelsHelpAboutSections(article, {
 
     defaultEffortSync.sync("", "");
 
-    const shortcutsOutlet = $(article, "[data-help-shortcuts-outlet]");
-    if (shortcutsOutlet && shortcutsOutlet.children.length === 0) {
-        const shortcuts = $.clone(shortcutsOutlet, "#command-shortcuts");
-        the(shortcuts, "shortcut-mod", primaryModifierLabel());
-    }
-    const commandsOutlet = $(article, "[data-help-commands-outlet]");
-    if (commandsOutlet && commandsOutlet.children.length === 0) {
-        $.clone(commandsOutlet, "#command-help");
-    }
-    const helpFilterInput = $(article, "[data-help-filter]");
-    if (helpFilterInput instanceof HTMLInputElement && helpFilterQuery) {
-        helpFilterInput.value = helpFilterQuery;
-    }
     const modelsSearchInput = $(article, '[data-models-search-form] input[name="q"]');
     if (modelsSearchInput instanceof HTMLInputElement && modelsSearchQuery) {
         modelsSearchInput.value = modelsSearchQuery;
-    }
-
-    function applyHelpFilter() {
-        const helpPanel = $(article, '[data-settings-panel="help"]');
-        if (!helpPanel) return;
-        const needle = helpFilterQuery.trim().replace(/^\//u, "").toLowerCase();
-        for (const item of $$(helpPanel, "[data-command-name]")) {
-            if (!(item instanceof HTMLElement)) continue;
-            const name = (item.getAttribute("data-command-name") ?? "").toLowerCase();
-            const summary = (item.textContent ?? "").toLowerCase();
-            item.hidden = needle !== "" && !name.includes(needle) && !summary.includes(needle);
-        }
-    }
-
-    function syncAboutPanel() {
-        const aboutPanel = $(article, "[data-about-section], #about");
-        if (!(aboutPanel instanceof HTMLElement)) return;
-        the(aboutPanel, "about-web-version", webVersion());
-        const svc = serviceVersion();
-        const svcTerm = $(aboutPanel, "[data-about-service-term]");
-        const svcVal = $(aboutPanel, "[data-about-service-value]");
-        if (svc !== null) {
-            if (svcTerm instanceof HTMLElement) svcTerm.hidden = false;
-            if (svcVal instanceof HTMLElement) svcVal.hidden = false;
-            the(aboutPanel, "about-service-version", svc);
-        }
-        const desktopMatch = /\bplurnk-desktop\/([^\s;()]+)/iu.exec(globalThis.navigator?.userAgent ?? "");
-        const desktopTerm = $(aboutPanel, "[data-about-desktop-term]");
-        const desktopVal = $(aboutPanel, "[data-about-desktop-value]");
-        if (desktopMatch?.[1]) {
-            if (desktopTerm instanceof HTMLElement) desktopTerm.hidden = false;
-            if (desktopVal instanceof HTMLElement) desktopVal.hidden = false;
-            the(aboutPanel, "about-desktop-version", desktopMatch[1]);
-        } else {
-            if (desktopTerm instanceof HTMLElement) desktopTerm.hidden = true;
-            if (desktopVal instanceof HTMLElement) desktopVal.hidden = true;
-        }
-        const customLinks = customAboutLinks();
-        const factsDl = $(aboutPanel, "dl[data-about-facts]");
-        if (customLinks !== null && factsDl instanceof HTMLElement && factsDl.dataset.linksHydrated !== "true") {
-            factsDl.dataset.linksHydrated = "true";
-            for (const old of $$(factsDl, "[data-about-link-term], [data-about-link-value]")) old.remove();
-            for (const { label, url } of customLinks) {
-                const dt = $.clone(factsDl, "#about-link-term");
-                const dd = $.clone(factsDl, "#about-link-value");
-                the(dt, "about-link-label", label);
-                the(dd, {
-                    "about-link-url": url,
-                    "about-link-display": url.replace(/^https?:\/\//iu, ""),
-                });
-            }
-        }
     }
 
     /**
@@ -373,14 +303,10 @@ export function mountModelsHelpAboutSections(article, {
             form.hidden = true;
             return;
         }
-        const modelOption = sessionRes.configOptions.find((entry) => isRecord(entry) && entry.configId === "model");
-        const thoughtOption = sessionRes.configOptions.find((entry) => isRecord(entry) && entry.configId === "thought_level");
-        const childOption = sessionRes.configOptions.find((entry) => isRecord(entry) && entry.configId === "child");
-        const thoughtSupported = isRecord(thoughtOption)
-            ? flattenSelectOptions(thoughtOption.options).flatMap((entry) => typeof entry.value === "string" && entry.value ? [entry.value] : [])
-            : [];
-        const currentModel = isRecord(modelOption) && typeof modelOption.currentValue === "string" && modelOption.currentValue && modelOption.currentValue !== "none"
-            ? modelOption.currentValue
+        const parsed = readSessionConfigOptions(sessionRes.configOptions);
+        const thoughtSupported = parsed.thoughtLevel?.options.map((entry) => entry.value).filter(Boolean) ?? [];
+        const currentModel = typeof parsed.model?.currentValue === "string" && parsed.model.currentValue && parsed.model.currentValue !== "none"
+            ? parsed.model.currentValue
             : "";
         if (currentModel && thoughtSupported.length > 0) {
             modelSearchCache.seedEfforts(currentModel, thoughtSupported);
@@ -395,11 +321,11 @@ export function mountModelsHelpAboutSections(article, {
         lastSelectedComboboxModel = resolvedModel;
         modelsSessionCombobox.setValue(resolvedModel);
 
-        const currentEffort = isRecord(thoughtOption) && typeof thoughtOption.currentValue === "string" ? thoughtOption.currentValue : "";
+        const currentEffort = typeof parsed.thoughtLevel?.currentValue === "string" ? parsed.thoughtLevel.currentValue : "";
         const resolvedEffort = sessionEffortSync.sync(resolvedModel, currentEffort);
 
-        const currentChild = isRecord(childOption) && typeof childOption.currentValue === "string" && childOption.currentValue
-            ? childOption.currentValue
+        const currentChild = typeof parsed.child?.currentValue === "string" && parsed.child.currentValue
+            ? parsed.child.currentValue
             : "inherit";
         modelsSessionChildCombobox.setValue(currentChild);
 
@@ -732,7 +658,7 @@ export function mountModelsHelpAboutSections(article, {
                     ...(modelsSort !== "selector" ? { sort: modelsSort } : {}),
                     signal,
                 }),
-                activeScope === "service" ? listModelProviders(callModels, signal).catch(() => null) : Promise.resolve(null),
+                activeScope === "service" ? listModelProviders(callModels, signal) : Promise.resolve(null),
                 activeScope === "session" && ctx.sessionName !== null ? callModels("session/options") : Promise.resolve(null),
                 activeScope === "service" || (activeScope === "workspace" && ctx.workspaceId > 0)
                     ? listConfigEntries(callModels, activeScope, signal)
@@ -801,10 +727,6 @@ export function mountModelsHelpAboutSections(article, {
             throw error;
         }
     }
-
-    applyHelpFilter();
-    syncAboutPanel();
-    const offSvc = onServiceVersion(() => { syncAboutPanel(); });
 
     on(article, "submit", "[data-models-session-form]", (event, form) => {
         event.preventDefault();
@@ -1095,6 +1017,7 @@ export function mountModelsHelpAboutSections(article, {
             if (scope === "workspace") {
                 const key = operation === "child" ? "PLURNK_MODEL_CHILD" : "PLURNK_MODEL";
                 await setWorkspaceConfig(callTarget, key, alias);
+                modelSearchCache.invalidate();
                 await onRefreshModels();
                 return operation === "child" ? `Workspace child model: ${alias}.` : `Workspace model: ${alias}.`;
             }
@@ -1131,6 +1054,7 @@ export function mountModelsHelpAboutSections(article, {
             if (scope === "workspace") {
                 const key = operation === "child" ? "PLURNK_MODEL_CHILD" : "PLURNK_MODEL";
                 await setWorkspaceConfig(callTarget, key, selector);
+                modelSearchCache.invalidate();
                 await onRefreshModels();
                 return operation === "child" ? `Workspace child model: ${selector}.` : `Workspace model: ${selector}.`;
             }
@@ -1147,18 +1071,9 @@ export function mountModelsHelpAboutSections(article, {
         });
     });
 
-    on(article, "input", "[data-help-filter]", (_event, input) => {
-        if (!(input instanceof HTMLInputElement)) return;
-        helpFilterQuery = input.value;
-        applyHelpFilter();
-    });
-
     return {
-        applyHelpFilter,
-        syncAboutPanel,
         loadModelsCatalog,
         dispose() {
-            offSvc();
             clearCatalogDebounce();
             modelsLookup?.abort();
             catalogLookup?.abort();

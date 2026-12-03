@@ -103,6 +103,7 @@ export default function observeSession(element, { main: suppliedMain = $("#main"
     // {§web-session-input} An interrupt that has arrived and is not yet presented holds Send until its review appears.
     let arriving = false;
     let disposed = false;
+    let paneActive = !element.hidden;
     let connectedWithGrant = false;
     let inFlightAuthRecovery = false;
 
@@ -286,7 +287,9 @@ export default function observeSession(element, { main: suppliedMain = $("#main"
         let presentedGateIds = [];
         let passiveRetry = initialPassiveRetry;
         const timer = setInterval(() => {
-            if (["connected", "interrupted"].includes(the(element, "connection") ?? "") && status) the(element, clocks(status, Date.now()));
+            if (paneActive && ["connected", "interrupted"].includes(the(element, "connection") ?? "") && status) {
+                the(element, clocks(status, Date.now()));
+            }
         }, CLOCK_TICK_MS);
         try {
             while (!signal.aborted) {
@@ -609,14 +612,21 @@ export default function observeSession(element, { main: suppliedMain = $("#main"
         footer: element,
         deactivate() {
             if (disposed) return;
+            paneActive = false;
             savedScrollTop = main.scrollTop;
             slate.pause();
+            transcript.pause();
             element.hidden = true;
         },
         activate() {
             if (disposed) return;
+            paneActive = true;
             element.hidden = false;
             presentState.syncHeader();
+            if (status && ["connected", "interrupted"].includes(the(element, "connection") ?? "")) {
+                the(element, clocks(status, Date.now()));
+            }
+            transcript.resume();
             slate.resume();
             main.scrollTop = savedScrollTop;
             slate.sync();

@@ -8,7 +8,7 @@ import {
     prepareComposerPrompt,
     primaryModifierLabel,
 } from "./session-commands.js";
-import { flattenSelectOptions } from "./session-models.js";
+import { readSessionConfigOptions } from "./session-models.js";
 import { isRecord } from "./session-translator.js";
 
 const COMPOSER_MODEL_DEBOUNCE_MS = 100;
@@ -191,33 +191,31 @@ export function createSessionComposer({
     /** @returns {import("./session-commands.js").SuggestionSources} */
     function buildSuggestionSources() {
         const plurnk = /** @type {Record<string, unknown> | undefined} */ (getAgentState().plurnk);
-        const configOptions = Array.isArray(plurnk?.configOptions) ? plurnk.configOptions : [];
+        const parsedOptions = readSessionConfigOptions(plurnk?.configOptions);
         const providers = Array.isArray(plurnk?.providers) ? plurnk.providers : [];
-        const readOptionValues = (/** @type {string} */ id) => {
-            const opt = configOptions.find((entry) => isRecord(entry) && entry.configId === id);
-            return isRecord(opt)
-                ? flattenSelectOptions(opt.options).flatMap((o) => typeof o.value === "string" && o.value ? [o.value] : [])
-                : [];
-        };
         const providerAliases = providers.flatMap((p) => isRecord(p) && typeof p.alias === "string" && p.alias ? [p.alias] : []);
-        const models = [...providerAliases, ...readOptionValues("model").filter((v) => v !== "none")];
-        const efforts = readOptionValues("thought_level");
-        const personaOptions = readOptionValues("persona");
+        const models = [
+            ...providerAliases,
+            ...(parsedOptions.model?.options.map((o) => o.value).filter((v) => v && v !== "none") ?? []),
+        ];
+        const efforts = parsedOptions.thoughtLevel?.options.map((o) => o.value).filter(Boolean) ?? [];
+        const personaOptions = parsedOptions.persona?.options.map((o) => o.value).filter(Boolean) ?? [];
         /** @type {Partial<Record<"mcp" | "skills" | "schedule" | "personas" | "members" | "env", readonly string[]>>} */
         const familyAliases = {};
         for (const family of /** @type {const} */ (["mcp", "skills", "schedule", "personas"])) {
             const prefix = `${family}:`;
-            const aliases = configOptions.flatMap((entry) =>
-                isRecord(entry) && typeof entry.configId === "string" && entry.configId.startsWith(prefix)
-                    ? [entry.configId.slice(prefix.length)]
-                    : []);
+            const aliases = parsedOptions.familyToggles.flatMap((entry) =>
+                entry.id.startsWith(prefix) ? [entry.id.slice(prefix.length)] : []);
             if (aliases.length > 0) familyAliases[family] = aliases;
         }
         const personas = personaOptions.length > 0
             ? personaOptions
             : ["none", ...(familyAliases.personas ?? [])];
-        const childModels = [...readOptionValues("child"), ...models];
-        const modes = readOptionValues("mode");
+        const childModels = [
+            ...(parsedOptions.child?.options.map((o) => o.value).filter(Boolean) ?? []),
+            ...models,
+        ];
+        const modes = parsedOptions.mode?.options.map((o) => o.value).filter(Boolean) ?? [];
         const wb = getWorkbenchSnapshot?.();
         const latestWorkspaceName = getLatestWorkspaceName();
         const workspaces = wb

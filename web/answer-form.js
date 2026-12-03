@@ -1,59 +1,17 @@
 import { $, on, the } from "on_the_money";
+import {
+    extractMultiChoices,
+    extractSingleChoices,
+    isSchemaRecord as object,
+} from "./schema-fields.js";
 
-/** @typedef {Record<string, unknown>} Schema */
-/** @typedef {{ value: unknown, label: string }} ChoiceOption */
+/** @typedef {import("./schema-fields.js").JsonSchemaRecord} Schema */
+/** @typedef {import("./schema-fields.js").SchemaChoiceOption} ChoiceOption */
 const OBJECT_KEYS = new Set(["$schema", "type", "properties", "required", "additionalProperties", "title", "description"]);
 const FIELD_KEYS = new Set([
     "type", "title", "description", "enum", "enumNames", "oneOf", "anyOf", "items", "minItems", "maxItems", "uniqueItems",
     "default", "examples", "format", "minLength", "maxLength", "pattern", "minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "multipleOf", "_meta",
 ]);
-/** @param {unknown} value @returns {value is Schema} */
-const object = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
-
-/** @param {unknown} list @returns {ChoiceOption[] | null} */
-function titledOptions(list) {
-    if (!Array.isArray(list) || list.length === 0) return null;
-    /** @type {ChoiceOption[]} */
-    const out = [];
-    for (const item of list) {
-        if (!object(item) || typeof item.const !== "string") return null;
-        const title = typeof item.title === "string" && item.title.length > 0 ? item.title : item.const;
-        const label = typeof item.description === "string" && item.description.length > 0 ? `${title} — ${item.description}` : title;
-        out.push({ value: item.const, label });
-    }
-    return out;
-}
-
-/** @param {Schema} field @returns {ChoiceOption[] | null} */
-function singleChoices(field) {
-    if (field.enum !== undefined) {
-        if (!Array.isArray(field.enum) || field.enum.length === 0 || field.enum.some((v) => !["string", "number", "boolean"].includes(typeof v))) return null;
-        const names = Array.isArray(field.enumNames) ? field.enumNames : [];
-        return field.enum.map((value, index) => ({
-            value,
-            label: typeof names[index] === "string" && names[index].length > 0 ? names[index] : String(value),
-        }));
-    }
-    if (field.oneOf !== undefined || field.anyOf !== undefined) {
-        return field.type === "string" ? titledOptions(field.oneOf ?? field.anyOf) : null;
-    }
-    return [];
-}
-
-/** @param {Schema} field @returns {ChoiceOption[] | null} */
-function multiChoices(field) {
-    if (field.type !== "array" || !object(field.items)) return null;
-    const items = field.items;
-    if (items.enum !== undefined) {
-        if (!Array.isArray(items.enum) || items.enum.length === 0 || items.enum.some((v) => typeof v !== "string")) return null;
-        const names = Array.isArray(items.enumNames) ? items.enumNames : [];
-        return items.enum.map((value, index) => ({
-            value,
-            label: typeof names[index] === "string" && names[index].length > 0 ? names[index] : String(value),
-        }));
-    }
-    return titledOptions(items.anyOf ?? items.oneOf);
-}
 
 /** {§web-session-questions} This selects controls, not a second JSON Schema validator.
  * @param {Schema} schema @returns {Array<[string, Schema]> | null}
@@ -66,9 +24,9 @@ function fieldsOf(schema) {
     const fields = Object.entries(schema.properties);
     if (fields.some(([, field]) => {
         if (!object(field) || Object.keys(field).some((key) => !FIELD_KEYS.has(key))) return true;
-        if (field.type === "array") return multiChoices(field) === null;
+        if (field.type === "array") return extractMultiChoices(field) === null;
         if (!["string", "number", "integer", "boolean"].includes(String(field.type))) return true;
-        return singleChoices(field) === null;
+        return extractSingleChoices(field) === null;
     })) return null;
     return /** @type {Array<[string, Schema]>} */ (fields);
 }
@@ -84,8 +42,8 @@ function fieldControl(parent, name, schema, required) {
     include.checked = required || Object.hasOwn(schema, "default");
     value.disabled = !include.checked;
     on(row, "change", "[data-answer-include]", () => { value.disabled = !include.checked; });
-    const single = singleChoices(schema) ?? [];
-    const multi = multiChoices(schema);
+    const single = extractSingleChoices(schema) ?? [];
+    const multi = extractMultiChoices(schema);
     /** @type {(() => unknown)} */
     let read;
     if (multi !== null) {

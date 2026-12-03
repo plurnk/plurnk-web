@@ -81,6 +81,7 @@ export function mountSchedulePanel(panel, host) {
     const preview = createSchedulePreviewController(form, host);
     const stepList = createScheduleStepList(stepsList, {
         getContext: host.getContext,
+        invoke: host.invoke,
         invokeForSession: host.invokeForSession,
         getReadSessionName: () => readSessionName,
         isActivated: () => activated,
@@ -200,15 +201,31 @@ export function mountSchedulePanel(panel, host) {
         if (aliasInput instanceof HTMLInputElement) aliasInput.focus();
     }
 
+    /**
+     * Invoke an optional auxiliary read, returning `null` only when the family/action is disabled (`400`/`404`/`501`) or aborted.
+     * @param {string} kind
+     * @param {Record<string, unknown>} [params]
+     */
+    async function invokeOptional(kind, params = {}) {
+        try {
+            return await host.invoke(kind, params);
+        } catch (error) {
+            if (host.getContext().signal.aborted) return null;
+            const status = Reflect.get(Object(error), "status");
+            if (status === 400 || status === 404 || status === 501) return null;
+            throw error;
+        }
+    }
+
     async function refreshAuxiliaryData() {
         activated = true;
         const ctx = host.getContext();
         if (ctx.workspaceId <= 0) return;
         const [mcpRes, sessionsRes, personasRes, clockRes] = await Promise.all([
-            host.invoke("workspace.mcp.list", {}).catch(() => null),
-            host.invoke("workspace.sessions", { workspaceId: ctx.workspaceId }).catch(() => null),
-            host.invoke("workspace.personas.list", {}).catch(() => null),
-            host.invoke("workspace.schedule.discover", {}).catch(() => null),
+            invokeOptional("workspace.mcp.list"),
+            invokeOptional("workspace.sessions", { workspaceId: ctx.workspaceId }),
+            invokeOptional("workspace.personas.list"),
+            invokeOptional("workspace.schedule.discover"),
         ]);
         if (ctx.signal.aborted) return;
 
