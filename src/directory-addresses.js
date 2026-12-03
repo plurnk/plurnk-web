@@ -285,22 +285,29 @@ export function parseSettingsSection(pathname, allowedSections) {
 }
 
 /**
- * {§web-companion-pane} Build `/~/<workspace>?pane=<section>[&file=<path>][#<session>]` for docking Settings/Files beside chat.
+ * {§web-companion-pane} Build `/~/<workspace>?pane=<section>[&scope=<scope>][&file=<path>][#<session>]` for docking Settings/Files beside chat.
  * Returns `null` when the workspace address or pane section is invalid.
  * @param {{
  *   readonly workspace: string,
  *   readonly session?: string | null,
  *   readonly pane: string,
+ *   readonly scope?: SettingsScope | null,
  *   readonly file?: string | null,
  * }} options
  * @returns {string | null}
  */
-export function workbenchPaneHref({ workspace, session = null, pane, file = null }) {
+export function workbenchPaneHref({ workspace, session = null, pane, scope = null, file = null }) {
     if (!SETTINGS_SECTION_PATTERN.test(pane)) return null;
     const base = directoryPath({ kind: "workspace", workspace });
     if (base === null) return null;
     const params = new URLSearchParams();
     params.set("pane", pane);
+    if (scope === "service" || scope === "workspace" || scope === "session") {
+        const natural = resolveSettingsScope(pane, { workspace, session });
+        if (natural !== null && scope !== natural) {
+            params.set("scope", scope);
+        }
+    }
     if (typeof file === "string" && file !== "" && file.isWellFormed()) {
         params.set("file", file);
     }

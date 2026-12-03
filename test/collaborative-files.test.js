@@ -66,6 +66,8 @@ async function startCollaborativeFixture() {
     let notifSeq = 0;
     let connSeq = 0;
     let failNextUploadWith507 = false;
+    /** @type {{ notifyStarted: () => void, gate: Promise<void> } | null} */
+    let heldWrite = null;
 
     /** @type {Map<string, { bytes: Buffer, mimetype: string, editable: boolean, writable: boolean, origin: "git" | "members" | "create", mtimeMs: number, hash: string, fingerprint: string }>} */
     const files = new Map();
@@ -529,6 +531,12 @@ async function startCollaborativeFixture() {
                 res.writeHead(202, privateHeaders);
                 res.end();
                 if (input.method === undefined) return;
+                if (input.method === "_plurnk/action" && input.params?.kind === "workspace.files.write" && heldWrite !== null) {
+                    const currentHold = heldWrite;
+                    heldWrite = null;
+                    currentHold.notifyStarted();
+                    await currentHold.gate;
+                }
                 const outcome = dispatchAcp(input);
                 const frame = outcome.error
                     ? { jsonrpc: "2.0", id: input.id, error: outcome.error }
@@ -547,6 +555,16 @@ async function startCollaborativeFixture() {
         baseUrl: `http://127.0.0.1:${addr.port}`,
         resetFiles,
         setFailNextUpload507(/** @type {boolean} */ value) { failNextUploadWith507 = value; },
+        holdNextWrite() {
+            /** @type {() => void} */
+            let notifyStarted = () => {};
+            /** @type {() => void} */
+            let release = () => {};
+            const started = new Promise((resolve) => { notifyStarted = /** @type {() => void} */ (resolve); });
+            const gate = new Promise((resolve) => { release = /** @type {() => void} */ (resolve); });
+            heldWrite = { notifyStarted, gate };
+            return { started, release };
+        },
         setFailNextArchive409(/** @type {boolean} */ value) { failNextArchiveWith409 = value; },
         /** Mutate server file directly (simulating model or out-of-band edit). */
         mutateFile(/** @type {string} */ relPath, /** @type {string} */ content, /** @type {"model" | "external" | "client"} */ source, /** @type {boolean} */ broadcast = true) {
@@ -751,6 +769,18 @@ test("{§web-workspace-files} {§web-companion-pane} collaborative project files
                             await newForm.locator('button[type="submit"]').click();
                             await page.locator("textarea[data-file-editor]").waitFor({ state: "visible" });
                             await page.locator("textarea[data-file-editor]").fill("# Draft\n");
+                            await page.locator("button[data-file-save]").click();
+                            await page.waitForFunction(() => document.querySelector('[data-file-sync-status]')?.textContent === "Saved.");
+                            // Typing while an in-flight save completes preserves subsequent keystrokes and keeps the dirty badge lit.
+                            const writeHold = fixture.holdNextWrite();
+                            await page.locator("textarea[data-file-editor]").fill("# Draft v2\n");
+                            await page.locator("button[data-file-save]").click();
+                            await writeHold.started;
+                            await page.locator("textarea[data-file-editor]").fill("# Draft v2\nTyped mid-save\n");
+                            writeHold.release();
+                            await page.waitForFunction(() => document.querySelector("button[data-file-save]")?.hasAttribute("disabled") === false);
+                            assert.equal(await page.locator("textarea[data-file-editor]").inputValue(), "# Draft v2\nTyped mid-save\n");
+                            assert.equal(await page.locator("[data-file-dirty-badge]").isVisible(), true, "mid-save edits keep buffer dirty");
                             await page.locator("button[data-file-save]").click();
                             await page.waitForFunction(() => document.querySelector('[data-file-sync-status]')?.textContent === "Saved.");
                             await page.locator("button[data-file-back]").click();
@@ -989,13 +1019,32 @@ test("{§web-workspace-files} {§web-companion-pane} collaborative project files
                             );
                             assert.equal(await page.locator('#companion-pane form#session-title input[name="title"]').inputValue(), nextTitle);
                             assert.equal(wsTracker.connectCount, beforeBackWs);
+
+                            // Docked multi-scope bar switches Session -> Workspace -> Service in-place, and docked Help includes #about.
+                            await page.locator('#companion-pane button[data-companion-tab="models"]').click();
+                            await page.locator('#companion-pane [data-service-scope-bar][data-active-scope="session"]').waitFor({ state: "visible" });
+                            await page.locator('#companion-pane a[data-scope-link="workspace"]').click();
+                            await page.locator('#companion-pane [data-service-scope-bar][data-active-scope="workspace"]').waitFor({ state: "visible" });
+                            assert.match(page.url(), /\?pane=models&scope=workspace#session1$/u);
+                            await page.locator('#companion-pane a[data-scope-link="service"]').click();
+                            await page.locator('#companion-pane [data-service-scope-bar][data-active-scope="service"]').waitFor({ state: "visible" });
+                            assert.match(page.url(), /\?pane=models&scope=service#session1$/u);
+                            await page.locator('#companion-pane button[data-companion-tab="help"]').click();
+                            await page.locator("#companion-pane [data-about-section]").waitFor({ state: "visible" });
+                            assert.equal(wsTracker.connectCount, beforeBackWs);
+
                             await page.locator("#header-companion").click(); // closes companion pane
                             await page.waitForFunction(() => document.querySelector("#companion-pane") === null);
                             await page.locator("#header-companion").click(); // opens straight to Files on rooted workspace
                             await page.locator('#companion-pane [data-settings-panel="members"]').waitFor({ state: "visible" });
                             assert.equal(wsTracker.connectCount, beforeBackWs);
-                            await page.locator('#companion-pane details[data-files-dir][data-dir-path="docs"] > summary').click();
-                            await page.locator('#companion-pane li[data-file-row][data-file-path="docs/bylaws.md"] button[data-file-open]').click();
+                            // Clicking chat file link while already on ?pane=members pushes ?file=...; Browser Back closes editor back to tree!
+                            await chatFileLink.click();
+                            await page.locator("#companion-pane textarea[data-file-editor]").waitFor({ state: "visible" });
+                            await page.goBack();
+                            await page.locator("#companion-pane [data-files-browser]").waitFor({ state: "visible" });
+                            assert.equal(await page.locator("#companion-pane textarea[data-file-editor]").isVisible(), false);
+                            await page.goForward();
                             await page.locator("#companion-pane textarea[data-file-editor]").waitFor({ state: "visible" });
 
                             // 7. Reload restores `?pane=members&file=docs%2Fbylaws.md#session1` and split ratio from sessionStorage.

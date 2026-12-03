@@ -14,7 +14,12 @@ import {
     mergeThreeWay,
     offsetToLineColumn,
 } from "./file-merge.js";
-import { recoverFromUnauthorized, withAccessTokenQuery } from "./oidc.js";
+import {
+    ensureValidAccessToken,
+    hasActiveOidcGrant,
+    recoverFromUnauthorized,
+    withAccessTokenQuery,
+} from "./oidc.js";
 import { isRecord } from "./workspace-records.js";
 
 /** @typedef {import("./file-merge.js").WorkspaceFileEntry} WorkspaceFileEntry */
@@ -41,6 +46,14 @@ import { isRecord } from "./workspace-records.js";
 
 const PREVIEW_DEBOUNCE_MS = 120;
 const FILES_PAGE_LIMIT = 500;
+const MAX_FILES_PAGES = 20;
+
+/** @param {FileRevision} a @param {FileRevision} b @returns {boolean} */
+function revisionsEqual(a, b) {
+    return a.hash !== null && b.hash !== null
+        ? a.hash === b.hash
+        : a.fingerprint === b.fingerprint;
+}
 
 /** @param {unknown} raw @returns {FileRevision | null} */
 function parseRevision(raw) {
@@ -94,6 +107,7 @@ function extractRevisionConflict(error) {
  * @param {{
  *   readonly getContext: () => WorkspaceSettingsContext,
  *   readonly invoke: (kind: string, params?: Record<string, unknown>, opts?: { requireSession?: boolean, signal?: AbortSignal }) => Promise<unknown>,
+ *   readonly runMutation: (work: (signal: AbortSignal) => Promise<string>) => Promise<void>,
  *   readonly setFeedback: (busy: boolean, message?: string, recovery?: string, level?: "idle" | "info" | "success" | "warning" | "error") => void,
  *   readonly initialFile?: string,
  *   readonly onFileChange?: (path: string | null) => void,
@@ -103,6 +117,7 @@ function extractRevisionConflict(error) {
 export function mountWorkspaceFilesPanel(panel, {
     getContext,
     invoke,
+    runMutation,
     setFeedback,
     initialFile = "",
     onFileChange,
@@ -151,6 +166,7 @@ export function mountWorkspaceFilesPanel(panel, {
     /** @type {Promise<typeof import("./markdown.js")["default"]> | null} */
     let markdownLoader = null;
     let previewSeq = 0;
+    let openSeq = 0;
 
     const getMarkdown = () => {
         markdownLoader ??= import("./markdown.js").then((mod) => mod.default);
@@ -181,19 +197,11 @@ export function mountWorkspaceFilesPanel(panel, {
 
     const isDirty = () => openPath !== null && draftText !== baseText;
 
-    function syncRulesCountBadge() {
-        const count = panel.dataset.familyCount ?? "0";
-        const badge = $(panel, '[data-text="members-rules-count"]');
-        if (badge instanceof HTMLElement && badge.textContent !== count) {
-            badge.textContent = count;
-        }
-    }
-
-    /** @param {string} path @returns {string} */
-    function buildDownloadHref(path) {
+    /** @param {string} path @param {string | null} [token] @returns {string} */
+    function buildDownloadHref(path, token) {
         const { workspaceId } = getContext();
         const raw = workspaceFileUrl(workspaceId, path, { download: true });
-        return withAccessTokenQuery(raw);
+        return withAccessTokenQuery(raw, token);
     }
 
     function syncViewMode() {
@@ -229,6 +237,7 @@ export function mountWorkspaceFilesPanel(panel, {
             editorRevertBtn.disabled = saving || !openWritable || !dirty;
         }
         if (editorDownloadLink instanceof HTMLAnchorElement) {
+            editorDownloadLink.dataset.downloadPath = openPath;
             editorDownloadLink.href = buildDownloadHref(openPath);
             editorDownloadLink.download = openPath.split("/").pop() || "file";
         }
@@ -359,6 +368,7 @@ export function mountWorkspaceFilesPanel(panel, {
         }
         const downloadLink = $(row, "a[data-file-download]");
         if (downloadLink instanceof HTMLAnchorElement) {
+            downloadLink.dataset.downloadPath = file.path;
             downloadLink.href = buildDownloadHref(file.path);
             downloadLink.download = file.path.split("/").pop() || "file";
         }
@@ -434,7 +444,6 @@ export function mountWorkspaceFilesPanel(panel, {
 
     function renderFileBrowser() {
         syncViewMode();
-        syncRulesCountBadge();
         if (!(treeRoot instanceof HTMLElement)) return;
         snapshotExpandedDirs();
         for (const dir of pendingExpandDirs) expandedDirs.add(dir);
@@ -479,14 +488,26 @@ export function mountWorkspaceFilesPanel(panel, {
         pendingMoveRevision = null;
     }
 
-    /** @param {string} path */
-    async function openFile(path) {
+    /**
+     * @param {string} path
+     * @param {{ readonly force?: boolean }} [opts]
+     */
+    async function openFile(path, { force = false } = {}) {
         const cleanPath = path.trim().replace(/^\/+/u, "");
         if (!cleanPath) return;
+        if (openPath === cleanPath && !force) {
+            if (editorTextarea instanceof HTMLTextAreaElement) editorTextarea.focus();
+            return;
+        }
+        if (openPath !== null && openPath !== cleanPath && isDirty() && !force) {
+            setSyncStatus("Discard or save unsaved changes before opening another file, or click Revert first.");
+            return;
+        }
         hideInlineDialogs();
+        const seq = ++openSeq;
         try {
             const raw = await invoke("workspace.files.read", { path: cleanPath });
-            if (getContext().signal.aborted) return;
+            if (seq !== openSeq || getContext().signal.aborted) return;
             if (!isRecord(raw) || typeof raw.content !== "string") {
                 throw new Error("Unexpected response from workspace.files.read.");
             }
@@ -513,6 +534,7 @@ export function mountWorkspaceFilesPanel(panel, {
                 editorTextarea.focus();
             }
         } catch (error) {
+            if (seq !== openSeq || getContext().signal.aborted) return;
             const { message, recovery } = await describeFailure(error);
             setFeedback(false, message, recovery, "error");
         }
@@ -523,6 +545,7 @@ export function mountWorkspaceFilesPanel(panel, {
             setSyncStatus("Discard or save unsaved changes before closing, or click Revert first.");
             return;
         }
+        openSeq += 1;
         openPath = null;
         baseText = "";
         baseRevision = null;
@@ -540,7 +563,7 @@ export function mountWorkspaceFilesPanel(panel, {
      */
     async function reconcileOpenFile(source) {
         if (openPath === null) return;
-        if (syncInFlight) {
+        if (saving || syncInFlight) {
             pendingSyncSource = source;
             return;
         }
@@ -548,14 +571,17 @@ export function mountWorkspaceFilesPanel(panel, {
         const targetPath = openPath;
         try {
             const raw = await invoke("workspace.files.read", { path: targetPath });
-            if (getContext().signal.aborted || openPath !== targetPath) return;
+            if (getContext().signal.aborted || openPath !== targetPath || saving) {
+                if (saving) pendingSyncSource = source;
+                return;
+            }
             if (!isRecord(raw) || typeof raw.content !== "string") return;
             const latestRevision = parseRevision(raw.revision);
             const latestText = raw.content;
             if (latestRevision === null) return;
 
-            // Ignore self-echo of our own save.
-            if (baseRevision !== null && latestRevision.hash !== null && latestRevision.hash === baseRevision.hash) {
+            // Ignore self-echo of our own save (falling back to fingerprint for >2 MiB files where hash is null).
+            if (baseRevision !== null && revisionsEqual(latestRevision, baseRevision)) {
                 return;
             }
 
@@ -640,11 +666,12 @@ export function mountWorkspaceFilesPanel(panel, {
         saving = true;
         syncEditorControls();
         const targetPath = openPath;
+        const savedText = draftText;
         const expectedRevision = overrideExpectedRevision !== undefined ? overrideExpectedRevision : baseRevision;
         try {
             const raw = await invoke("workspace.files.write", {
                 path: targetPath,
-                content: draftText,
+                content: savedText,
                 ...(expectedRevision !== null ? { expectedRevision } : {}),
             });
             if (getContext().signal.aborted || openPath !== targetPath) return;
@@ -653,9 +680,9 @@ export function mountWorkspaceFilesPanel(panel, {
                 if (nextRev !== null) baseRevision = nextRev;
                 if (typeof raw.mimetype === "string") openMimetype = raw.mimetype;
             }
-            baseText = draftText;
+            baseText = savedText;
             conflict = null;
-            setSyncStatus("Saved.");
+            setSyncStatus(draftText === savedText ? "Saved." : "Saved previous draft — new edits unsaved.");
             setFeedback(false, `Saved ${targetPath}.`, "", "success");
             syncEditorControls();
             void refreshList(false);
@@ -664,6 +691,7 @@ export function mountWorkspaceFilesPanel(panel, {
             if (revConflict !== null) {
                 // Never auto-save on 412: pull latest and run the 3-way merge flow so user reviews.
                 saving = false;
+                pendingSyncSource = "";
                 syncEditorControls();
                 await reconcileOpenFile("client");
                 return;
@@ -673,6 +701,11 @@ export function mountWorkspaceFilesPanel(panel, {
         } finally {
             saving = false;
             syncEditorControls();
+            if (pendingSyncSource !== "") {
+                const nextSource = pendingSyncSource;
+                pendingSyncSource = "";
+                void reconcileOpenFile(nextSource);
+            }
         }
     }
 
@@ -754,21 +787,40 @@ export function mountWorkspaceFilesPanel(panel, {
     /** @param {boolean} [openInitial] */
     async function refreshList(openInitial = false) {
         const ctx = getContext();
-        if (ctx.workspaceId <= 0) {
+        if (ctx.workspaceId <= 0 || ctx.hasProjectRoot === false) {
             projectRootKind = "headless";
             files = [];
             renderFileBrowser();
             return;
         }
         try {
-            const raw = await invoke("workspace.files.list", { limit: FILES_PAGE_LIMIT, offset: 0 });
-            if (ctx.signal.aborted) return;
-            if (!isRecord(raw)) return;
-            projectRootKind = raw.projectRootKind === "headless" ? "headless" : "project";
-            const parsed = Array.isArray(raw.items)
-                ? raw.items.map(parseFileSummary).filter((item) => item !== null)
-                : [];
-            files = parsed;
+            /** @type {WorkspaceFileEntry[]} */
+            const collected = [];
+            let offset = 0;
+            /** @type {"headless" | "project"} */
+            let resolvedKind = "project";
+            for (let page = 0; page < MAX_FILES_PAGES; page += 1) {
+                const raw = await invoke("workspace.files.list", { limit: FILES_PAGE_LIMIT, offset });
+                if (ctx.signal.aborted) return;
+                if (!isRecord(raw)) return;
+                if (raw.projectRootKind === "headless") {
+                    resolvedKind = "headless";
+                    break;
+                }
+                if (Array.isArray(raw.items)) {
+                    for (const item of raw.items) {
+                        const parsedItem = parseFileSummary(item);
+                        if (parsedItem !== null) collected.push(parsedItem);
+                    }
+                }
+                if (typeof raw.nextOffset === "number" && raw.nextOffset > offset) {
+                    offset = raw.nextOffset;
+                } else {
+                    break;
+                }
+            }
+            projectRootKind = resolvedKind;
+            files = collected;
             renderFileBrowser();
             if (openInitial && pendingInitialFile !== "" && projectRootKind === "project") {
                 const target = pendingInitialFile;
@@ -777,21 +829,6 @@ export function mountWorkspaceFilesPanel(panel, {
             }
         } catch (error) {
             if (ctx.signal.aborted) return;
-            // Graceful fallback for older mock fixtures that do not implement workspace.files.list yet.
-            const status = isRecord(error) && typeof error.status === "number" ? error.status : 0;
-            const code = isRecord(error) && typeof error.code === "number" ? error.code : 0;
-            if (ctx.hasProjectRoot === false) {
-                projectRootKind = "headless";
-                files = [];
-                renderFileBrowser();
-                return;
-            }
-            if (status === 404 || code === -32601 || code === -32602) {
-                projectRootKind = "project";
-                files = [];
-                renderFileBrowser();
-                return;
-            }
             const { message, recovery } = await describeFailure(error);
             setFeedback(false, message, recovery, "error");
         }
@@ -892,30 +929,41 @@ export function mountWorkspaceFilesPanel(panel, {
         on(panel, "click", "[data-files-new-cancel]", () => {
             hideInlineDialogs();
         }),
+        on(panel, "pointerdown", "a[data-file-download], a[data-file-editor-download]", (_event, anchor) => {
+            if (!(anchor instanceof HTMLAnchorElement)) return;
+            const dlPath = anchor.dataset.downloadPath ?? openPath ?? "";
+            if (!dlPath || !hasActiveOidcGrant()) return;
+            void ensureValidAccessToken().then((token) => {
+                if (token !== null) anchor.href = buildDownloadHref(dlPath, token);
+            });
+        }),
+        on(panel, "focusin", "a[data-file-download], a[data-file-editor-download]", (_event, anchor) => {
+            if (!(anchor instanceof HTMLAnchorElement)) return;
+            const dlPath = anchor.dataset.downloadPath ?? openPath ?? "";
+            if (!dlPath || !hasActiveOidcGrant()) return;
+            void ensureValidAccessToken().then((token) => {
+                if (token !== null) anchor.href = buildDownloadHref(dlPath, token);
+            });
+        }),
         on(panel, "submit", "form[data-files-new-form]", (event, form) => {
             event.preventDefault();
             if (!(form instanceof HTMLFormElement)) return;
             const input = $(form, 'input[name="path"]');
             const rawPath = input instanceof HTMLInputElement ? input.value.trim().replace(/^\/+/u, "") : "";
             if (!rawPath) return;
-            void (async () => {
-                try {
-                    const created = await invoke("workspace.files.write", {
-                        path: rawPath,
-                        content: "",
-                        createOnly: true,
-                    });
-                    hideInlineDialogs();
-                    const finalPath = isRecord(created) && typeof created.path === "string" ? created.path : rawPath;
-                    expandAncestors(finalPath);
-                    setFeedback(false, `Created ${finalPath}.`, "", "success");
-                    await refreshList(false);
-                    await openFile(finalPath);
-                } catch (error) {
-                    const { message, recovery } = await describeFailure(error);
-                    setFeedback(false, message, recovery, "error");
-                }
-            })();
+            void runMutation(async () => {
+                const created = await invoke("workspace.files.write", {
+                    path: rawPath,
+                    content: "",
+                    createOnly: true,
+                });
+                hideInlineDialogs();
+                const finalPath = isRecord(created) && typeof created.path === "string" ? created.path : rawPath;
+                expandAncestors(finalPath);
+                await refreshList(false);
+                await openFile(finalPath, { force: true });
+                return `Created ${finalPath}.`;
+            });
         }),
         on(panel, "click", "[data-file-open]", (_event, btn) => {
             if (!(btn instanceof HTMLButtonElement)) return;
@@ -952,39 +1000,29 @@ export function mountWorkspaceFilesPanel(panel, {
             const from = pendingMoveFrom;
             const expectedRevision = pendingMoveRevision;
             if (!to || to === from) return;
-            void (async () => {
-                try {
-                    await invoke("workspace.files.move", {
-                        from,
-                        to,
-                        ...(expectedRevision !== null ? { expectedRevision } : {}),
-                    });
-                    hideInlineDialogs();
-                    expandAncestors(to);
-                    setFeedback(false, `Moved ${from} to ${to}.`, "", "success");
-                    await refreshList(false);
-                } catch (error) {
-                    const { message, recovery } = await describeFailure(error);
-                    setFeedback(false, message, recovery, "error");
-                }
-            })();
+            void runMutation(async () => {
+                await invoke("workspace.files.move", {
+                    from,
+                    to,
+                    ...(expectedRevision !== null ? { expectedRevision } : {}),
+                });
+                hideInlineDialogs();
+                expandAncestors(to);
+                await refreshList(false);
+                return `Moved ${from} to ${to}.`;
+            });
         }),
         on(panel, "click", "[data-file-untrack]", (_event, btn) => {
             if (!(btn instanceof HTMLButtonElement)) return;
             const path = btn.dataset.fileUntrack ?? "";
             if (!path) return;
-            void (async () => {
-                try {
-                    const res = await invoke("workspace.files.untrack", { path });
-                    const mode = isRecord(res) && res.mode === "excluded" ? "excluded via rule" : "removed from workspace";
-                    setFeedback(false, `Untracked ${path} (${mode}; file kept on disk).`, "", "success");
-                    await refreshList(false);
-                    await onRefreshRules?.();
-                } catch (error) {
-                    const { message, recovery } = await describeFailure(error);
-                    setFeedback(false, message, recovery, "error");
-                }
-            })();
+            void runMutation(async () => {
+                const res = await invoke("workspace.files.untrack", { path });
+                const mode = isRecord(res) && res.mode === "excluded" ? "excluded via rule" : "removed from workspace";
+                await refreshList(false);
+                await onRefreshRules?.();
+                return `Untracked ${path} (${mode}; file kept on disk).`;
+            });
         }),
         on(panel, "click", "[data-file-delete]", (_event, btn) => {
             if (!(btn instanceof HTMLButtonElement)) return;
@@ -1008,23 +1046,18 @@ export function mountWorkspaceFilesPanel(panel, {
             if (pendingDeletePath === null) return;
             const path = pendingDeletePath;
             const expectedRevision = pendingDeleteRevision;
-            void (async () => {
-                try {
-                    const res = await invoke("workspace.files.delete", {
-                        path,
-                        ...(expectedRevision !== null ? { expectedRevision } : {}),
-                    });
-                    hideInlineDialogs();
-                    const reclaimed = isRecord(res) && typeof res.reclaimedBytes === "number"
-                        ? ` (${formatFileSize(res.reclaimedBytes)} freed)`
-                        : "";
-                    setFeedback(false, `Deleted ${path}${reclaimed}.`, "", "success");
-                    await refreshList(false);
-                } catch (error) {
-                    const { message, recovery } = await describeFailure(error);
-                    setFeedback(false, message, recovery, "error");
-                }
-            })();
+            void runMutation(async () => {
+                const res = await invoke("workspace.files.delete", {
+                    path,
+                    ...(expectedRevision !== null ? { expectedRevision } : {}),
+                });
+                hideInlineDialogs();
+                const reclaimed = isRecord(res) && typeof res.reclaimedBytes === "number"
+                    ? ` (${formatFileSize(res.reclaimedBytes)} freed)`
+                    : "";
+                await refreshList(false);
+                return `Deleted ${path}${reclaimed}.`;
+            });
         }),
         // Editor controls
         on(panel, "click", "[data-file-back]", () => {
@@ -1107,11 +1140,6 @@ export function mountWorkspaceFilesPanel(panel, {
         }),
     ];
 
-    const rulesObserver = new MutationObserver(() => {
-        syncRulesCountBadge();
-    });
-    rulesObserver.observe(panel, { attributes: true, attributeFilter: ["data-family-count"] });
-
     return {
         /** Initial/subsequent refresh of project files. */
         async load(isInitial = false) {
@@ -1124,6 +1152,11 @@ export function mountWorkspaceFilesPanel(panel, {
                 return;
             }
             void openFile(path);
+        },
+        /** Close the active file editor back to the file tree when clean. */
+        closeFile() {
+            pendingInitialFile = "";
+            if (openPath !== null) closeEditor();
         },
         /** Handle live Watch SSE `workspace/file-changed` notifications. @param {unknown} raw */
         handleFileChanged(raw) {
@@ -1142,7 +1175,6 @@ export function mountWorkspaceFilesPanel(panel, {
                 clearTimeout(previewTimer);
                 previewTimer = null;
             }
-            rulesObserver.disconnect();
             for (const off of offs) off();
         },
     };

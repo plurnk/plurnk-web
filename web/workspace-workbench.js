@@ -1,5 +1,5 @@
 import { $, $$, on, the } from "on_the_money";
-import { directoryPath, parseDirectory, parseSessionHash, settingsPath } from "../src/directory-addresses.js";
+import { directoryPath, parseDirectory, parseSessionHash, scopeTargetHref, settingsPath } from "../src/directory-addresses.js";
 import card, { nameCard } from "./card.js";
 import { createCompanionPane, isCompanionViewportWide, parseCompanionQuery } from "./companion-pane.js";
 import { formatPageTitle } from "./endpoints.js";
@@ -245,6 +245,13 @@ export default async function observeWorkspaceWorkbench(tabs) {
                 toggleBtn.setAttribute("aria-expanded", open ? "true" : "false");
             }
         },
+        onNavigateWorkbenchSession(targetSession) {
+            if (targetSession !== null) {
+                void selectSession(targetSession, { updateHistory: "push" });
+            } else {
+                showEmptyWorkspace();
+            }
+        },
         signal: pageLifetime.signal,
     });
 
@@ -302,7 +309,7 @@ export default async function observeWorkspaceWorkbench(tabs) {
             const parsed = parseCompanionQuery(targetUrl.search);
             if (parsed !== null) {
                 event.preventDefault();
-                void companion.open(parsed.pane, { file: parsed.file, updateHistory: "push" });
+                void companion.open(parsed.pane, { file: parsed.file, scope: parsed.scope, updateHistory: "push" });
             }
             return;
         }
@@ -787,14 +794,22 @@ export default async function observeWorkspaceWorkbench(tabs) {
         if (isCompanionViewportWide()) {
             void companion.open(initialCompanion.pane, {
                 file: initialCompanion.file,
+                scope: initialCompanion.scope,
                 updateHistory: "none",
             });
         } else {
-            const fallback = settingsPath(initialCompanion.pane, {
-                workspace: currentWorkspaceName,
-                session: selectedSessionName,
-                extra: initialCompanion.file ? { file: initialCompanion.file } : undefined,
-            });
+            const extra = initialCompanion.file ? { file: initialCompanion.file } : undefined;
+            const fallback = initialCompanion.scope !== null
+                ? scopeTargetHref(initialCompanion.scope, initialCompanion.pane, {
+                    workspace: currentWorkspaceName,
+                    session: selectedSessionName,
+                    extra,
+                })
+                : settingsPath(initialCompanion.pane, {
+                    workspace: currentWorkspaceName,
+                    session: selectedSessionName,
+                    extra,
+                });
             if (fallback !== null) location.replace(fallback);
         }
     }

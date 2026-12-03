@@ -2,7 +2,7 @@ import { $, $$, on, the } from "on_the_money";
 import { EFFORTS } from "@plurnk/plurnk-contracts";
 import { attachModelCombobox } from "./combobox.js";
 import { createModelEffortSync } from "./effort-select.js";
-import { onServiceVersion, serviceVersion, webVersion } from "./endpoints.js";
+import { customAboutLinks, onServiceVersion, serviceVersion, webVersion } from "./endpoints.js";
 import describeFailure from "./failure.js";
 import managementAction from "./management-action.js";
 import { primaryModifierLabel } from "./session-commands.js";
@@ -281,6 +281,21 @@ export function mountModelsHelpAboutSections(article, {
         } else {
             if (desktopTerm instanceof HTMLElement) desktopTerm.hidden = true;
             if (desktopVal instanceof HTMLElement) desktopVal.hidden = true;
+        }
+        const customLinks = customAboutLinks();
+        const factsDl = $(aboutPanel, "dl[data-about-facts]");
+        if (customLinks !== null && factsDl instanceof HTMLElement && factsDl.dataset.linksHydrated !== "true") {
+            factsDl.dataset.linksHydrated = "true";
+            for (const old of $$(factsDl, "[data-about-link-term], [data-about-link-value]")) old.remove();
+            for (const { label, url } of customLinks) {
+                const dt = $.clone(factsDl, "#about-link-term");
+                const dd = $.clone(factsDl, "#about-link-value");
+                the(dt, "about-link-label", label);
+                the(dd, {
+                    "about-link-url": url,
+                    "about-link-display": url.replace(/^https?:\/\//iu, ""),
+                });
+            }
         }
     }
 

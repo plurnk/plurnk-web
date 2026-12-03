@@ -47,6 +47,32 @@ const isSettingsSection = (value) =>
     typeof value === "string" && /** @type {readonly string[]} */ (SECTIONS).includes(value);
 
 /**
+ * {§web-workspace-settings} {§web-companion-pane} Check whether a built-in settings section is enabled under `daemonPolicy()`.
+ * @param {string} section
+ * @param {{ readonly scope?: SettingsScope | null, readonly sessionName?: string | null }} [options]
+ * @returns {boolean}
+ */
+export function isSettingsSectionAvailable(section, { scope = null, sessionName = null } = {}) {
+    if (!isSettingsSection(section)) return true;
+    const policy = daemonPolicy();
+    if (FAMILY_SECTIONS.has(section)) {
+        if (Array.isArray(policy?.families) && !policy.families.includes(section)) {
+            return false;
+        }
+        const allowedScopes = policy?.familyScopes?.[/** @type {keyof NonNullable<typeof policy.familyScopes>} */ (section)];
+        if (scope !== null && Array.isArray(allowedScopes) && !allowedScopes.includes(scope)) {
+            if (!(section === "personas" && scope === "session" && sessionName !== null)) {
+                return false;
+            }
+        }
+    }
+    if (section === "members" && policy?.projectRoot === "none") {
+        return false;
+    }
+    return true;
+}
+
+/**
  * {§web-settings-extensions} Collect built-in and server-rendered host Settings section ids inside `#workspace-settings`.
  * @param {HTMLElement} article
  * @returns {Set<string>}
@@ -74,6 +100,7 @@ function declaredSettingsSections(article) {
  *   readonly openCreate?: boolean,
  *   readonly onFileChange?: (path: string | null) => void,
  *   readonly onClose?: () => void,
+ *   readonly onNavigateWorkbenchSession?: (sessionName: string | null) => void,
  *   readonly preloadedWorkspaces?: readonly WorkspaceSummary[],
  *   readonly preloadedSessions?: readonly { readonly name: string, readonly title?: string | null, readonly archived?: boolean }[],
  * }} [options]
@@ -87,6 +114,7 @@ export async function createWorkspaceSettingsController(article, getContext, {
     openCreate = false,
     onFileChange,
     onClose,
+    onNavigateWorkbenchSession,
     preloadedWorkspaces,
     preloadedSessions,
 } = {}) {
@@ -285,23 +313,10 @@ export async function createWorkspaceSettingsController(article, getContext, {
     /** @param {string} section @param {SettingsScope | null} [scopeOverride] */
     function isSectionAvailable(section, scopeOverride = currentEffectiveScope()) {
         if (!declaredSections.has(section)) return false;
-        if (!isSettingsSection(section)) return true;
-        const policy = daemonPolicy();
-        if (FAMILY_SECTIONS.has(section)) {
-            if (Array.isArray(policy?.families) && !policy.families.includes(section)) {
-                return false;
-            }
-            const allowedScopes = policy?.familyScopes?.[/** @type {keyof NonNullable<typeof policy.familyScopes>} */ (section)];
-            if (scopeOverride !== null && Array.isArray(allowedScopes) && !allowedScopes.includes(scopeOverride)) {
-                if (!(section === "personas" && scopeOverride === "session" && getContext().sessionName !== null)) {
-                    return false;
-                }
-            }
-        }
-        if (section === "members") {
-            if (policy?.projectRoot === "none") return false;
-        }
-        return true;
+        return isSettingsSectionAvailable(section, {
+            scope: scopeOverride,
+            sessionName: getContext().sessionName,
+        });
     }
 
     /** @param {boolean} [usePreloaded] */
@@ -492,20 +507,11 @@ export async function createWorkspaceSettingsController(article, getContext, {
         } else if (SUBSYSTEM_TEMPLATE_SECTIONS.has(activeSection)) {
             const host = $(article, "[data-settings-subsystems]") ?? article;
             if (!$(article, `[data-settings-panel="${activeSection}"]`)) {
-                const panels = $.clone(host, "#workspace-settings-subsystems");
-                if (panels instanceof HTMLElement) {
-                    const outlet = $(panels, "[data-schedule-panel-outlet]");
-                    outlet?.remove();
-                    for (const panel of $$(panels, "[data-settings-panel]")) {
-                        if (panel instanceof HTMLElement) {
-                            if (panel.dataset.settingsPanel !== activeSection) {
-                                panel.remove();
-                            } else {
-                                panel.hidden = false;
-                            }
-                        }
-                    }
-                }
+                const panel = $.clone(host, `#settings-panel-${activeSection}`);
+                if (panel instanceof HTMLElement) panel.hidden = false;
+            }
+            if (activeSection === "help" && !$(article, "[data-about-section]")) {
+                $.clone(article, "#workspace-settings-about");
             }
         }
 
@@ -532,6 +538,7 @@ export async function createWorkspaceSettingsController(article, getContext, {
                 refreshWorkspacesSection: () => refreshActiveSection(false),
                 onWorkspacesLoaded: (workspaces) => { populateScopeWorkspaceSelect(workspaces); },
                 onSessionsLoaded: (sessions) => { populateScopeSessionSelect(sessions); },
+                onNavigateWorkbenchSession,
                 openCreate,
             });
         } else if (activeSection === "models" || activeSection === "help") {
@@ -580,6 +587,7 @@ export async function createWorkspaceSettingsController(article, getContext, {
                     filesPanelController = filesMod.mountWorkspaceFilesPanel(membersPanelEl, {
                         getContext,
                         invoke,
+                        runMutation,
                         setFeedback,
                         initialFile,
                         onFileChange,
@@ -695,6 +703,10 @@ export async function createWorkspaceSettingsController(article, getContext, {
         /** {§web-workspace-files} Open a specific project file inside the Files editor. @param {string} path */
         openFile(path) {
             filesPanelController?.openFile(path);
+        },
+        /** {§web-workspace-files} Close the active file editor back to the file tree when clean. */
+        closeFile() {
+            filesPanelController?.closeFile();
         },
     };
 }
@@ -1067,6 +1079,8 @@ export default async function observeWorkspaceSettings(main) {
         }
         return;
     }
+
+    if (workspaceId <= 0 && activeSection !== "service" && !SERVICE_CAPABLE_SECTIONS.has(activeSection)) return;
 
     const notifications = subscribeWorkspaceNotifications({
         ...(workspaceId > 0 ? { workspaceId } : {}),

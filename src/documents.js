@@ -3,6 +3,7 @@ import { STATUS_CODES } from "node:http";
 import {
     BUG_REPORT_URL,
     BUILTIN_SETTINGS_SECTIONS,
+    DEFAULT_ABOUT_LINKS,
     DEFAULT_APP_NAME,
     DEFAULT_APPLE_TOUCH_ICON_HREF,
     DEFAULT_BRAND,
@@ -239,11 +240,14 @@ export default class Documents {
         const acpAttr = this.#acpUrl === null ? "invalid" : this.#acpUrl;
         const sessionsAttr = this.#overviewSessions === null ? "invalid" : String(this.#overviewSessions);
         const excerptAttr = this.#overviewExcerptChars === null ? "invalid" : String(this.#overviewExcerptChars);
+        const customAboutLinks = this.#brand.aboutLinks.length !== DEFAULT_ABOUT_LINKS.length
+            || this.#brand.aboutLinks.some((item, i) => item.label !== DEFAULT_ABOUT_LINKS[i]?.label || item.url !== DEFAULT_ABOUT_LINKS[i]?.url);
         return ` data-acp-url="${escapeHtml(acpAttr)}"`
             + ` data-app-name="${escapeHtml(this.#brand.appName)}"`
             + ` data-overview-sessions="${escapeHtml(sessionsAttr)}"`
             + ` data-overview-excerpt-chars="${escapeHtml(excerptAttr)}"`
             + ` data-web-version="${escapeHtml(WEB_VERSION)}"`
+            + (customAboutLinks ? ` data-about-links="${escapeHtml(JSON.stringify(this.#brand.aboutLinks))}"` : "")
             + (this.#auth.loginUrl !== null ? ` data-auth-login-url="${escapeHtml(this.#auth.loginUrl)}"` : "")
             + (this.#auth.logoutUrl !== null
                 ? ` data-auth-logout-url="${escapeHtml(this.#auth.logoutUrl)}" data-auth-logout-method="${escapeHtml(this.#auth.logoutMethod)}"`

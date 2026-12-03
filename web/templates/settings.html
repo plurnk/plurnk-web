@@ -1,6 +1,5 @@
 <!-- {§web-workspace-settings} Single-source settings panel templates shared across /settings/<section> and docked #companion-pane. -->
-<template id="workspace-settings-subsystems">
-    <div data-settings-panels>
+<template id="settings-panel-workspaces" data-otm-dynamic>
         <section id="workspaces" data-settings-panel="workspaces" aria-label="Workspace" data-collection-count="0">
             <header data-panel-toolbar>
                 <h2 data-i18n="ws-settings-tab-workspace">Workspace</h2>
@@ -37,6 +36,8 @@
                 <ul data-entity-list="flat" data-sessions-rows></ul>
             </div>
         </section>
+</template>
+<template id="settings-panel-sessions" data-otm-dynamic>
         <section id="sessions" data-settings-panel="sessions" aria-label="Session">
             <header data-panel-toolbar>
                 <h2 data-i18n="ws-settings-tab-session">Session</h2>
@@ -66,6 +67,8 @@
                 <p data-no-active-session data-i18n="no-active-session" hidden>Open or create a session to configure session settings.</p>
             </section>
         </section>
+</template>
+<template id="settings-panel-models" data-otm-dynamic>
         <section data-settings-panel="models" aria-label="Models" data-alias-count="0" data-catalog-count="0" data-panel-scope="service">
             <header data-panel-toolbar>
                 <h2 data-i18n="ws-settings-tab-models">Models</h2>
@@ -206,6 +209,8 @@
                 </figure>
             </div>
         </section>
+</template>
+<template id="settings-panel-mcp" data-otm-dynamic>
         <section data-settings-panel="mcp" aria-label="MCP servers" data-family-count="0" data-candidate-count="0" data-panel-scope="workspace">
             <header data-panel-toolbar>
                 <h2 data-i18n="ws-settings-mcp-heading">MCP servers</h2>
@@ -286,6 +291,8 @@
                 </form>
             </section>
         </section>
+</template>
+<template id="settings-panel-skills" data-otm-dynamic>
         <section data-settings-panel="skills" aria-label="Skills" data-family-count="0" data-candidate-count="0" data-panel-scope="workspace">
             <header data-panel-toolbar>
                 <h2 data-i18n="ws-settings-tab-skills">Skills</h2>
@@ -317,7 +324,8 @@
             <p data-family-empty data-i18n="ws-settings-skills-empty">No skills configured.</p>
             <ul data-entity-list="disclosure" data-family-rows></ul>
         </section>
-        <div data-schedule-panel-outlet></div>
+</template>
+<template id="settings-panel-personas" data-otm-dynamic>
         <section data-settings-panel="personas" aria-label="Personas" data-family-count="0" data-candidate-count="0" data-panel-scope="workspace">
             <header data-panel-toolbar>
                 <h2 data-i18n="ws-settings-tab-personas">Personas</h2>
@@ -384,6 +392,8 @@
             <p data-family-empty data-i18n="ws-settings-personas-empty">No personas configured.</p>
             <ul data-entity-list="disclosure" data-family-rows></ul>
         </section>
+</template>
+<template id="settings-panel-members" data-otm-dynamic>
         <section data-settings-panel="members" aria-label="Files" data-family-count="0" data-candidate-count="0" data-files-view="browser" data-project-root-kind="loading">
             <header data-panel-toolbar>
                 <h2 data-i18n="ws-settings-tab-files">Files</h2>
@@ -459,7 +469,7 @@
                 </div>
             </div>
             <details data-members-rules hidden>
-                <summary><span data-i18n="ws-settings-members-rules">Membership rules</span> (<span data-text="members-rules-count">0</span>)</summary>
+                <summary><span data-i18n="ws-settings-members-rules">Membership rules</span> (<span data-text="family-count">0</span>)</summary>
                 <details data-family-disclosure="members">
                     <summary data-i18n="ws-settings-add-members">+ Add rules</summary>
                     <form data-members-save-form>
@@ -480,6 +490,8 @@
                 <ul data-entity-list="disclosure" data-family-rows></ul>
             </details>
         </section>
+</template>
+<template id="settings-panel-env" data-otm-dynamic>
         <section data-settings-panel="env" aria-label="Environment" data-candidate-count="0" data-panel-scope="workspace">
             <header data-panel-toolbar>
                 <h2 data-i18n="ws-settings-tab-env">Environment</h2>
@@ -506,6 +518,8 @@
             <p data-env-empty data-i18n="ws-settings-env-empty">No matching environment variables.</p>
             <div data-ws-env-outlet></div>
         </section>
+</template>
+<template id="settings-panel-help" data-otm-dynamic>
         <section data-settings-panel="help" aria-label="Help">
             <header data-panel-toolbar>
                 <h2 data-i18n="ws-settings-tab-help">Help</h2>
@@ -516,7 +530,24 @@
             <input type="search" data-help-filter aria-label="Filter commands" placeholder="Filter commands…" autocomplete="off" spellcheck="false">
             <div data-help-commands-outlet></div>
         </section>
-    </div>
+</template>
+<template id="workspace-settings-about">
+    <section id="about" data-about-section aria-label="About">
+        <header data-panel-toolbar><h2 data-i18n="about">About</h2></header>
+        <dl data-about-facts>
+            <dt data-about-service-term hidden>@plurnk/plurnk-service</dt><dd data-about-service-value hidden><code data-text="about-service-version"></code></dd>
+            <dt>@plurnk/plurnk-web</dt><dd><code data-text="about-web-version"></code></dd>
+            <dt data-about-desktop-term hidden>plurnk-desktop</dt><dd data-about-desktop-value hidden><code data-text="about-desktop-version"></code></dd>
+            <dt data-i18n="license">License</dt><dd>MIT</dd>
+            <dt data-about-link-term data-i18n="report-issue">Report an issue</dt><dd data-about-link-value><a href="https://github.com/plurnk/plurnk-service/issues" target="_blank" rel="noopener noreferrer">github.com/plurnk/plurnk-service/issues</a></dd>
+        </dl>
+    </section>
+</template>
+<template id="about-link-term">
+    <dt data-about-link-term data-text="about-link-label"></dt>
+</template>
+<template id="about-link-value">
+    <dd data-about-link-value><a href="/" target="_blank" rel="noopener noreferrer" data-bind="href:about-link-url" data-text="about-link-display"></a></dd>
 </template>
 <template id="provider-credential-row">
     <li data-otm-scope data-entity-item data-provider-row data-provider-id="" data-provider-ready="false" data-provider-show-id="true">

@@ -260,14 +260,14 @@
         display: block;
     }
 
-    #session-conversation [data-math],
-    #session-conversation [data-diagram-viewport] {
+    :is(#session-conversation, [data-file-preview]) [data-math],
+    :is(#session-conversation, [data-file-preview]) [data-diagram-viewport] {
         max-inline-size: 100%;
         overflow-x: auto;
     }
 
     /* {§web-diagram-content} Preserve readable intrinsic labels and center diagrams; wide images scroll locally. */
-    #session-conversation [data-diagram-viewport] > img {
+    :is(#session-conversation, [data-file-preview]) [data-diagram-viewport] > img {
         display: block;
         max-inline-size: none;
         margin-inline: auto;
@@ -287,17 +287,17 @@
     }
 
     /* {§web-content-reflow} Only inherently two-dimensional content owns horizontal scrolling. */
-    #session-conversation [data-math="inline"] {
+    :is(#session-conversation, [data-file-preview]) [data-math="inline"] {
         display: inline-block;
         vertical-align: middle;
     }
 
-    #session-conversation [data-math="block"] {
+    :is(#session-conversation, [data-file-preview]) [data-math="block"] {
         display: block;
         margin-block: var(--otm-spacing);
     }
 
-    #session-conversation [data-math] > math {
+    :is(#session-conversation, [data-file-preview]) [data-math] > math {
         inline-size: max-content;
         min-inline-size: 100%;
     }
@@ -398,16 +398,16 @@
     }
 
     /* {§web-math-content} {§web-diagram-content} Failed renderers retain source and local diagnostics. */
-    #session-conversation [data-math-error]::after {
+    :is(#session-conversation, [data-file-preview]) [data-math-error]::after {
         content: " (" attr(data-math-error) ")";
     }
 
-    #session-conversation [data-diagram-error]::after {
+    :is(#session-conversation, [data-file-preview]) [data-diagram-error]::after {
         content: " (" attr(data-diagram-error) ")";
     }
 
     /* {§web-code-content} An unavailable highlighter leaves literal code and says so. */
-    #session-conversation [data-code-error]::after {
+    :is(#session-conversation, [data-file-preview]) [data-code-error]::after {
         content: "(" attr(data-code-error) ")";
     }
 
