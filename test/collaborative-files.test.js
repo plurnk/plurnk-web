@@ -758,7 +758,9 @@ test("{§web-workspace-files} {§web-companion-pane} collaborative project files
                             // Untrack removes from list while noting file kept on disk & updating rules count
                             await page.locator('li[data-file-row][data-file-path="docs/notes-renamed.txt"] button[data-file-untrack]').click();
                             await page.locator('li[data-file-row][data-file-path="docs/notes-renamed.txt"]').waitFor({ state: "detached" });
-                            assert.match(await page.locator('[data-text="ws-settings-message"]').textContent() ?? "", /kept on disk/u);
+                            await page.waitForFunction(() =>
+                                /kept on disk/u.test(document.querySelector('[data-text="ws-settings-message"]')?.textContent ?? ""),
+                            );
 
                             // Contextual per-folder New file prefills folder prefix, opens editor -> save -> back to files
                             await docsDir.locator('button[data-dir-new="docs"]').click();
