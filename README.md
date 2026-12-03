@@ -9,8 +9,8 @@ Native OTM browser module for [`@plurnk/plurnk-service`](https://github.com/plur
 | Path | Surface |
 | --- | --- |
 | `/` | Client arrival (`session/list` over `/acp` to the most recent unarchived root model session, else one newly allocated starter `workspace1#session1`). |
-| `/~/<workspace>#<session>` | Singular session workbench: broad-to-narrow top bar (`Search`, `WSLabel`, `#SessionLabel`, `model (effort)`, right-aligned connection indicator and conditional `Sign out`; collapsing on mobile `< 48rem` to `[🔍] WSLabel#SessionLabel [Sign out]`), Google Sheets-style bottom session bar on `>= 768px` (`+` to `/settings/sessions?…&new=1`, `#session1` tabs in creation order), WebSocket ACP v2 live session attachment, Reading Slate scroll framing with floating `↓`, warm-amber non-operator actor bubbles, prompt-top glyph pills, steady composer with `↑`/`↓` prompt history, and inline approval/elicitation forms ([directory addresses](SPEC.md#web-directory-addresses-named-directory-addresses)). |
-| `/settings/<section>` | Universal path-based tabbed hub (`Search`, `Workspaces`, `Sessions`, `Models`, `MCP`, `Skills`, `Schedule`, `Personas`, `Members`, `Environment`, optional host extension tabs via `PLURNK_WEB_SETTINGS_TABS`, `Help`, and `About`, with `/~/` and `/settings/` `303`-redirecting to `/settings/search`, live `/notifications` SSE updates, and 1-click return to the active workbench session). |
+| `/~/<workspace>#<session>` | Singular session workbench: broad-to-narrow top bar (`Search`, `WSLabel`, `#SessionLabel`, `◫` companion toggle on `>= 64rem`, right-aligned connection/storage indicators and conditional `Sign out`; collapsing on mobile `< 48rem` to `[🔍] WSLabel#SessionLabel [Sign out]`), dockable `[Chat \| Companion Pane]` (`?pane=<section>[&scope=…][&file=…]#<session>` on `>= 64rem` with zero WebSocket drop), Google Sheets-style bottom session bar on `>= 768px` (`+` to `/settings/sessions?…&new=1`, `#session1` tabs in creation order with inline `×` archive), WebSocket ACP v2 live session attachment, Reading Slate scroll framing with floating `↓`, warm-amber non-operator actor bubbles, prompt-top glyph pills, steady status bar (`🎲 model (effort)`) and composer with `↑`/`↓` prompt history, and inline approval/elicitation forms ([directory addresses](SPEC.md#web-directory-addresses-named-directory-addresses)). |
+| `/settings/<section>` | Universal path-based tabbed hub (`Search`, `Service` with containment scope bar `[Service] › [Workspace ▾] › [Session ▾]` and scope-matched sub-tabs `Service`, `Workspace`, `Session`, `Files`, `Models`, `Personas`, `Skills`, `MCP`, `Environment`, `Schedule`, optional host extension tabs via `PLURNK_WEB_SETTINGS_TABS`, and `Help` including `#about`, with `/~/` and `/settings/` `303`-redirecting to `/settings/search`, live `/notifications` SSE updates, and 1-click return or dock beside the active workbench session). |
 | `/auth/callback` | Browser OIDC Authorization Code + PKCE (`S256`) callback completing token exchange into `localStorage` (`plurnk_oidc_grant`). |
 | `/render/mermaid` | Stateless same-origin `POST` compiling Mermaid source to sandboxed SVG via `ondine` worker threads. |
 
@@ -48,7 +48,7 @@ node --conditions=plurnk-dev --import /path/to/plurnk-web/scripts/dev-loader.mjs
 | `on_the_money/css/schemes/green` (`@layer scheme`) | Green palette scheme. |
 | `app-structure.css` (`@layer structure`) | Viewport grid, wide desktop reading width, composer sizing, local horizontal scroll. |
 | `app-style.css` (`@layer style`) | `#148800` brand accents, system monospace, light/dark conversation surface tokens. |
-| `app-state.css` (`@layer state`) | Glyphs, prompt-work pills, active tab & dialog state, connection indicators, focus visibility. |
+| `primitives-state.css` & `*-state.css` (`@layer state`) | Shared zero-class primitives and domain-scoped state stylesheets (`shell`, `overview`, `conversation`, `session`, `settings`, `schedule`, `files`). |
 
 ## License
 

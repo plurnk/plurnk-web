@@ -51,7 +51,7 @@ export default async function verifyWebApp(browser, base) {
             "application-name": manifest.name,
             "description": manifest.description,
             "robots": "noindex, nofollow",
-            "referrer": "no-referrer",
+            "referrer": "same-origin",
         })) {
             assert.equal(await tab.locator(`meta[name="${name}"]`).getAttribute("content"), content, name);
         }
