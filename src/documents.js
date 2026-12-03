@@ -434,11 +434,11 @@ export default class Documents {
         const aboutLinksHtml = this.#brand.aboutLinks.map(({ label, url }) => {
             const i18nAttr = label === "Report an issue" && url === BUG_REPORT_URL ? ' data-i18n="report-issue"' : "";
             const display = url.replace(/^https?:\/\//iu, "");
-            return `<dt${i18nAttr}>${escapeHtml(label)}</dt><dd><a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(display)}</a></dd>`;
+            return `<dt data-about-link-term${i18nAttr}>${escapeHtml(label)}</dt><dd data-about-link-value><a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(display)}</a></dd>`;
         }).join("");
         return '<section id="about" data-about-section aria-label="About">'
             + '<header data-panel-toolbar><h2 data-i18n="about">About</h2></header>'
-            + '<dl data-about-facts>'
+            + '<dl data-about-facts data-links-hydrated="true">'
             + '<dt data-about-service-term hidden>@plurnk/plurnk-service</dt><dd data-about-service-value hidden><code data-text="about-service-version"></code></dd>'
             + `<dt>@plurnk/plurnk-web</dt><dd><code data-text="about-web-version">${escapeHtml(WEB_VERSION)}</code></dd>`
             + `<dt data-i18n="license">License</dt><dd>${escapeHtml(WEB_LICENSE)}</dd>`

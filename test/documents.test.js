@@ -260,8 +260,9 @@ test("{§web-brand} {§web-document} Documents stamps custom brand identity, the
     assert.ok(settings.includes('<title data-text="page-title">Help — Acme &amp; &quot;Co&quot;</title>'));
     assert.ok(settings.includes('<h1 id="workspace-settings-title"><img src="/brand/icon.png" alt="" aria-hidden="true"> <span>Acme &amp; &quot;Co&quot;</span></h1>'));
     assert.ok(settings.includes('<span data-text="workspace-name">Acme &amp; &quot;Co&quot;</span>'));
-    assert.ok(settings.includes('<dt>Support &amp; Help</dt><dd><a href="https://support.acme.example/help?a=1&amp;b=2" target="_blank" rel="noopener noreferrer">support.acme.example/help?a=1&amp;b=2</a></dd>'));
-    assert.ok(settings.includes('<dt>Terms</dt><dd><a href="https://acme.example/terms" target="_blank" rel="noopener noreferrer">acme.example/terms</a></dd>'));
+    assert.ok(settings.includes('<dl data-about-facts data-links-hydrated="true">'));
+    assert.ok(settings.includes('<dt data-about-link-term>Support &amp; Help</dt><dd data-about-link-value><a href="https://support.acme.example/help?a=1&amp;b=2" target="_blank" rel="noopener noreferrer">support.acme.example/help?a=1&amp;b=2</a></dd>'));
+    assert.ok(settings.includes('<dt data-about-link-term>Terms</dt><dd data-about-link-value><a href="https://acme.example/terms" target="_blank" rel="noopener noreferrer">acme.example/terms</a></dd>'));
     assert.doesNotMatch(settings, /github\.com\/plurnk\/plurnk-service\/issues/u);
     assert.ok(settings.includes(`<dt data-i18n="license">License</dt><dd>${WEB_LICENSE}</dd>`));
 

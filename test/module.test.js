@@ -441,7 +441,7 @@ test("{§web-brand} {§web-configuration} brand knobs fail hard on missing/inval
     assert.ok(html.includes('<link rel="icon" href="/brand/icon.svg" type="image/svg+xml" sizes="any">'));
     assert.ok(!html.includes("apple-touch-icon"), "custom SVG brand icon omits default Plurnk apple-touch-icon");
     assert.ok(html.includes('<link rel="stylesheet" href="/brand/theme.css">'));
-    assert.ok(html.includes('<dt>Docs</dt><dd><a href="https://docs.acme.example/" target="_blank" rel="noopener noreferrer">docs.acme.example/</a></dd>'));
+    assert.ok(html.includes('<dt data-about-link-term>Docs</dt><dd data-about-link-value><a href="https://docs.acme.example/" target="_blank" rel="noopener noreferrer">docs.acme.example/</a></dd>'));
 
     const cssRes = await fetch(`${base}/brand/theme.css`, { headers: { "accept-encoding": "gzip" } });
     assert.equal(cssRes.status, 200);
