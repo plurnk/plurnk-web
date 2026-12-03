@@ -288,19 +288,13 @@ export function createCompanionPane({
         syncExpandLink();
         syncUrl(updateHistory);
 
-        const settingsHost = $(paneEl, "#workspace-settings");
+        const bodyHost = $(paneEl, "[data-companion-body]");
+        if (!(bodyHost instanceof HTMLElement)) return;
+        bodyHost.replaceChildren();
+        const settingsHost = $.clone(bodyHost, "#companion-settings-host");
         if (!(settingsHost instanceof HTMLElement)) return;
-
-        const subsystemsOutlet = $(settingsHost, "[data-settings-subsystems]");
-        if (subsystemsOutlet instanceof HTMLElement) {
-            subsystemsOutlet.replaceChildren();
-            if (section === "workspaces") {
-                $.clone(subsystemsOutlet, "#companion-workspaces-panel");
-            } else if (section === "sessions") {
-                $.clone(subsystemsOutlet, "#companion-sessions-panel");
-            }
-        }
         settingsHost.dataset.activeSection = section;
+        the(settingsHost, "ws-settings-loading", "true");
 
         const localAbort = new AbortController();
         sectionAbort = localAbort;
@@ -396,12 +390,21 @@ export function createCompanionPane({
         close({ updateHistory: "none" });
     });
 
+    /** Sync expand link and refresh session-sensitive docked sections when the active workbench session changes. */
+    function syncSession() {
+        syncExpandLink();
+        if (settingsController !== null && currentSection !== null && currentSection !== "members" && currentSection !== "help") {
+            settingsController.notifyChanged("resync");
+        }
+    }
+
     return {
         open,
         toggle,
         close,
         notify,
         syncExpandLink,
+        syncSession,
         isOpen: () => currentSection !== null && paneEl !== null,
         activeSection: () => currentSection,
         activeFile: () => currentFile,

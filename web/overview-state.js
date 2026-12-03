@@ -71,22 +71,6 @@ export const orderSessions = (a, b) => (a.reply !== null && b.reply !== null
 export const isActiveSession = (session) =>
     session.lifecycle === "running" || session.lifecycle === "queued" || session.lifecycle === "parked";
 
-/**
- * {§web-search} {§web-session-directory}
- * @param {OverviewSession} session
- * @param {boolean} hasModelChildren
- */
-export function isUntouchedDraftOverviewSession(session, hasModelChildren) {
-    return session.parentSessionId === null
-        && session.kind === "root"
-        && session.lifecycle === "idle"
-        && session.reply === null
-        && !(typeof session.title === "string" && session.title.trim() !== "")
-        && !(typeof session.openingPrompt === "string" && session.openingPrompt.trim() !== "")
-        && session.gates === 0
-        && !hasModelChildren;
-}
-
 /** @param {OverviewSession} session @param {string} queryLower */
 export function resolveDisplayedExcerpt(session, queryLower) {
     if (queryLower !== "" && session.matchedQuery === queryLower && session.matchedExcerpt) {
@@ -257,20 +241,11 @@ export function createOverviewStore() {
         for (const ws of workspacesById.values()) {
             if (showArchived ? ws.archived : !ws.archived) terms.add(ws.name);
         }
-        const childParents = new Set();
-        for (const s of sessionsByKey.values()) {
-            if (s.origin !== "model" || s.parentSessionId === null) continue;
-            const ws = workspacesById.get(s.workspaceId);
-            const isArchived = s.archived || Boolean(ws?.archived);
-            if (showArchived ? !isArchived : isArchived) continue;
-            childParents.add(`${s.workspaceId}:${s.parentSessionId}`);
-        }
         for (const s of sessionsByKey.values()) {
             if (s.origin !== "model") continue;
             const ws = workspacesById.get(s.workspaceId);
             const isArchived = s.archived || Boolean(ws?.archived);
             if (showArchived ? !isArchived : isArchived) continue;
-            if (isUntouchedDraftOverviewSession(s, childParents.has(`${s.workspaceId}:${s.id}`))) continue;
             terms.add(s.name);
             if (typeof s.title === "string" && s.title !== "") terms.add(s.title);
         }

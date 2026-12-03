@@ -1,6 +1,71 @@
-<!-- {§web-workspace-settings} Dedicated settings page templates for models, MCP, skills, schedules, personas, members, env, and help. -->
+<!-- {§web-workspace-settings} Single-source settings panel templates shared across /settings/<section> and docked #companion-pane. -->
 <template id="workspace-settings-subsystems">
     <div data-settings-panels>
+        <section id="workspaces" data-settings-panel="workspaces" aria-label="Workspace" data-collection-count="0">
+            <header data-panel-toolbar>
+                <h2 data-i18n="ws-settings-tab-workspace">Workspace</h2>
+            </header>
+            <p data-no-active-workspace data-i18n="no-active-workspace" hidden>Select or create a workspace in <a href="/settings/service">Service</a> to manage workspace settings.</p>
+            <section data-active-workspace-card aria-label="Current workspace" hidden>
+                <h3 data-i18n="current-workspace">Current workspace</h3>
+                <p data-settings-folder hidden><span role="img" aria-label="Project folder">🗂️</span> <code data-text="project-label"></code></p>
+                <form id="workspace-rename" data-workspace-rename-form>
+                    <input type="hidden" name="workspace" value="">
+                    <input type="hidden" name="session" value="">
+                    <input type="text" name="name" value="" placeholder="Workspace name" aria-label="Rename workspace" required>
+                    <footer>
+                        <button type="submit" form="workspace-delete" data-workspace-delete-btn data-i18n="delete">Delete</button>
+                        <button type="submit" form="workspace-archive" data-workspace-archive-btn data-i18n="archive">Archive</button>
+                        <button type="submit" form="workspace-unarchive" data-workspace-unarchive-btn hidden data-i18n="unarchive">Unarchive</button>
+                        <button type="submit" data-i18n="rename">Rename</button>
+                    </footer>
+                </form>
+                <form id="workspace-archive" data-workspace-archive-form>
+                    <input type="hidden" name="workspace" value="">
+                </form>
+                <form id="workspace-unarchive" data-workspace-unarchive-form>
+                    <input type="hidden" name="workspace" value="">
+                </form>
+                <form id="workspace-delete" data-workspace-delete-form>
+                    <input type="hidden" name="workspace" value="">
+                </form>
+            </section>
+            <div data-workspace-sessions-section hidden>
+                <h3 data-i18n="sessions">Sessions</h3>
+                <div data-collection-bar-outlet></div>
+                <p data-sessions-empty data-i18n="no-sessions">No matching sessions.</p>
+                <ul data-entity-list="flat" data-sessions-rows></ul>
+            </div>
+        </section>
+        <section id="sessions" data-settings-panel="sessions" aria-label="Session">
+            <header data-panel-toolbar>
+                <h2 data-i18n="ws-settings-tab-session">Session</h2>
+            </header>
+            <section data-active-session-card aria-label="Current session">
+                <h3 data-session-panel-heading><span data-i18n="current-session">Current session</span><span data-session-heading-handle hidden> · <code data-text="session-heading-code"></code></span></h3>
+                <p data-session-parent-line hidden><span data-i18n="parent-session">Parent:</span> <span data-session-parent-slot></span></p>
+                <form id="session-title" data-session-title-form hidden>
+                    <input type="hidden" name="workspace" value="">
+                    <input type="hidden" name="session" value="">
+                    <input type="text" name="title" value="" placeholder="Session title" aria-label="Session title" autocomplete="off" required>
+                    <footer>
+                        <button type="submit" form="session-archive" data-session-archive-btn data-i18n="archive">Archive</button>
+                        <button type="submit" form="session-unarchive" data-session-unarchive-btn hidden data-i18n="unarchive">Unarchive</button>
+                        <button type="button" data-session-fork data-i18n="fork">Fork</button>
+                        <button type="submit" data-i18n="save-title">Save title</button>
+                    </footer>
+                </form>
+                <form id="session-archive" data-session-archive-form>
+                    <input type="hidden" name="workspace" value="">
+                    <input type="hidden" name="session" value="">
+                </form>
+                <form id="session-unarchive" data-session-unarchive-form>
+                    <input type="hidden" name="workspace" value="">
+                    <input type="hidden" name="session" value="">
+                </form>
+                <p data-no-active-session data-i18n="no-active-session" hidden>Open or create a session to configure session settings.</p>
+            </section>
+        </section>
         <section data-settings-panel="models" aria-label="Models" data-alias-count="0" data-catalog-count="0" data-panel-scope="service">
             <header data-panel-toolbar>
                 <h2 data-i18n="ws-settings-tab-models">Models</h2>

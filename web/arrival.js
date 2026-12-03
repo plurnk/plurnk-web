@@ -2,7 +2,7 @@ import { DEFAULT_SESSION_NAME, directoryPath, nextSequentialName } from "../src/
 import renderInPageError from "./error-view.js";
 import describeFailure from "./failure.js";
 import managementAction from "./management-action.js";
-import { isUntouchedDraftSession, orderByReply } from "./session-selection.js";
+import { orderByReply } from "./session-selection.js";
 import { parseWorkspaceList } from "./workspace-records.js";
 
 /** @param {unknown} value @returns {value is Record<string, unknown>} */
@@ -10,7 +10,7 @@ const isRecord = (value) => typeof value === "object" && value !== null && !Arra
 
 /**
  * {§web-arrival} Resolve `/` over `/acp`:
- * 1. Query `session/list` (`archived: "exclude"`) and pick the most recently active unarchived root model session (preferring non-drafts over untouched drafts).
+ * 1. Query `session/list` (`archived: "exclude"`) and pick the most recently active unarchived root model session.
  * 2. When zero unarchived model sessions exist, reuse an unarchived workspace (or allocate one via `workspace.create` `{ projectRoot: null }`), allocate a starter session via `session/new`, and `location.replace(...)` to it.
  *
  * @param {HTMLElement} main
@@ -58,11 +58,8 @@ export default async function resolveArrival(main) {
         }
 
         if (candidates.length > 0) {
-            const childParents = new Set(candidates.flatMap(({ parentSessionId }) => parentSessionId === null ? [] : [parentSessionId]));
-            const nonDraft = candidates.filter((entry) => !isUntouchedDraftSession(entry, childParents.has(entry.id)));
-            const pool = nonDraft.length > 0 ? nonDraft : candidates;
-            const roots = pool.filter(({ parentSessionId }) => parentSessionId === null).toSorted(orderByReply);
-            const chosen = roots[0] ?? pool.toSorted(orderByReply)[0];
+            const roots = candidates.filter(({ parentSessionId }) => parentSessionId === null).toSorted(orderByReply);
+            const chosen = roots[0] ?? candidates.toSorted(orderByReply)[0];
             if (chosen !== undefined) {
                 const target = directoryPath({ kind: "session", workspace: chosen.workspaceName, session: chosen.name });
                 if (target !== null) {

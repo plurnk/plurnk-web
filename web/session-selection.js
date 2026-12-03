@@ -11,29 +11,6 @@ export function orderByReply(a, b) {
 }
 
 /**
- * {§web-workspace-tabs} {§web-search} Untouched 0-loop root leaf sessions are ephemeral drafts.
- * @param {{
- *   readonly parentSessionId: number | null,
- *   readonly kind?: string,
- *   readonly lifecycle: string,
- *   readonly reply?: unknown,
- *   readonly title?: string | null,
- *   readonly gates?: number,
- * }} entry
- * @param {boolean} [hasModelChildren]
- */
-export function isUntouchedDraftSession(entry, hasModelChildren = false) {
-    const kind = entry.kind ?? (entry.parentSessionId === null ? "root" : "work");
-    return entry.parentSessionId === null
-        && kind === "root"
-        && entry.lifecycle === "idle"
-        && (entry.reply ?? null) === null
-        && !(typeof entry.title === "string" && entry.title.trim() !== "")
-        && (entry.gates ?? 0) === 0
-        && !hasModelChildren;
-}
-
-/**
  * Truncate a single-line preview excerpt to at most `maxChars` characters.
  * @param {string} raw
  * @param {number} maxChars

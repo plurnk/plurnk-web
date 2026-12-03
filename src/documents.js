@@ -382,103 +382,43 @@ export default class Documents {
 
     /**
      * {§web-workspace-settings} {§web-workspace-creation} {§web-workspace-rename} {§web-workspace-archive} {§web-session-archive}
-     * Render the `Workspace` panel (`/settings/workspaces`) or standalone `New workspace` view (`?new=1`).
-     * @param {string} workspaceName
-     * @param {string} sessionName
+     * Render standalone `New workspace` view (`?new=1`), or mount the shared `workspaces` panel template via `[data-settings-subsystems]`.
      * @param {boolean} openCreate
      */
-    #workspacesPanel(workspaceName, sessionName, openCreate) {
-        if (openCreate) {
-            const projectControls = '<label data-project-folder-toggle><input type="checkbox" name="useProjectFolder" value="1" data-toggle-project-folder> <span data-i18n="project-folder">Project folder</span></label>'
-                + '<input type="text" name="projectRoot" value="" placeholder="/path/to/project" aria-label="Project path" data-project-folder-input>'
-                + '<small data-project-folder-note hidden></small>';
-            return '<section id="workspaces" data-settings-panel="workspaces" data-standalone-create="workspace" aria-label="New workspace">'
-                + '<header data-panel-toolbar><h2 data-i18n="ws-settings-add-workspace">New workspace</h2></header>'
-                + '<form id="workspace-create" data-workspace-create-form>'
-                + '<fieldset data-bind="disabled:ws-settings-busy">'
-                + '<input type="text" name="name" value="" placeholder="Workspace name (optional)" aria-label="Workspace name" autocomplete="off" spellcheck="false">'
-                + projectControls
-                + '<footer><a href="/settings/service" data-create-cancel data-i18n="cancel">Cancel</a><button type="submit" data-i18n="create-workspace">Create workspace</button></footer>'
-                + "</fieldset></form>"
-                + "</section>";
-        }
-        const activeCard = `<section data-active-workspace-card aria-label="Current workspace"${workspaceName ? "" : " hidden"}>`
-            + '<h3 data-i18n="current-workspace">Current workspace</h3>'
-            + '<p data-settings-folder hidden><span role="img" aria-label="Project folder">🗂️</span> <code data-text="project-label"></code></p>'
-            + '<form id="workspace-rename" data-workspace-rename-form>'
-            + `<input type="hidden" name="workspace" value="${escapeHtml(workspaceName)}" data-bind="value:workspace-name">`
-            + `<input type="hidden" name="session" value="${escapeHtml(sessionName)}" data-bind="value:active-session-name">`
-            + `<input type="text" name="name" value="${escapeHtml(workspaceName)}" placeholder="Workspace name" aria-label="Rename workspace" required>`
-            + '<footer><button type="submit" form="workspace-delete" data-workspace-delete-btn data-i18n="delete">Delete</button><button type="submit" form="workspace-archive" data-workspace-archive-btn data-i18n="archive">Archive</button><button type="submit" form="workspace-unarchive" data-workspace-unarchive-btn hidden data-i18n="unarchive">Unarchive</button><button type="submit" data-i18n="rename">Rename</button></footer>'
-            + "</form>"
-            + '<form id="workspace-archive" data-workspace-archive-form>'
-            + `<input type="hidden" name="workspace" value="${escapeHtml(workspaceName)}" data-bind="value:workspace-name">`
-            + "</form>"
-            + '<form id="workspace-unarchive" data-workspace-unarchive-form>'
-            + `<input type="hidden" name="workspace" value="${escapeHtml(workspaceName)}" data-bind="value:workspace-name">`
-            + "</form>"
-            + '<form id="workspace-delete" data-workspace-delete-form>'
-            + `<input type="hidden" name="workspace" value="${escapeHtml(workspaceName)}" data-bind="value:workspace-name">`
-            + "</form>"
-            + "</section>";
-        const sessionsCollection = `<div data-workspace-sessions-section${workspaceName ? "" : " hidden"}>`
-            + '<h3 data-i18n="sessions">Sessions</h3>'
-            + '<div data-collection-bar-outlet></div>'
-            + '<p data-sessions-empty data-i18n="no-sessions">No matching sessions.</p>'
-            + '<ul data-entity-list="flat" data-sessions-rows></ul>'
-            + "</div>";
-        const noWorkspaceNote = `<p data-no-active-workspace data-i18n="no-active-workspace"${workspaceName ? " hidden" : ""}>Select or create a workspace in <a href="/settings/service">Service</a> to manage workspace settings.</p>`;
-        return '<section id="workspaces" data-settings-panel="workspaces" aria-label="Workspace" data-collection-count="0">'
-            + '<header data-panel-toolbar><h2 data-i18n="ws-settings-tab-workspace">Workspace</h2></header>'
-            + noWorkspaceNote
-            + activeCard
-            + sessionsCollection
+    #workspacesPanel(openCreate) {
+        if (!openCreate) return '<div data-settings-subsystems></div>';
+        const projectControls = '<label data-project-folder-toggle><input type="checkbox" name="useProjectFolder" value="1" data-toggle-project-folder> <span data-i18n="project-folder">Project folder</span></label>'
+            + '<input type="text" name="projectRoot" value="" placeholder="/path/to/project" aria-label="Project path" data-project-folder-input>'
+            + '<small data-project-folder-note hidden></small>';
+        return '<section id="workspaces" data-settings-panel="workspaces" data-standalone-create="workspace" aria-label="New workspace">'
+            + '<header data-panel-toolbar><h2 data-i18n="ws-settings-add-workspace">New workspace</h2></header>'
+            + '<form id="workspace-create" data-workspace-create-form>'
+            + '<fieldset data-bind="disabled:ws-settings-busy">'
+            + '<input type="text" name="name" value="" placeholder="Workspace name (optional)" aria-label="Workspace name" autocomplete="off" spellcheck="false">'
+            + projectControls
+            + '<footer><a href="/settings/service" data-create-cancel data-i18n="cancel">Cancel</a><button type="submit" data-i18n="create-workspace">Create workspace</button></footer>'
+            + "</fieldset></form>"
             + "</section>";
     }
 
     /**
      * {§web-workspace-settings} {§web-session-creation} {§web-session-archive}
-     * Render the `Session` panel (`/settings/sessions`) or standalone `New session` view (`?new=1`).
+     * Render standalone `New session` view (`?new=1`), or mount the shared `sessions` panel template via `[data-settings-subsystems]`.
      * @param {string} workspaceName
-     * @param {string} sessionName
      * @param {boolean} openCreate
      */
-    #sessionsPanel(workspaceName, sessionName, openCreate) {
-        if (openCreate) {
-            const cancelHref = settingsPath("workspaces", { workspace: workspaceName || null }) ?? "/settings/service";
-            return '<section id="sessions" data-settings-panel="sessions" data-standalone-create="session" aria-label="New session">'
-                + '<header data-panel-toolbar><h2 data-i18n="ws-settings-add-session">New session</h2></header>'
-                + '<form id="session-create" data-session-create-form>'
-                + '<fieldset data-bind="disabled:ws-settings-busy">'
-                + `<input type="hidden" name="workspace" value="${escapeHtml(workspaceName)}" data-bind="value:workspace-name">`
-                + '<input type="text" name="name" value="" placeholder="Session name (optional)" aria-label="Session name" autocomplete="off" spellcheck="false">'
-                + '<input type="text" name="title" value="" placeholder="Session title (optional)" aria-label="Session title" autocomplete="off">'
-                + `<footer><a href="${escapeHtml(cancelHref)}" data-create-cancel data-i18n="cancel">Cancel</a><button type="submit" data-i18n="create-session">Create session</button></footer>`
-                + "</fieldset></form>"
-                + "</section>";
-        }
-        const activeCard = '<section data-active-session-card aria-label="Current session">'
-            + `<h3 data-session-panel-heading><span data-i18n="current-session">Current session</span><span data-session-heading-handle${sessionName ? "" : " hidden"}> · <code data-text="session-heading-code">#${escapeHtml(sessionName)}</code></span></h3>`
-            + '<p data-session-parent-line hidden><span data-i18n="parent-session">Parent:</span> <span data-session-parent-slot></span></p>'
-            + `<form id="session-title" data-session-title-form${sessionName ? "" : " hidden"}>`
+    #sessionsPanel(workspaceName, openCreate) {
+        if (!openCreate) return '<div data-settings-subsystems></div>';
+        const cancelHref = settingsPath("workspaces", { workspace: workspaceName || null }) ?? "/settings/service";
+        return '<section id="sessions" data-settings-panel="sessions" data-standalone-create="session" aria-label="New session">'
+            + '<header data-panel-toolbar><h2 data-i18n="ws-settings-add-session">New session</h2></header>'
+            + '<form id="session-create" data-session-create-form>'
+            + '<fieldset data-bind="disabled:ws-settings-busy">'
             + `<input type="hidden" name="workspace" value="${escapeHtml(workspaceName)}" data-bind="value:workspace-name">`
-            + `<input type="hidden" name="session" value="${escapeHtml(sessionName)}" data-bind="value:active-session-name">`
-            + '<input type="text" name="title" value="" placeholder="Session title" aria-label="Session title" autocomplete="off" required>'
-            + '<footer><button type="submit" form="session-archive" data-session-archive-btn data-i18n="archive">Archive</button><button type="submit" form="session-unarchive" data-session-unarchive-btn hidden data-i18n="unarchive">Unarchive</button><button type="button" data-session-fork data-i18n="fork">Fork</button><button type="submit" data-i18n="save-title">Save title</button></footer>'
-            + "</form>"
-            + '<form id="session-archive" data-session-archive-form>'
-            + `<input type="hidden" name="workspace" value="${escapeHtml(workspaceName)}" data-bind="value:workspace-name">`
-            + `<input type="hidden" name="session" value="${escapeHtml(sessionName)}" data-bind="value:active-session-name">`
-            + "</form>"
-            + '<form id="session-unarchive" data-session-unarchive-form>'
-            + `<input type="hidden" name="workspace" value="${escapeHtml(workspaceName)}" data-bind="value:workspace-name">`
-            + `<input type="hidden" name="session" value="${escapeHtml(sessionName)}" data-bind="value:active-session-name">`
-            + "</form>"
-            + `<p data-no-active-session data-i18n="no-active-session"${sessionName ? " hidden" : ""}>Open or create a session to configure session settings.</p>`
-            + "</section>";
-        return '<section id="sessions" data-settings-panel="sessions" aria-label="Session">'
-            + '<header data-panel-toolbar><h2 data-i18n="ws-settings-tab-session">Session</h2></header>'
-            + activeCard
+            + '<input type="text" name="name" value="" placeholder="Session name (optional)" aria-label="Session name" autocomplete="off" spellcheck="false">'
+            + '<input type="text" name="title" value="" placeholder="Session title (optional)" aria-label="Session title" autocomplete="off">'
+            + `<footer><a href="${escapeHtml(cancelHref)}" data-create-cancel data-i18n="cancel">Cancel</a><button type="submit" data-i18n="create-session">Create session</button></footer>`
+            + "</fieldset></form>"
             + "</section>";
     }
 
@@ -664,9 +604,9 @@ export default class Documents {
         } else if (section === "service") {
             panelHtml = this.#servicePanel();
         } else if (section === "workspaces") {
-            panelHtml = this.#workspacesPanel(workspaceName, sessionName, openCreate);
+            panelHtml = this.#workspacesPanel(openCreate);
         } else if (section === "sessions") {
-            panelHtml = this.#sessionsPanel(workspaceName, sessionName, openCreate);
+            panelHtml = this.#sessionsPanel(workspaceName, openCreate);
         } else if (section === "help") {
             panelHtml = `<div data-settings-subsystems></div>${this.#aboutSection()}`;
         } else if (activeExtension !== null) {

@@ -1,10 +1,6 @@
 import { $, $$, on, the } from "on_the_money";
 import { settingsPath } from "../src/directory-addresses.js";
-import {
-    computeOrderedUnarchived,
-    isUntouchedDraftWorkbenchSession,
-    isVisibleInTabStrip,
-} from "./workspace-workbench-state.js";
+import { computeOrderedUnarchived } from "./workspace-workbench-state.js";
 
 /** @typedef {import("./workspace-workbench-state.js").WorkbenchSession} WorkbenchSession */
 
@@ -20,6 +16,7 @@ import {
  *   readonly getSelectedSessionName: () => string | null,
  *   readonly onSyncHeaderPlace: () => void,
  *   readonly onSelectSession: (sessionName: string, options: { updateHistory: "push" | "replace" | "none" }) => Promise<void>,
+ *   readonly onArchiveSession: (sessionName: string, button: HTMLButtonElement) => Promise<void>,
  * }} host
  */
 export function createWorkbenchTabs({
@@ -31,6 +28,7 @@ export function createWorkbenchTabs({
     getSelectedSessionName,
     onSyncHeaderPlace,
     onSelectSession,
+    onArchiveSession,
 }) {
     function newSessionHref() {
         const currentWorkspaceName = getWorkspaceName();
@@ -44,14 +42,12 @@ export function createWorkbenchTabs({
         const workspaceId = getWorkspaceId();
         const currentWorkspaceName = getWorkspaceName();
         const selectedSessionName = getSelectedSessionName();
+        const workspaceArchived = tabs.dataset.workspaceArchived === "true";
         tabs.dataset.workspaceName = currentWorkspaceName;
         the(tabs, "new-session-path", newSessionHref());
         onSyncHeaderPlace();
 
-        const orderedUnarchived = computeOrderedUnarchived(sessionsById);
-        const childParents = new Set(orderedUnarchived.flatMap(({ parentSessionId }) => parentSessionId === null ? [] : [parentSessionId]));
-        const visible = orderedUnarchived.filter((entry) =>
-            isVisibleInTabStrip(entry, selectedSessionName, isUntouchedDraftWorkbenchSession(entry, childParents.has(entry.id))));
+        const visible = computeOrderedUnarchived(sessionsById);
         if (selectedSessionName !== null && !visible.some(({ name }) => name === selectedSessionName)) {
             const direct = [...sessionsById.values()].find(({ name }) => name === selectedSessionName);
             if (direct) visible.push(direct);
@@ -63,11 +59,8 @@ export function createWorkbenchTabs({
             fill(row, session) {
                 if (!(row instanceof HTMLLIElement)) return;
                 const sessionHash = `#${encodeURIComponent(session.name)}`;
-                const isDraft = isUntouchedDraftWorkbenchSession(session, childParents.has(session.id));
                 const titleText = typeof session.title === "string" && session.title.trim() !== "" ? session.title.trim() : null;
                 row.dataset.sessionKind = session.kind;
-                if (isDraft) row.dataset.tabDraft = "true";
-                else delete row.dataset.tabDraft;
                 if (titleText !== null) row.dataset.sessionTitle = titleText;
                 else delete row.dataset.sessionTitle;
                 if (session.parentSessionId !== null) row.dataset.parentId = String(session.parentSessionId);
@@ -111,11 +104,33 @@ export function createWorkbenchTabs({
                         gatesBadge?.remove();
                     }
                 }
+
+                const archiveForm = $(row, "form[data-tab-archive-form]");
+                const archiveBtn = $(row, "button[data-tab-archive]");
+                if (archiveForm instanceof HTMLFormElement) {
+                    archiveForm.hidden = session.archived || workspaceArchived;
+                }
+                if (archiveBtn instanceof HTMLButtonElement) {
+                    archiveBtn.dataset.tabArchive = session.name;
+                    const label = `Archive #${session.name}`;
+                    if (archiveBtn.getAttribute("aria-label") !== label) archiveBtn.setAttribute("aria-label", label);
+                    archiveBtn.hidden = session.archived || workspaceArchived;
+                }
             },
         });
 
         tabs.dataset.tabCount = String(visible.length);
     }
+
+    on(tabsList, "submit", "form[data-tab-archive-form]", (event, form) => {
+        event.preventDefault();
+        event.stopPropagation();
+        const button = $(form, "button[data-tab-archive]");
+        if (!(button instanceof HTMLButtonElement) || button.disabled) return;
+        const target = button.dataset.tabArchive;
+        if (!target) return;
+        void onArchiveSession(target, button);
+    });
 
     on.target(window, "keydown", (rawEvent) => {
         if (!(rawEvent instanceof KeyboardEvent) || rawEvent.defaultPrevented || rawEvent.isComposing || rawEvent.repeat) return;

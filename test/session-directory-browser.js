@@ -2,19 +2,6 @@ import assert from "node:assert/strict";
 import { directoryPath } from "../src/directory-addresses.js";
 import verifyPageShell from "./page-shell.js";
 
-function isUntouchedDraft(session, allSessions) {
-    const kind = session.kind ?? (session.parentSessionId === null ? "root" : "work");
-    const hasModelChildren = allSessions.some((s) => s.origin === "model" && (s.archivedAt ?? null) === null && s.parentSessionId === session.id);
-    return session.parentSessionId === null
-        && kind === "root"
-        && session.lifecycle === "idle"
-        && !session.reply
-        && !(typeof session.title === "string" && session.title.trim() !== "")
-        && !(Array.isArray(session.loops) && session.loops.length > 0)
-        && (session.gates ?? 0) === 0
-        && !hasModelChildren;
-}
-
 // {§web-session-directory} {§web-search} Workspace-grouped native navigation on the packed daemon, with the browser's JavaScript posture supplied by the caller.
 export default async function verifySessionDirectory(page, workspace) {
     const wsPath = directoryPath({ kind: "workspace", workspace: workspace.name });
@@ -34,16 +21,12 @@ export default async function verifySessionDirectory(page, workspace) {
     const childLinks = ":scope > li > article > header [data-session-link], :scope > li > article > details > summary [data-session-link]";
     const names = (list) => list.locator(childLinks).evaluateAll((elements) => elements.map((element) => element.getAttribute("aria-label") ?? element.textContent?.replace(/^#/u, "") ?? ""));
 
-    const models = workspace.sessions.filter((s) => s.origin === "model" && !isUntouchedDraft(s, workspace.sessions));
-    const drafts = workspace.sessions.filter((s) => s.origin === "model" && isUntouchedDraft(s, workspace.sessions));
+    const models = workspace.sessions.filter((s) => s.origin === "model" && (s.archivedAt ?? null) === null);
     const parentOf = (session) => workspace.sessions.find(({ id }) => id === session.parentSessionId);
     const background = models.filter((session) => session.parentSessionId !== null && parentOf(session).origin !== "model");
     const primary = models.filter(({ parentSessionId }) => parentSessionId === null);
     const directory = page.url();
 
-    for (const draft of drafts) {
-        assert.equal(await link(draft).count(), 0, `untouched draft ${draft.name} stays hidden from /settings/search`);
-    }
     if (wsPath === null) return;
 
     const rootList = wsCard.locator(":scope > ul[data-workspace-sessions]");

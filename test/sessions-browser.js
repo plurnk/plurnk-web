@@ -121,9 +121,9 @@ export default async function verifySessions({ t, consumer, withDaemon, webPacka
                     assert.equal((await tEvidence.send({ action: { kind: "session/set_title", title: "Evidence leaf" } })).result.ok, true);
                     tEvidence.close();
 
-                    const sDraft = createAgent(base, "untouched-draft");
-                    assert.equal((await sDraft.send({ workspace: name, action: { kind: "session/new" } })).result.ok, true);
-                    sDraft.close();
+                    const sIdle = createAgent(base, "idle-empty");
+                    assert.equal((await sIdle.send({ workspace: name, action: { kind: "session/new" } })).result.ok, true);
+                    sIdle.close();
                 }
             }
 

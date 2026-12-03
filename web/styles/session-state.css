@@ -26,6 +26,16 @@
         --otm-primary-inverse: var(--otm-color);
     }
 
+    #workspace-tabs > ul > li > form[hidden],
+    #workspace-tabs > ul > li > form > button[hidden] {
+        display: none;
+    }
+
+    #workspace-tabs > ul > li > form > button[data-tab-archive]:not([hidden]):is(:hover, :focus-visible) {
+        background-color: var(--plurnk-surface-hover);
+        color: var(--otm-danger);
+    }
+
     [aria-label="Message feedback"][data-command-error=""] > article,
     [aria-label="Message feedback"][data-message-status=""] > [role="status"],
     [aria-label="Message feedback"][data-message-status=""][data-command-error=""] {

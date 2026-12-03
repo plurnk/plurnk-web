@@ -171,6 +171,12 @@
         text-decoration: none;
     }
 
+    #workspace-tabs :where(ul > li > form > button) {
+        border-radius: var(--otm-border-radius);
+        background-color: transparent;
+        color: var(--otm-muted-color);
+    }
+
     #workspace-settings :where(nav[aria-label] a) {
         border-block-end: calc(var(--otm-border-width) * 2) solid transparent;
         color: var(--otm-muted-color);

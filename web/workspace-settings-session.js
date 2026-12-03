@@ -1,8 +1,8 @@
-import { $, on, the } from "on_the_money";
+import { $, $$, on, the } from "on_the_money";
 import { directoryPath, nextSequentialName } from "../src/directory-addresses.js";
 import { daemonPolicy, recordStorageSummary } from "./endpoints.js";
 import managementAction from "./management-action.js";
-import { isUntouchedDraftSession, orderByReply } from "./session-selection.js";
+import { orderByReply } from "./session-selection.js";
 import { isRecord } from "./session-translator.js";
 import {
     formatBytes,
@@ -26,6 +26,7 @@ import { parseWorkspaceList, wireWorkspaceCreateForm } from "./workspace-records
  *   readonly kind: "root" | "work" | "fork",
  *   readonly lifecycle: string,
  *   readonly parentName: string | null,
+ *   readonly parentOrigin: string | null,
  *   readonly archived: boolean,
  * }} SessionDirectoryRow
  */
@@ -258,6 +259,7 @@ export function mountWorkspaceAndSessionSettings(article, {
                 kind: rawKind,
                 lifecycle: typeof row.lifecycle === "string" ? row.lifecycle : "idle",
                 parentName: isRecord(parentRow) && typeof parentRow.name === "string" ? parentRow.name : null,
+                parentOrigin: isRecord(parentRow) && typeof parentRow.origin === "string" ? parentRow.origin : null,
                 archived: row.archivedAt !== null && row.archivedAt !== undefined,
             });
         }
@@ -325,11 +327,20 @@ export function mountWorkspaceAndSessionSettings(article, {
             }
             return;
         }
+        const activeWsCard = $(workspacePanel, "[data-active-workspace-card]");
+        const wsSessSection = $(workspacePanel, "[data-workspace-sessions-section]");
+        const noWsNote = $(workspacePanel, "[data-no-active-workspace]");
         if (ctx.workspaceId <= 0) {
+            if (activeWsCard instanceof HTMLElement) activeWsCard.hidden = true;
+            if (wsSessSection instanceof HTMLElement) wsSessSection.hidden = true;
+            if (noWsNote instanceof HTMLElement) noWsNote.hidden = false;
             cachedSessions = [];
             renderSessionsTable();
             return;
         }
+        if (activeWsCard instanceof HTMLElement) activeWsCard.hidden = false;
+        if (wsSessSection instanceof HTMLElement) wsSessSection.hidden = false;
+        if (noWsNote instanceof HTMLElement) noWsNote.hidden = true;
         const [workspacesRes, sessionsRes] = await Promise.all([
             managementAction("workspace.list", { includeArchived: true }, "", ctx.signal).catch(() => null),
             managementAction("workspace.sessions", {
@@ -347,6 +358,31 @@ export function mountWorkspaceAndSessionSettings(article, {
                 const wsArchived = current.archivedAt !== null;
                 if (wsArchived) article.dataset.workspaceArchived = "true";
                 else delete article.dataset.workspaceArchived;
+                const activeWsCard = $(workspacePanel, "[data-active-workspace-card]");
+                if (activeWsCard instanceof HTMLElement) activeWsCard.hidden = false;
+                const folderLine = $(workspacePanel, "[data-settings-folder]");
+                if (folderLine instanceof HTMLElement) {
+                    if (current.projectLabel !== null) {
+                        folderLine.hidden = false;
+                        the(folderLine, "project-label", current.projectLabel);
+                    } else {
+                        folderLine.hidden = true;
+                    }
+                }
+                const renameInput = $(workspacePanel, 'form#workspace-rename input[name="name"]');
+                if (renameInput instanceof HTMLInputElement && document.activeElement !== renameInput) {
+                    renameInput.value = current.name;
+                }
+                for (const input of $$(workspacePanel, 'input[name="workspace"]')) {
+                    if (input instanceof HTMLInputElement && input.type === "hidden" && !input.closest("[data-workspace-row-form]")) {
+                        input.value = current.name;
+                    }
+                }
+                for (const input of $$(workspacePanel, 'input[name="session"]')) {
+                    if (input instanceof HTMLInputElement && input.type === "hidden" && !input.closest("[data-session-row-form]")) {
+                        input.value = ctx.sessionName ?? "";
+                    }
+                }
                 const wsArchBtn = $(workspacePanel, "[data-workspace-archive-btn]");
                 const wsUnarchBtn = $(workspacePanel, "[data-workspace-unarchive-btn]");
                 if (wsArchBtn instanceof HTMLElement) wsArchBtn.hidden = wsArchived;
@@ -362,6 +398,14 @@ export function mountWorkspaceAndSessionSettings(article, {
         const ctx = getContext();
         if (ctx.workspaceId <= 0) {
             cachedSessions = [];
+            const headingHandle = $(sessionsPanel, "[data-session-heading-handle]");
+            const parentLine = $(sessionsPanel, "[data-session-parent-line]");
+            const titleForm = $(sessionsPanel, "form#session-title");
+            const noSessionNote = $(sessionsPanel, "[data-no-active-session]");
+            if (headingHandle instanceof HTMLElement) headingHandle.hidden = true;
+            if (parentLine instanceof HTMLElement) parentLine.hidden = true;
+            if (titleForm instanceof HTMLElement) titleForm.hidden = true;
+            if (noSessionNote instanceof HTMLElement) noSessionNote.hidden = false;
             return;
         }
         const sessionsRes = await managementAction("workspace.sessions", {
@@ -370,12 +414,60 @@ export function mountWorkspaceAndSessionSettings(article, {
         }, "", ctx.signal, { workspaceId: ctx.workspaceId });
         ctx.signal.throwIfAborted();
         ingestSessionsList(sessionsRes);
-        const activeRow = ctx.sessionName !== null ? cachedSessions.find(({ name }) => name === ctx.sessionName) : null;
-        if (activeRow) {
-            const sessArchBtn = $(sessionsPanel, "[data-session-archive-btn]");
-            const sessUnarchBtn = $(sessionsPanel, "[data-session-unarchive-btn]");
-            if (sessArchBtn instanceof HTMLElement) sessArchBtn.hidden = activeRow.archived;
-            if (sessUnarchBtn instanceof HTMLElement) sessUnarchBtn.hidden = !activeRow.archived;
+        const activeRow = ctx.sessionName !== null ? cachedSessions.find(({ name }) => name === ctx.sessionName) ?? null : null;
+        const headingHandle = $(sessionsPanel, "[data-session-heading-handle]");
+        const parentLine = $(sessionsPanel, "[data-session-parent-line]");
+        const parentSlot = $(sessionsPanel, "[data-session-parent-slot]");
+        const titleForm = $(sessionsPanel, "form#session-title");
+        const noSessionNote = $(sessionsPanel, "[data-no-active-session]");
+        if (activeRow !== null) {
+            if (headingHandle instanceof HTMLElement) {
+                headingHandle.hidden = false;
+                the(headingHandle, "session-heading-code", `#${activeRow.name}`);
+            }
+            if (noSessionNote instanceof HTMLElement) noSessionNote.hidden = true;
+            if (titleForm instanceof HTMLFormElement) {
+                titleForm.hidden = false;
+                const titleInput = $(titleForm, 'input[name="title"]');
+                if (titleInput instanceof HTMLInputElement && document.activeElement !== titleInput) {
+                    titleInput.value = activeRow.title ?? "";
+                }
+                const sessArchBtn = $(titleForm, "[data-session-archive-btn]");
+                const sessUnarchBtn = $(titleForm, "[data-session-unarchive-btn]");
+                if (sessArchBtn instanceof HTMLElement) sessArchBtn.hidden = activeRow.archived;
+                if (sessUnarchBtn instanceof HTMLElement) sessUnarchBtn.hidden = !activeRow.archived;
+            }
+            for (const input of $$(sessionsPanel, 'input[name="workspace"]')) {
+                if (input instanceof HTMLInputElement && input.type === "hidden") input.value = ctx.workspaceName;
+            }
+            for (const input of $$(sessionsPanel, 'input[name="session"]')) {
+                if (input instanceof HTMLInputElement && input.type === "hidden") input.value = activeRow.name;
+            }
+            if (parentLine instanceof HTMLElement && parentSlot instanceof HTMLElement && activeRow.parentName !== null) {
+                parentLine.hidden = false;
+                parentSlot.replaceChildren();
+                const parentHref = activeRow.parentOrigin === "model"
+                    ? directoryPath({ kind: "session", workspace: ctx.workspaceName, session: activeRow.parentName })
+                    : null;
+                if (parentHref !== null) {
+                    const cloned = $.clone(parentSlot, "#session-parent-link");
+                    const link = $(cloned, "a");
+                    if (link instanceof HTMLAnchorElement) {
+                        link.href = parentHref;
+                        link.textContent = activeRow.parentName;
+                        parentSlot.replaceChildren(link);
+                    }
+                } else {
+                    parentSlot.textContent = activeRow.parentName;
+                }
+            } else if (parentLine instanceof HTMLElement) {
+                parentLine.hidden = true;
+            }
+        } else {
+            if (headingHandle instanceof HTMLElement) headingHandle.hidden = true;
+            if (parentLine instanceof HTMLElement) parentLine.hidden = true;
+            if (titleForm instanceof HTMLElement) titleForm.hidden = true;
+            if (noSessionNote instanceof HTMLElement) noSessionNote.hidden = false;
         }
     }
 
@@ -571,39 +663,28 @@ export function mountWorkspaceAndSessionSettings(article, {
                 });
             }
             const rawRows = isRecord(sessionsRes) && Array.isArray(sessionsRes.sessions) ? sessionsRes.sessions : [];
-            /** @type {Set<string>} */
-            const seenSessionNames = new Set();
             const unarchived = rawRows
-                .filter((row) => {
-                    if (isRecord(row) && typeof row.name === "string") seenSessionNames.add(row.name);
-                    return isRecord(row)
-                        && typeof row.id === "number"
-                        && typeof row.name === "string"
-                        && row.origin === "model"
-                        && (row.archivedAt === null || row.archivedAt === undefined);
-                })
+                .filter((row) => isRecord(row)
+                    && typeof row.id === "number"
+                    && typeof row.name === "string"
+                    && row.origin === "model"
+                    && (row.archivedAt === null || row.archivedAt === undefined))
                 .map((row) => {
                     const r = /** @type {Record<string, unknown>} */ (row);
                     const id = /** @type {number} */ (r.id);
                     const info = overviewById.get(id);
                     const parentSessionId = typeof r.parentSessionId === "number" ? r.parentSessionId : null;
-                    const resolvedTitle = info?.title ?? (typeof r.title === "string" ? r.title : undefined);
                     return {
                         id,
                         name: /** @type {string} */ (r.name),
                         parentSessionId,
                         kind: info?.kind ?? (typeof r.kind === "string" ? r.kind : (parentSessionId === null ? "root" : "work")),
-                        lifecycle: typeof r.lifecycle === "string" ? r.lifecycle : "idle",
-                        gates: info?.gates ?? 0,
-                        ...(typeof resolvedTitle === "string" ? { title: resolvedTitle } : {}),
                         reply: info?.reply ?? null,
                     };
                 })
                 .toSorted((a, b) => orderByReply(a, b) || a.id - b.id);
-            const childParents = new Set(unarchived.flatMap(({ parentSessionId }) => parentSessionId === null ? [] : [parentSessionId]));
-            const nonDraft = unarchived.filter((entry) => !isUntouchedDraftSession(entry, childParents.has(entry.id)));
-            const topLevelNonDraft = nonDraft.filter((entry) => entry.parentSessionId === null || entry.kind === "fork");
-            const remaining = topLevelNonDraft.length > 0 ? topLevelNonDraft : nonDraft.length > 0 ? nonDraft : unarchived;
+            const topLevel = unarchived.filter((entry) => entry.parentSessionId === null || entry.kind === "fork");
+            const remaining = topLevel.length > 0 ? topLevel : unarchived;
             if (remaining.length > 0) {
                 const nextPath = directoryPath({ kind: "session", workspace: ctx.workspaceName, session: remaining[0].name });
                 if (nextPath !== null) {
@@ -611,20 +692,7 @@ export function mountWorkspaceAndSessionSettings(article, {
                     return "Session archived.";
                 }
             }
-            const candidate = nextSequentialName("session", seenSessionNames);
-            const fresh = await managementAction("session/new", {
-                _meta: { plurnk: { workspace: ctx.workspaceName, sessionName: candidate } },
-            }, "", ctx.signal).catch(() => null);
-            const freshId = isRecord(fresh) && typeof fresh.sessionId === "string" ? fresh.sessionId : "";
-            const freshName = freshId.includes("#") ? (freshId.split("#")[1] || candidate) : null;
-            if (freshName) {
-                const freshPath = directoryPath({ kind: "session", workspace: ctx.workspaceName, session: freshName });
-                if (freshPath !== null) {
-                    location.assign(freshPath);
-                    return "Session archived.";
-                }
-            }
-            location.assign("/");
+            location.assign(directoryPath({ kind: "workspace", workspace: ctx.workspaceName }) ?? "/");
             return "Session archived.";
         });
     });

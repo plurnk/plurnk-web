@@ -124,13 +124,8 @@ test("{§web-workspace-settings} {§web-workspace-files} {§web-companion-pane} 
     assert.match(wsSubnavMatch[1], /data-settings-section="models" title="Models"/u);
     assert.match(wsSubnavMatch[1], /data-settings-section="members" title="Files"><span data-tab-label data-i18n="ws-settings-tab-files">Files<\/span>/u);
 
-    assert.match(wsHtml, /<h2 data-i18n="ws-settings-tab-workspace">Workspace<\/h2>/u);
-    assert.match(wsHtml, /<form id="workspace-rename" data-workspace-rename-form>/u);
-    assert.match(wsHtml, /<form id="workspace-archive" data-workspace-archive-form>/u);
-    assert.match(wsHtml, /<form id="workspace-unarchive" data-workspace-unarchive-form>/u);
-    assert.match(wsHtml, /<form id="workspace-delete" data-workspace-delete-form>/u);
-    assert.match(wsHtml, /<ul data-entity-list="flat" data-sessions-rows><\/ul>/u);
-    assert.doesNotMatch(wsHtml, /id="session-create"|data-workspaces-rows|data-settings-panel="sessions"|data-about-section/u);
+    assert.ok(wsHtml.includes('<div data-settings-subsystems></div>'), "Workspace mounts from the shared settings panel template");
+    assert.doesNotMatch(wsHtml, /id="session-create"|data-workspaces-rows|data-about-section/u);
     assert.doesNotMatch(wsHtml, /method="post"/iu);
 
     // Service scope (`service` entity tab) hides session segment, unselects workspace, and renders storage card + workspaces directory without version `<dl>`
@@ -169,10 +164,8 @@ test("{§web-workspace-settings} {§web-workspace-files} {§web-companion-pane} 
         [...sessSubnavMatch[1].matchAll(/data-settings-section="([^"]+)"/gu)].map((m) => m[1]),
         ["sessions", "models", "personas", "env"],
     );
-    assert.match(sessHtml, /<form id="session-title" data-session-title-form>/u);
-    assert.match(sessHtml, /<form id="session-archive" data-session-archive-form>/u);
-    assert.match(sessHtml, /<form id="session-unarchive" data-session-unarchive-form>/u);
-    assert.doesNotMatch(sessHtml, /id="session-create"|data-sessions-rows/u);
+    assert.ok(sessHtml.includes('<div data-settings-subsystems></div>'), "Session mounts from the shared settings panel template");
+    assert.doesNotMatch(sessHtml, /id="session-create"/u);
 
     // Pure depth upward travel links on multi-scope Models & Personas
     const modelsSessHtml = documents.settings("models", { workspace: "alpha", session: "session1" }).toString();

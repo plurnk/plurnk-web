@@ -183,20 +183,19 @@ export default async function verifyWorkspaceTabs({ t, withDaemon }) {
                 leadingOrder: barGeometry.leadingOrder,
             }, { belowStatus: true, atBottom: true, leadingOrder: true }, `Bottom tab bar geometry: ${JSON.stringify(barGeometry)}`);
 
-            // Clicking the already-active tab navigates to /settings/sessions; saving a title updates the tab label on return
+            // Clicking the already-active tab on desktop docks Session in #companion-pane; saving a title updates the tab label live with zero WS drop
             await tabs.locator('a[data-tab-session="user"]').click();
-            await page.waitForURL((url) => new URL(url).pathname === "/settings/sessions");
-            const sessionPanel = page.locator('#workspace-settings [data-settings-panel="sessions"]');
+            const sessionPanel = page.locator('#companion-pane [data-settings-panel="sessions"]');
             await sessionPanel.waitFor({ state: "visible" });
-            await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null);
+            await page.waitForFunction(() => document.querySelector("#companion-pane #workspace-settings")?.getAttribute("aria-busy") === null);
             await sessionPanel.locator('#session-title input[name="title"]').fill("Main chat");
             await sessionPanel.getByRole("button", { name: "Save title", exact: true }).click();
-            await page.waitForFunction(() => document.querySelector("#workspace-settings [data-text='ws-settings-message']")?.textContent === "Title: Main chat.");
-            await page.locator("[data-settings-back]").click();
-            await waitConnectedSession(page, "user");
+            await page.waitForFunction(() => document.querySelector("#companion-pane [data-text='ws-settings-message']")?.textContent === "Title: Main chat.");
             await page.waitForFunction(() => document.querySelector('#workspace-tabs a[data-tab-session="user"] [data-tab-label]')?.textContent === "Main chat");
+            await page.locator("#companion-pane [data-companion-close]").click();
+            await page.waitForFunction(() => document.querySelector("#companion-pane") === null);
 
-            // Clicking + navigates to /settings/sessions?…&new=1 standalone creation view with sub-tabs hidden and form#session-create focused; confirming empty creates a sequential draft tab that folds out when leaving it untouched!
+            // Clicking + navigates to /settings/sessions?…&new=1 standalone creation view; confirming empty creates a sequential unarchived tab that stays visible per archived_at IS NULL until archived via its inline × button!
             await plusLink.click();
             await page.waitForURL((url) => new URL(url).pathname === "/settings/sessions" && new URL(url).searchParams.get("new") === "1");
             const createSection = page.locator('#workspace-settings [data-standalone-create="session"]');
@@ -211,10 +210,15 @@ export default async function verifyWorkspaceTabs({ t, withDaemon }) {
                 const active = document.querySelector('#workspace-tabs a[aria-current="true"]')?.getAttribute("data-tab-session");
                 return typeof active === "string" && active !== "" && active !== "user";
             });
-            assert.equal(await tabs.locator("a[data-tab-session]").count(), 2, "selected draft tab appears while active");
+            const createdSeqName = await tabs.locator('a[aria-current="true"]').getAttribute("data-tab-session");
+            assert.ok(createdSeqName);
+            assert.equal(await tabs.locator("a[data-tab-session]").count(), 2, "unarchived sequential tab is visible");
             await tabs.locator('a[data-tab-session="user"]').click();
             await waitConnectedSession(page, "user");
-            await page.waitForFunction(() => document.querySelectorAll("#workspace-tabs a[data-tab-session]").length === 1);
+            assert.equal(await tabs.locator("a[data-tab-session]").count(), 2, "unarchived tab stays visible after switching away (no draft hiding)");
+            await tabs.locator(`button[data-tab-archive="${createdSeqName}"]`).click();
+            await page.waitForFunction((archivedName) => document.querySelector(`#workspace-tabs a[data-tab-session="${archivedName}"]`) === null, createdSeqName);
+            assert.equal(await tabs.locator("a[data-tab-session]").count(), 1, "inline × archives inactive tab cleanly without disturbing active session");
 
             // Forking a 2nd session reveals it in #workspace-tabs live via notifications!
             const forker = createAgent(base, `${workspaceId}#user`);
@@ -243,13 +247,13 @@ export default async function verifyWorkspaceTabs({ t, withDaemon }) {
             await page.getByText("Completed held-worker.", { exact: true }).waitFor();
             await page.waitForFunction(() =>
                 document.querySelector('#workspace-tabs a[data-tab-session="worker"] [data-lifecycle]')?.getAttribute("data-lifecycle") === "completed");
-            assert.equal(await workerTab.count(), 1, "settled child worker stays visible while currently selected");
+            assert.equal(await workerTab.count(), 1, "settled child worker stays visible while unarchived");
 
             await tabs.locator('a[data-tab-session="user"]').click();
             await waitConnectedSession(page, "user");
             await page.getByText("Completed spawn-worker.", { exact: true }).waitFor();
-            await page.waitForFunction(() => document.querySelector('#workspace-tabs a[data-tab-session="worker"]') === null);
-            assert.equal(await tabs.locator('li[data-session-kind="fork"] a[data-tab-session="branch"]').count(), 1, "settled fork remains in top-level tabs");
+            assert.equal(await workerTab.count(), 1, "unarchived worker remains in #workspace-tabs after switching away");
+            assert.equal(await tabs.locator('li[data-session-kind="fork"] a[data-tab-session="branch"]').count(), 1, "unarchived fork remains in tabs");
 
             // Ctrl+K / Meta+K navigate to /settings/search preserving active workspace & session; Ctrl+K on /settings/search focuses the search field
             await page.keyboard.press("Control+KeyK");
@@ -269,6 +273,9 @@ export default async function verifyWorkspaceTabs({ t, withDaemon }) {
             await page.waitForURL((url) => new URL(url).pathname === "/settings/search");
             await page.locator("[data-settings-back]").click();
             await waitConnectedSession(page, "user");
+
+            await tabs.locator('button[data-tab-archive="worker"]').click();
+            await page.waitForFunction(() => document.querySelector('#workspace-tabs a[data-tab-session="worker"]') === null);
 
             await page.keyboard.press("Alt+Digit2");
             await waitConnectedSession(page, "branch");
@@ -308,13 +315,12 @@ export default async function verifyWorkspaceTabs({ t, withDaemon }) {
             assert.equal(await tabs.locator('a[data-tab-session="chord-session"]').getAttribute("aria-current"), "true");
             assert.equal(await tabs.locator('a[data-tab-session="chord-session"] [data-tab-label]').textContent(), "Chord title");
 
-            // Clicking active chord-session tab opens /settings/sessions -> Archive redirects cleanly back to #user and surfaces #chord-session in Workspace Sessions directory under Archived state filter!
-            await tabs.locator('a[data-tab-session="chord-session"]').click();
-            await page.waitForURL((url) => new URL(url).pathname === "/settings/sessions");
-            await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null);
-            await page.locator('#workspace-settings [data-settings-panel="sessions"] button[form="session-archive"]').click();
-            await waitConnectedSession(page, "user");
+            // Clicking inline × on the active chord-session tab archives it cleanly, switches back to the neighboring tab, and surfaces #chord-session in Workspace Sessions directory under Archived state filter!
+            await tabs.locator('button[data-tab-archive="chord-session"]').click();
             await page.waitForFunction(() => document.querySelector('#workspace-tabs a[data-tab-session="chord-session"]') === null);
+            await waitConnectedSession(page, "branch");
+            await tabs.locator('a[data-tab-session="user"]').click();
+            await waitConnectedSession(page, "user");
             await page.locator("#session-workspace").click();
             await page.locator('#companion-pane [data-settings-panel="workspaces"]').waitFor({ state: "visible" });
             await page.locator("#companion-pane #workspace-settings [data-sessions-rows] > li").first().waitFor({ state: "visible" });

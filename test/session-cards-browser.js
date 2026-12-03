@@ -256,7 +256,7 @@ export default async function verifySessionCards(t) {
         { id: 5, workspaceId: 7, name: "background", parentSessionId: 1, origin: "model", kind: "work", lifecycle: "queued", archivedAt: null },
         { id: 6, workspaceId: 7, name: "done", parentSessionId: null, origin: "model", kind: "root", lifecycle: "completed", archivedAt: null },
         { id: 7, workspaceId: 7, name: "cancelled", parentSessionId: null, origin: "model", kind: "root", lifecycle: "cancelled", archivedAt: null },
-        { id: 8, workspaceId: 7, name: "untouched-draft", parentSessionId: null, origin: "model", kind: "root", lifecycle: "idle", archivedAt: null },
+        { id: 8, workspaceId: 7, name: "idle-empty", parentSessionId: null, origin: "model", kind: "root", lifecycle: "idle", archivedAt: null },
         { id: 9, workspaceId: 7, name: "planned", parentSessionId: null, origin: "model", kind: "root", lifecycle: "idle", title: "Planned task", archivedAt: null },
     ];
 
@@ -293,8 +293,8 @@ export default async function verifySessionCards(t) {
                     const summary = parent.locator(":scope > details > summary");
                     assert.equal(await summary.count(), 1, "the identity is the native disclosure for child subagents");
                     assert.equal(await link("_plurnk").count(), 0);
-                    assert.equal(await link("untouched-draft").count(), 0, "untouched 0-loop draft stays hidden");
-                    assert.equal(await wsArticle.locator("a[data-session-link]").count(), 7);
+                    assert.equal(await link("idle-empty").count(), 1, "unarchived 0-loop idle session stays visible per archived_at IS NULL");
+                    assert.equal(await wsArticle.locator("a[data-session-link]").count(), 8);
                     assert.equal(await link("child").isVisible(), false);
                     assert.equal(await card("done").locator(":scope > details").count(), 0, "a leaf has no empty or reply-fetch disclosure");
                     assert.equal(await card("done").locator(":scope > header").count(), 1);
@@ -445,7 +445,7 @@ export default async function verifySessionCards(t) {
                 await searchBox.fill("");
                 await card("parent").waitFor({ state: "visible" });
 
-                // Open parent child disclosure; verify live SSE updates preserve open disclosure & focus, and untouched draft stays hidden until promoted
+                // Open parent child disclosure; verify live SSE updates preserve open disclosure & focus, and newly created unarchived sessions appear immediately
                 const parentSummary = card("parent").locator(":scope > details > summary");
                 await parentSummary.press("Enter");
                 assert.equal(await card("parent").locator(":scope > details").evaluate((el) => /** @type {HTMLDetailsElement} */ (el).open), true);
@@ -457,22 +457,21 @@ export default async function verifySessionCards(t) {
                     workspaceName: "work",
                     projectRoot: null,
                     projectLabel: null,
-                    name: "fresh-draft",
+                    name: "fresh-session",
                     parentSessionId: null,
                     origin: "model",
                     kind: "root",
                     lifecycle: "idle",
                 });
-                assert.equal(await page.locator('#search-workspaces a[data-session-link][aria-label="fresh-draft"]').count(), 0, "untouched SSE-created draft stays hidden");
+                await page.locator('#search-workspaces a[data-session-link][aria-label="fresh-session"]').waitFor();
 
                 emitNotification("loop/started", 7, 8, {
                     sessionId: 8,
                     loopId: 1,
                     loopSeq: 1,
-                    opening: "Investigate live draft promotion",
+                    opening: "Investigate live headline update",
                 });
-                await page.locator('#search-workspaces a[data-session-link][aria-label="fresh-draft"]').waitFor();
-                assert.equal(await card("fresh-draft").locator("[data-session-headline]").textContent(), "Investigate live draft promotion");
+                await page.waitForFunction(() => document.querySelector('#search-workspaces a[data-session-link][aria-label="fresh-session"] [data-session-headline]')?.textContent === "Investigate live headline update");
 
                 emitNotification("session/replied", 7, 2, {
                     sessionId: 2,
@@ -494,7 +493,7 @@ export default async function verifySessionCards(t) {
                 });
                 emitNotification("workspace/renamed", 7, null, { id: 7, name: "renamed-work" });
                 await page.locator('#search-workspaces > ul > li[data-workspace-id="7"] > article > header > a[data-text="name"]', { hasText: "renamed-work" }).waitFor();
-                assert.deepEqual(await rootNames(), ["parent", "done", "fresh-draft"], "live overview reorders cards by latest reply");
+                assert.deepEqual(await rootNames(), ["parent", "done", "fresh-session"], "live overview reorders cards by latest reply");
                 assert.equal(await card("parent").locator(":scope > details").evaluate((el) => /** @type {HTMLDetailsElement} */ (el).open), true, "open child disclosure state is preserved across reorder");
                 assert.equal(await parentSummary.evaluate((el) => document.activeElement === el), true, "keyboard focus is preserved across live reconciliation");
                 assert.equal(await cardHead("parent").locator("[data-session-excerpt]").textContent(), "Newest live reply excerpt");
@@ -505,7 +504,7 @@ export default async function verifySessionCards(t) {
                     loopId: 1,
                     disposition: { decision: "review" },
                 });
-                await card("fresh-draft").locator('[data-session-gates="1"]').waitFor();
+                await card("fresh-session").locator('[data-session-gates="1"]').waitFor();
                 emitNotification("loop/gate-settled", 7, 8, {
                     kind: "proposal",
                     sessionId: 8,
@@ -516,10 +515,10 @@ export default async function verifySessionCards(t) {
                 });
                 emitNotification("session/titled", 7, 8, {
                     id: 8,
-                    title: "Live titled draft",
+                    title: "Live titled session",
                 });
-                await card("fresh-draft").locator("[data-session-headline]", { hasText: "Live titled draft" }).waitFor();
-                assert.equal(await card("fresh-draft").locator("[data-session-gates]").count(), 0);
+                await card("fresh-session").locator("[data-session-headline]", { hasText: "Live titled session" }).waitFor();
+                assert.equal(await card("fresh-session").locator("[data-session-gates]").count(), 0);
 
                 // Ending SSE stream transitions #main[data-connection] to disconnected, then passive backoff and online events recover it
                 const prevNotifCount = notificationRequests.length;
@@ -536,7 +535,7 @@ export default async function verifySessionCards(t) {
                 await page.locator('main[data-connection="connected"]').waitFor({ timeout: 1000 });
                 assert.equal(notificationRequests.length, prevNotifCount + 2, "online event triggers immediate SSE recovery without waiting for backoff");
                 emitNotification("loop/terminated", 7, 8, { sessionId: 8, loopId: 1, result: { status: 200 } });
-                await page.waitForFunction(() => document.querySelector('main a[data-session-link][aria-label="fresh-draft"]')?.closest("[data-session-identity]")?.querySelector("[data-lifecycle]")?.getAttribute("aria-label") === "completed");
+                await page.waitForFunction(() => document.querySelector('main a[data-session-link][aria-label="fresh-session"]')?.closest("[data-session-identity]")?.querySelector("[data-lifecycle]")?.getAttribute("aria-label") === "completed");
 
                 checkLive();
             } finally { await liveContext.close(); }

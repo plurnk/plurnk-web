@@ -1,5 +1,6 @@
 import { $, $$, on, the } from "on_the_money";
 import { directoryPath, parseDirectory, parseSessionHash, settingsPath } from "../src/directory-addresses.js";
+import card, { nameCard } from "./card.js";
 import { createCompanionPane, isCompanionViewportWide, parseCompanionQuery } from "./companion-pane.js";
 import { formatPageTitle } from "./endpoints.js";
 import renderInPageError from "./error-view.js";
@@ -11,7 +12,6 @@ import { parseWorkspaceList } from "./workspace-records.js";
 import {
     applyWorkbenchNotification,
     computeOrderedUnarchived,
-    hydrateFoldedSessions,
     hydrateSessionsFromTabList,
     loadWorkbenchSessionsFromAcp,
     selectInitialWorkbenchSession,
@@ -49,6 +49,7 @@ export default async function observeWorkspaceWorkbench(tabs) {
         throw new Error("Workspace workbench shell is incomplete.");
     }
     const tabsList = rawTabsList;
+    const rootMain = initialMain;
 
     for (const dialog of $$(initialMain, ":scope > dialog")) {
         document.body.append(dialog);
@@ -113,7 +114,6 @@ export default async function observeWorkspaceWorkbench(tabs) {
 
     if (isPreseededFixture) {
         hydrateSessionsFromTabList(tabsList, sessionsById);
-        hydrateFoldedSessions(tabs.dataset.foldedSessions, sessionsById);
     }
 
     function syncHeaderPlace() {
@@ -324,6 +324,119 @@ export default async function observeWorkspaceWorkbench(tabs) {
         }
     });
 
+    /** @param {string} title @param {string} detail */
+    function showWorkbenchError(title, detail) {
+        const diagList = activePane ? $(activePane.main, "#session-diagnostics > ul") : $("#main #session-diagnostics > ul");
+        if (!(diagList instanceof HTMLUListElement)) return;
+        const row = $.clone(diagList, "#session-diagnostic");
+        the(row, {
+            "diagnostic-level": "error",
+            "diagnostic-type": "problem",
+            "diagnostic-label": `Error · ${title}`,
+        });
+        const { header, body } = card(row, Boolean(detail));
+        $.clone(header, "#operation-header").textContent = title;
+        if (body && detail) $.clone(body, "#conversation-literal").textContent = detail;
+        nameCard(header);
+    }
+
+    function showEmptyWorkspace() {
+        selectedSessionName = null;
+        if (activePane) {
+            activePane.controller.dispose();
+            panesBySession.delete(activePane.sessionName);
+            activePane.main.remove();
+            activePane.footer.remove();
+            activePane = null;
+        } else {
+            $("#session-status")?.remove();
+        }
+        const existingMain = $("#main");
+        /** @type {HTMLElement} */
+        let hostMain;
+        if (existingMain instanceof HTMLElement) {
+            hostMain = existingMain;
+        } else {
+            const cloned = $.clone(tabs, "#workspace-session-main", { position: "beforebegin" });
+            hostMain = cloned instanceof HTMLElement ? cloned : rootMain;
+        }
+        hostMain.replaceChildren();
+        hostMain.dataset.page = "workspace";
+        delete hostMain.dataset.sessionName;
+        const wsPath = directoryPath({ kind: "workspace", workspace: currentWorkspaceName });
+        if (wsPath !== null && `${location.pathname}${location.search}${location.hash}` !== wsPath) {
+            history.replaceState(null, "", wsPath);
+        }
+        const headerSession = $("#header-session");
+        if (headerSession instanceof HTMLElement) headerSession.hidden = true;
+        syncHeaderPlace();
+        companion.syncSession();
+        workbenchUi.reconcileTabs();
+        const emptyCard = $.clone(hostMain, "#workspace-empty-card");
+        if (emptyCard instanceof HTMLElement) {
+            the(emptyCard, "new-session-path", workbenchUi.newSessionHref());
+        }
+        const startBtn = $(emptyCard, "[data-workspace-empty-new]");
+        if (startBtn instanceof HTMLElement && tabs.dataset.workspaceArchived === "true") {
+            startBtn.remove();
+        }
+    }
+
+    /** @param {string} targetSession @param {HTMLButtonElement} button */
+    async function archiveSessionTab(targetSession, button) {
+        if (workspaceId <= 0) return;
+        const beforeOrder = computeOrderedUnarchived(sessionsById);
+        const priorIndex = beforeOrder.findIndex(({ name }) => name === targetSession);
+        button.disabled = true;
+        button.setAttribute("aria-busy", "true");
+        try {
+            await managementAction(
+                "session/archive",
+                {},
+                `${workspaceId}#${targetSession}`,
+                pageLifetime.signal,
+                { workspaceId },
+            );
+            if (pageLifetime.signal.aborted) return;
+            for (const [id, entry] of sessionsById) {
+                if (entry.name === targetSession) {
+                    sessionsById.set(id, { ...entry, archived: true });
+                }
+            }
+            const cached = panesBySession.get(targetSession);
+            if (targetSession === selectedSessionName) {
+                const remaining = computeOrderedUnarchived(sessionsById);
+                if (cached) {
+                    cached.controller.dispose();
+                    panesBySession.delete(targetSession);
+                    cached.main.remove();
+                    cached.footer.remove();
+                    if (activePane === cached) activePane = null;
+                }
+                const next = remaining.length > 0
+                    ? remaining[Math.min(Math.max(0, priorIndex), remaining.length - 1)]
+                    : undefined;
+                if (next !== undefined) {
+                    await selectSession(next.name, { updateHistory: "replace" });
+                } else {
+                    showEmptyWorkspace();
+                }
+            } else {
+                if (cached) {
+                    cached.controller.dispose();
+                    panesBySession.delete(targetSession);
+                }
+                workbenchUi.reconcileTabs();
+            }
+        } catch (error) {
+            if (pageLifetime.signal.aborted) return;
+            button.disabled = false;
+            button.removeAttribute("aria-busy");
+            const { message, recovery } = await describeFailure(error);
+            showWorkbenchError(`Could not archive #${targetSession}`, [message, recovery].filter(Boolean).join("\n\n"));
+        }
+    }
+
     const workbenchUi = createWorkbenchTabs({
         tabs,
         tabsList,
@@ -333,6 +446,7 @@ export default async function observeWorkspaceWorkbench(tabs) {
         getSelectedSessionName: () => selectedSessionName,
         onSyncHeaderPlace: syncHeaderPlace,
         onSelectSession: (target, options) => selectSession(target, options),
+        onArchiveSession: (target, button) => archiveSessionTab(target, button),
     });
 
     on(document.body, "click", 'a[data-workspace-route="session"], main a[data-session-name], #session-descendants a', (event, link) => {
@@ -340,6 +454,14 @@ export default async function observeWorkspaceWorkbench(tabs) {
         if (event instanceof MouseEvent && (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)) return;
         const rawHref = link.getAttribute("href") ?? "";
         if (link.closest("#workspace-tabs") && link.dataset.tabSession === selectedSessionName) {
+            if (isCompanionViewportWide()) {
+                event.preventDefault();
+                if (companion.activeSection() === "sessions" && companion.isOpen()) {
+                    companion.close({ updateHistory: "push" });
+                } else {
+                    void companion.open("sessions", { updateHistory: "push" });
+                }
+            }
             return;
         }
         if (rawHref.startsWith("#")) {
@@ -440,7 +562,7 @@ export default async function observeWorkspaceWorkbench(tabs) {
         } else if (updateHistory === "replace" && location.hash !== targetHash) {
             history.replaceState(null, "", `${location.pathname}${location.search}${targetHash}`);
         }
-        companion.syncExpandLink();
+        companion.syncSession();
 
         workbenchUi.reconcileTabs();
         scrollActiveTabIntoView();
@@ -586,7 +708,7 @@ export default async function observeWorkspaceWorkbench(tabs) {
             return;
         }
     } else {
-        initialTarget = selectInitialWorkbenchSession(allModelSessions);
+        initialTarget = selectInitialWorkbenchSession(allModelSessions, tabs.dataset.workspaceArchived === "true");
     }
 
     const notifications = subscribeWorkspaceNotifications({
@@ -647,19 +769,7 @@ export default async function observeWorkspaceWorkbench(tabs) {
     on.target(pageLifetime.signal, "abort", () => { notifications.unsubscribe(); });
 
     if (!initialTarget) {
-        initialMain.dataset.page = "workspace";
-        syncHeaderPlace();
-        workbenchUi.reconcileTabs();
-        if (!$(initialMain, "#workspace-empty")) {
-            const emptyCard = $.clone(initialMain, "#workspace-empty-card");
-            if (emptyCard instanceof HTMLElement) {
-                the(emptyCard, "new-session-path", workbenchUi.newSessionHref());
-            }
-            const startBtn = $(emptyCard, "[data-workspace-empty-new]");
-            if (startBtn instanceof HTMLElement && tabs.dataset.workspaceArchived === "true") {
-                startBtn.remove();
-            }
-        }
+        showEmptyWorkspace();
         return;
     }
 

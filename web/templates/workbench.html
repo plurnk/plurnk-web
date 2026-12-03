@@ -1,6 +1,6 @@
 <!-- {§web-workspace-tabs} Inert tab and pane templates reconciled by workspace-workbench. -->
 <template id="workspace-tab-item">
-    <li data-tab-id="" data-session-kind="root"><a data-workspace-route="session" data-tab-session=""><span data-lifecycle="idle" aria-hidden="true"></span><span data-tab-label></span></a></li>
+    <li data-tab-id="" data-session-kind="root"><a data-workspace-route="session" data-tab-session=""><span data-lifecycle="idle" aria-hidden="true"></span><span data-tab-label></span></a><form data-tab-archive-form><button type="submit" data-tab-archive="" aria-label="Archive session" title="Archive">×</button></form></li>
 </template>
 <template id="workspace-session-main">
     <main id="main" data-page="session" data-session-name="">
@@ -66,33 +66,19 @@
                 <button type="button" data-companion-close aria-label="Close companion pane" title="Close companion pane">✕</button>
             </div>
         </header>
-        <section id="workspace-settings" data-docked="true" data-active-section="members" aria-label="Workspace settings" data-bind="aria-busy:ws-settings-loading">
-            <aside data-settings-feedback data-feedback-level="idle" role="status" aria-live="polite" hidden>
-                <span data-feedback-glyph aria-hidden="true"></span>
-                <div data-feedback-body>
-                    <p data-text="ws-settings-message"></p>
-                    <p data-text="ws-settings-recovery"></p>
-                </div>
-                <button type="button" data-feedback-dismiss aria-label="Dismiss message" title="Dismiss">✕</button>
-            </aside>
-            <div data-settings-subsystems></div>
-        </section>
+        <div data-companion-body></div>
     </aside>
 </template>
-<template id="companion-workspaces-panel">
-    <section id="workspaces" data-settings-panel="workspaces" aria-label="Workspace" data-collection-count="0">
-        <header data-panel-toolbar><h2 data-i18n="ws-settings-tab-workspace">Workspace</h2></header>
-        <div data-workspace-sessions-section>
-            <h3 data-i18n="sessions">Sessions</h3>
-            <div data-collection-bar-outlet></div>
-            <p data-sessions-empty data-i18n="no-sessions">No matching sessions.</p>
-            <ul data-entity-list="flat" data-sessions-rows></ul>
-        </div>
-    </section>
-</template>
-<template id="companion-sessions-panel">
-    <section id="sessions" data-settings-panel="sessions" aria-label="Session">
-        <header data-panel-toolbar><h2 data-i18n="ws-settings-tab-session">Session</h2></header>
-        <p data-i18n="ws-companion-session-hint">Expand to full screen to rename, fork, or archive this session.</p>
+<template id="companion-settings-host">
+    <section id="workspace-settings" data-docked="true" data-active-section="members" aria-label="Workspace settings" data-bind="aria-busy:ws-settings-loading">
+        <aside data-settings-feedback data-feedback-level="idle" role="status" aria-live="polite" hidden>
+            <span data-feedback-glyph aria-hidden="true"></span>
+            <div data-feedback-body>
+                <p data-text="ws-settings-message"></p>
+                <p data-text="ws-settings-recovery"></p>
+            </div>
+            <button type="button" data-feedback-dismiss aria-label="Dismiss message" title="Dismiss">✕</button>
+        </aside>
+        <div data-settings-subsystems></div>
     </section>
 </template>
