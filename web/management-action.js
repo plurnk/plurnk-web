@@ -178,9 +178,7 @@ function createPooledConnection(poolKey, endpoint, headers, needsConnSse) {
                 fetchSignal = AbortSignal.any([poolAbort.signal, init.signal]);
             }
         }
-        const buffersSseHeaders = navigator.userAgent.includes("Firefox")
-            || (navigator.userAgent.includes("AppleWebKit") && !navigator.userAgent.includes("Chrome"));
-        if (init?.method === "GET" && buffersSseHeaders) {
+        if (init?.method === "GET" && navigator.userAgent.includes("Firefox")) {
             const fetchPromise = fetch(input, { ...init, credentials: "same-origin", cache: "no-store", signal: fetchSignal }).catch((error) => {
                 if (!pool.closing) {
                     transportFailed = true;
@@ -204,10 +202,17 @@ function createPooledConnection(poolKey, endpoint, headers, needsConnSse) {
             }
             /** @type {ReadableStreamDefaultReader<Uint8Array> | undefined} */
             let reader;
+            let cancelled = false;
+            /** @type {unknown} */
+            let cancelReason;
             return new Response(new ReadableStream({
                 async pull(controller) {
                     if (!reader) {
                         const resolved = await fetchPromise;
+                        if (cancelled) {
+                            await resolved.body?.cancel(cancelReason).catch(() => {});
+                            return;
+                        }
                         if (!resolved.ok && pool.httpFailure === undefined) {
                             const refusalError = await problemFromResponse(resolved.clone());
                             pool.httpFailure = refusalError !== null
@@ -225,7 +230,13 @@ function createPooledConnection(poolKey, endpoint, headers, needsConnSse) {
                     if (done) controller.close();
                     else controller.enqueue(value);
                 },
-                cancel: (reason) => reader ? reader.cancel(reason) : undefined,
+                cancel: (reason) => {
+                    cancelled = true;
+                    cancelReason = reason;
+                    if (reader) return reader.cancel(reason);
+                    void fetchPromise.then((res) => res.body?.cancel(reason)).catch(() => {});
+                    return undefined;
+                },
             }), {
                 status: 200,
                 headers: { "Content-Type": "text/event-stream" },

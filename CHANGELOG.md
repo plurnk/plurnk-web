@@ -1,5 +1,13 @@
 # @plurnk/plurnk-web
 
+## 6.0.1
+
+> Bare `#N` issue citations reference our development forge rather than GitHub issues; open bug reports and questions on [GitHub issues](https://github.com/plurnk/plurnk-web/issues).
+
+### Patch Changes
+
+- Keep the deferred SSE header-flush wrapper in `managementAction` scoped to Firefox, cancel `resolved.body` when a deferred stream is cancelled before `fetch` settles, and bound `test:unit` browser concurrency (`#212`).
+
 ## 6.0.0
 
 > Bare `#N` issue citations reference our development forge rather than GitHub issues; open bug reports and questions on [GitHub issues](https://github.com/plurnk/plurnk-web/issues).
