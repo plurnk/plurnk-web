@@ -1,5 +1,13 @@
 # @plurnk/plurnk-web
 
+## 6.0.4
+
+> Bare `#N` issue citations reference our development forge rather than GitHub issues; open bug reports and questions on [GitHub issues](https://github.com/plurnk/plurnk-web/issues).
+
+### Patch Changes
+
+- Abort stale in-flight model combobox searches immediately on debounced input, drain deferred Watch refreshes inside `runMutation` before clearing `busy`, and preserve active unsaved model-form edits across background Watch refreshes (`#215`).
+
 ## 6.0.3
 
 > Bare `#N` issue citations reference our development forge rather than GitHub issues; open bug reports and questions on [GitHub issues](https://github.com/plurnk/plurnk-web/issues).

@@ -42,6 +42,6 @@ export const networkFailure = (path) => {
         ? `${RegExp.escape(path)}(?:/[^:\\s]*)?`
         : RegExp.escape(path);
     return Object.assign(new RegExp(
-        `^error (${pattern}|/assets/[^:\\s]+|): (Failed to load resource:.*|WebSocket connection to .*${pattern}.* failed:.*|Fetch API cannot load .*${pattern} due to access control checks\\.)$`, "u",
+        `^(?:error|warning) (${pattern}|/assets/[^:\\s]+|): (Failed to load resource:.*|WebSocket connection to .*${pattern}.* failed:.*|Fetch API cannot load .*${pattern} due to access control checks\\.)$`, "u",
     ), { webkitOptional: true, optional: path === "/acp" });
 };

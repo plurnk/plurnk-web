@@ -249,6 +249,10 @@ export async function createWorkspaceSettingsController(article, getContext, {
             ctx.signal.throwIfAborted();
             const summary = await work(ctx.signal);
             ctx.signal.throwIfAborted();
+            while (dirtyWhileBusy && !ctx.signal.aborted) {
+                dirtyWhileBusy = false;
+                await refreshActiveSection(false, true);
+            }
             setFeedback(false, summary, "", "success");
             feedbackSettled = true;
         } catch (error) {
@@ -258,15 +262,16 @@ export async function createWorkspaceSettingsController(article, getContext, {
                 return;
             }
             const { message, recovery } = await describeFailure(error);
+            if (dirtyWhileBusy && !ctx.signal.aborted) {
+                dirtyWhileBusy = false;
+                await refreshActiveSection(false, true);
+            }
             setFeedback(false, ctx.signal.aborted ? "Response not confirmed." : message, recovery, "error");
             feedbackSettled = true;
         } finally {
             if (!feedbackSettled) {
-                setFeedback(false, "", "", "idle");
-            }
-            if (dirtyWhileBusy && !ctx.signal.aborted) {
                 dirtyWhileBusy = false;
-                void refreshActiveSection(false, true);
+                setFeedback(false, "", "", "idle");
             }
         }
     }
@@ -608,6 +613,7 @@ export async function createWorkspaceSettingsController(article, getContext, {
                 invoke,
                 runMutation,
                 setFeedback,
+                isBusy: () => busy,
                 invokeModelSearch,
                 initialQuery,
                 onRefreshModels: () => refreshActiveSection(false),

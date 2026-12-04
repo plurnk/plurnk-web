@@ -305,6 +305,7 @@ export function attachModelCombobox(container, {
     let activeLookup = null;
     /** @type {ReturnType<typeof attachCombobox<ModelChoice>> | null} */
     let instance = null;
+    let querySeq = 0;
 
     const clearTimer = () => {
         if (debounceTimer !== null) {
@@ -326,20 +327,26 @@ export function attachModelCombobox(container, {
         onSelect,
         onInput,
         onClose() {
+            querySeq += 1;
             clearTimer();
             abortLookup();
         },
         onDispose() {
+            querySeq += 1;
             clearTimer();
             abortLookup();
         },
         onQuery(query, { immediate, render }) {
+            const seq = ++querySeq;
+            clearTimer();
+            abortLookup();
             const cache = getCache();
             if (!cache) return;
             const cached = cache.searchCached(query, { includeInherit });
             render(cached, cached.length === 0 ? "Searching models…" : undefined);
 
             const run = async () => {
+                if (seq !== querySeq) return;
                 abortLookup();
                 const controller = new AbortController();
                 activeLookup = controller;
@@ -350,7 +357,7 @@ export function attachModelCombobox(container, {
                         limit: 50,
                         signal: deadline.signal,
                     });
-                    if (controller.signal.aborted || !instance?.isOpen()) return;
+                    if (seq !== querySeq || controller.signal.aborted || !instance?.isOpen()) return;
                     const hint = result.items.length === 0
                         ? "No matching configured models."
                         : (result.hasMore && typeof result.total === "number" && result.total > 0
@@ -358,7 +365,7 @@ export function attachModelCombobox(container, {
                             : undefined);
                     render(result.items, hint);
                 } catch (error) {
-                    if (controller.signal.aborted || deadline.signal.aborted || !instance?.isOpen()) return;
+                    if (seq !== querySeq || controller.signal.aborted || deadline.signal.aborted || !instance?.isOpen()) return;
                     render(cached, error instanceof Error && error.message ? error.message : "Could not load models.");
                 } finally {
                     deadline.cleanup();
@@ -366,7 +373,6 @@ export function attachModelCombobox(container, {
                 }
             };
 
-            clearTimer();
             if (immediate) {
                 void run();
             } else {
