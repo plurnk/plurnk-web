@@ -1,5 +1,13 @@
 # @plurnk/plurnk-web
 
+## 6.0.3
+
+> Bare `#N` issue citations reference our development forge rather than GitHub issues; open bug reports and questions on [GitHub issues](https://github.com/plurnk/plurnk-web/issues).
+
+### Patch Changes
+
+- Preserve in-place BFCache `pagehide`/`pageshow` recovery in `workspace-workbench` so session panes retain unconfirmed departure diagnostics without reloading (`#214`).
+
 ## 6.0.2
 
 > Bare `#N` issue citations reference our development forge rather than GitHub issues; open bug reports and questions on [GitHub issues](https://github.com/plurnk/plurnk-web/issues).
