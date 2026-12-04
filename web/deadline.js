@@ -5,22 +5,13 @@ export const DEFAULT_BODY_TIMEOUT_MS = 15_000;
 export const DEFAULT_ACCEPTED_BODY_TIMEOUT_MS = 5_000;
 
 /**
- * Yield one macrotask without browser background-tab `setTimeout` throttling.
+ * Yield one macrotask so queued WebSocket and Fetch I/O callbacks run before draining notification chains.
  * @returns {Promise<void>}
  */
 export function nextTask() {
-    if (typeof MessageChannel === "function") {
-        return new Promise((resolve) => {
-            const { port1, port2 } = new MessageChannel();
-            port1.onmessage = () => {
-                port1.close();
-                port2.close();
-                resolve();
-            };
-            port2.postMessage(null);
-        });
-    }
-    return new Promise((resolve) => setTimeout(resolve));
+    return new Promise((resolve) => {
+        setTimeout(resolve);
+    });
 }
 
 /** @param {string} [message] */

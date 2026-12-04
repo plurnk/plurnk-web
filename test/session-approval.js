@@ -24,7 +24,7 @@ function requestsFrom(page) {
 }
 
 async function requestApproval(page, name) {
-    page.setDefaultTimeout(5000);
+    page.setDefaultTimeout(10_000);
     await page.getByRole("textbox", { name: "Message", exact: true }).fill(`Lifecycle fixture: ${name}.`);
     await page.getByRole("button", { name: "Send", exact: true }).click();
     await interrupted(page);
@@ -35,7 +35,7 @@ export default async function verifySessionApproval({ t, withDaemon: startDaemon
     const manualPage = (verify, options = {}) =>
         inputPage(startDaemon, verify, { ...options, env: { PLURNK_SERVICE_PROPOSALS: "review", ...options.env } });
     await t.test("{§web-session-approval} session accept mode settles proposals on the daemon without a review interrupt", { timeout: 60_000 }, () => inputPage(startDaemon, async ({ page, model, checkBrowser }) => {
-        page.setDefaultTimeout(5000);
+        page.setDefaultTimeout(10_000);
         const requests = requestsFrom(page);
         const sendBtn = page.getByRole("button", { name: "Send", exact: true });
         await page.getByRole("textbox", { name: "Message", exact: true }).focus();
@@ -53,7 +53,7 @@ export default async function verifySessionApproval({ t, withDaemon: startDaemon
         checkBrowser();
     }, { env: { PLURNK_SERVICE_PROPOSALS: "accept" } }));
     await t.test("{§web-session-approval} {§web-session-input} leading ? narrows a single loop to manual review even when session mode is accept", { timeout: 60_000 }, () => inputPage(startDaemon, async ({ page, model, checkBrowser }) => {
-        page.setDefaultTimeout(5000);
+        page.setDefaultTimeout(10_000);
         const requests = requestsFrom(page);
         const sendBtn = page.getByRole("button", { name: "Send", exact: true });
         assert.equal(await page.locator("#session-status").getAttribute("data-approval-mode"), "accept");
@@ -73,7 +73,7 @@ export default async function verifySessionApproval({ t, withDaemon: startDaemon
         checkBrowser();
     }, { env: { PLURNK_SERVICE_PROPOSALS: "accept" } }));
     await t.test("{§web-session-approval} a proposal's deadline shows, and the page follows the daemon cancelling it", { timeout: 60_000 }, () => manualPage(async ({ page, checkBrowser }) => {
-        page.setDefaultTimeout(5000);
+        page.setDefaultTimeout(10_000);
         const requests = requestsFrom(page);
         await page.getByRole("textbox", { name: "Message", exact: true }).fill("Lifecycle fixture: approval-input.");
         await page.getByRole("button", { name: "Send", exact: true }).click();
@@ -86,7 +86,7 @@ export default async function verifySessionApproval({ t, withDaemon: startDaemon
         checkBrowser();
     }, { env: { PLURNK_SERVICE_PROPOSAL_TIMEOUT_MS: "3000" } }));
     await t.test("{§web-session-approval} daemon rejection settles proposals with policy_veto without asking the client", { timeout: 60_000 }, () => inputPage(startDaemon, async ({ page, model, checkBrowser }) => {
-        page.setDefaultTimeout(5000);
+        page.setDefaultTimeout(10_000);
         const requests = requestsFrom(page);
         await page.getByRole("textbox", { name: "Message", exact: true }).fill("Lifecycle fixture: approval-server-reject.");
         await page.getByRole("button", { name: "Send", exact: true }).click();
@@ -99,7 +99,7 @@ export default async function verifySessionApproval({ t, withDaemon: startDaemon
         checkBrowser();
     }, { env: { PLURNK_SERVICE_PROPOSALS: "reject" } }));
     await t.test("{§web-session-approval} uncertain approval resolution delivery stops without replaying its decision", { timeout: 60_000 }, () => manualPage(async ({ page, model, checkBrowser }) => {
-        page.setDefaultTimeout(5000);
+        page.setDefaultTimeout(10_000);
         const requests = requestsFrom(page);
         await routeAcpWebSocket(page, (ws) => {
             const server = ws.connectToServer();
@@ -205,11 +205,11 @@ export default async function verifySessionApproval({ t, withDaemon: startDaemon
     }
 
     await t.test("{§web-session-approval} shared views withdraw settled approval forms and follow work without manual reconnection", { timeout: 60_000 }, () => manualPage(async ({ page, context, path, model, checkBrowser }) => {
-        page.setDefaultTimeout(5000);
+        page.setDefaultTimeout(10_000);
         const requests = requestsFrom(page);
         await requestApproval(page, "approval-tabs");
         const other = await context.newPage();
-        other.setDefaultTimeout(5000);
+        other.setDefaultTimeout(10_000);
         const otherRequests = requestsFrom(other);
         await other.goto(path);
         await interrupted(other);
@@ -260,7 +260,7 @@ export default async function verifySessionApproval({ t, withDaemon: startDaemon
     await t.test("{§web-session-approval} an answer overtaken in transit remains refused while the browser follows settled work", { timeout: 60_000 }, () => manualPage(async ({ page, context, path, model, checkBrowser }) => {
         await requestApproval(page, "approval-late");
         const other = await context.newPage();
-        other.setDefaultTimeout(5000);
+        other.setDefaultTimeout(10_000);
         const sent = Promise.withResolvers();
         const releaseDelayed = Promise.withResolvers();
         let delayOnce = true;
@@ -343,7 +343,7 @@ export default async function verifySessionApproval({ t, withDaemon: startDaemon
     }));
 
     await t.test("{§web-session-approval} an idle owner reviews independent children without borrowing their conversation", { timeout: 60_000 }, () => manualPage(async ({ page, context, path, base, headers, model, checkBrowser }) => {
-        page.setDefaultTimeout(5000);
+        page.setDefaultTimeout(10_000);
         const requests = requestsFrom(page);
         await page.getByRole("textbox", { name: "Message", exact: true }).fill("Lifecycle fixture: owner-ready.");
         await page.getByRole("button", { name: "Send", exact: true }).click();

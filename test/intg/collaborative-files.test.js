@@ -277,6 +277,7 @@ test("{§web-workspace-files} {§web-companion-pane} collaborative project files
                         await page.waitForFunction(() => document.querySelector("[data-file-sync-status]")?.textContent === "Saved.");
                         await page.locator("button[data-file-back]").click();
                         await page.locator('li[data-file-row][data-file-path="draft.md"]').waitFor({ state: "visible" });
+                        await page.waitForFunction(() => document.querySelector('[data-settings-panel="members"]')?.getAttribute("data-files-refreshing") !== "true");
 
                         // Confirmation-gated Delete (no window.confirm)
                         let dialogOpened = false;
