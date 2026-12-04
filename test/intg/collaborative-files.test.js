@@ -248,29 +248,27 @@ test("{§web-workspace-files} {§web-companion-pane} collaborative project files
                         await page.locator("button[data-file-save]").click();
                         await page.waitForFunction(() => document.querySelector("[data-file-sync-status]")?.textContent === "Saved.");
 
-                        // Typing while an in-flight real save is held preserves subsequent keystrokes and keeps the dirty badge lit.
-                        await page.evaluate(() => {
-                            const orig = window.fetch.bind(window);
-                            let held = false;
-                            window.__writeHoldStarted = false;
-                            window.__releaseWriteHold = () => {};
-                            window.fetch = async (input, init) => {
-                                const body = typeof init?.body === "string" ? init.body : "";
-                                if (!held && body.includes('"workspace.files.write"')) {
-                                    held = true;
-                                    window.__writeHoldStarted = true;
-                                    await new Promise((resolve) => { window.__releaseWriteHold = resolve; });
-                                    window.fetch = orig;
-                                }
-                                return orig(input, init);
-                            };
+                        // Typing while an in-flight real save is held at the network boundary preserves subsequent keystrokes and keeps the dirty badge lit.
+                        const writeHoldStarted = Promise.withResolvers();
+                        const releaseWriteHold = Promise.withResolvers();
+                        let heldWriteOnce = false;
+                        await page.route("**/acp", async (route) => {
+                            const req = route.request();
+                            const body = req.method() === "POST" ? (req.postData() ?? "") : "";
+                            if (!heldWriteOnce && body.includes('"workspace.files.write"')) {
+                                heldWriteOnce = true;
+                                writeHoldStarted.resolve(undefined);
+                                await releaseWriteHold.promise;
+                            }
+                            await route.continue();
                         });
                         await page.locator("textarea[data-file-editor]").fill("# Draft v2\n");
                         await page.locator("button[data-file-save]").click();
-                        await page.waitForFunction(() => window.__writeHoldStarted === true);
+                        await writeHoldStarted.promise;
                         await page.locator("textarea[data-file-editor]").fill("# Draft v2\nTyped mid-save\n");
-                        await page.evaluate(() => window.__releaseWriteHold());
+                        releaseWriteHold.resolve(undefined);
                         await page.waitForFunction(() => document.querySelector("button[data-file-save]")?.hasAttribute("disabled") === false);
+                        await page.unroute("**/acp", { behavior: "ignoreErrors" });
                         assert.equal(await page.locator("textarea[data-file-editor]").inputValue(), "# Draft v2\nTyped mid-save\n");
                         assert.equal(await page.locator("[data-file-dirty-badge]").isVisible(), true, "mid-save edits keep buffer dirty");
                         await page.locator("button[data-file-save]").click();

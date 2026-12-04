@@ -170,7 +170,10 @@ test("{§web-workspace-settings} Service tab, storage quota, workspace delete, m
                         assert.equal(await headerStorageBadge.getAttribute("href"), "/settings/service");
 
                         await storageCard.locator("[data-storage-reclaim]").click();
-                        await page.waitForFunction(() => /Reclaimed|No reclaimable free space/u.test(document.querySelector('#workspace-settings [data-text="ws-settings-message"]')?.textContent ?? ""));
+                        await page.waitForFunction(() =>
+                            document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null
+                            && /Reclaimed|No reclaimable free space/u.test(document.querySelector('#workspace-settings [data-text="ws-settings-message"]')?.textContent ?? ""),
+                        );
 
                         // Workspaces Active/Archived filter, row Unarchive/Archive, and row Delete confirmation
                         const wsStateSelect = svcPanel.locator('[data-collection-filter-form] select[name="state"]');

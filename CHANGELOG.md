@@ -1,5 +1,13 @@
 # @plurnk/plurnk-web
 
+## 6.0.6
+
+> Bare `#N` issue citations reference our development forge rather than GitHub issues; open bug reports and questions on [GitHub issues](https://github.com/plurnk/plurnk-web/issues).
+
+### Patch Changes
+
+- Start session, workbench, and settings live `/acp` / `/notifications` network controllers strictly after `window` `load` (`document.readyState === "complete"`) so WebKit/Safari document loading never stalls on long-lived WebSocket or SSE streams, preserve settled mutation feedback across background Watch refreshes, budget browser test concurrency against `process.availableMemory()`, and replace page-level `window.fetch` monkey-patching with `page.route` (`#217`).
+
 ## 6.0.5
 
 > Bare `#N` issue citations reference our development forge rather than GitHub issues; open bug reports and questions on [GitHub issues](https://github.com/plurnk/plurnk-web/issues).
