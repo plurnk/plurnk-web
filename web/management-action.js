@@ -9,6 +9,8 @@ import { isRecord } from "./session-translator.js";
 
 // Firefox delays resolving fetch() on chunked text/event-stream responses until the first body byte arrives.
 const SSE_HEADERS_FLUSH_MS = 25;
+// Backstop abort when SDK transport teardown bypasses DELETE /acp.
+const POOL_CLOSE_FALLBACK_MS = 1_000;
 
 const DAEMON_SCOPED_ACTIONS = new Set([
     "models.list",
@@ -125,7 +127,12 @@ function createPooledConnection(poolKey, endpoint, headers, needsConnSse) {
             if (!pool.closing) {
                 pool.closing = true;
                 activeConn?.close();
-                if (!pool.connected) poolAbort.abort();
+                if (!pool.connected || transportFailed || pool.httpFailure !== undefined) {
+                    poolAbort.abort();
+                } else {
+                    const fallback = setTimeout(() => poolAbort.abort(), POOL_CLOSE_FALLBACK_MS);
+                    on.target(poolAbort.signal, "abort", () => clearTimeout(fallback), { once: true });
+                }
             }
         },
     };
@@ -169,8 +176,10 @@ function createPooledConnection(poolKey, endpoint, headers, needsConnSse) {
                 } else {
                     const offPool = on.target(poolAbort.signal, "abort", () => sseAbort.abort(), { once: true });
                     on.target(init.signal, "abort", () => {
-                        offPool();
-                        if (!pool.closing) sseAbort.abort();
+                        if (!pool.closing) {
+                            offPool();
+                            sseAbort.abort();
+                        }
                     }, { once: true });
                 }
                 fetchSignal = sseAbort.signal;

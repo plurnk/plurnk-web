@@ -55,9 +55,12 @@ export default async function observeWorkspaceWorkbench(tabs) {
     }
 
     const pageLifetime = new AbortController();
-    on.target(window, "pagehide", (event) => {
-        if (!(event instanceof PageTransitionEvent) || !event.persisted) {
-            pageLifetime.abort();
+    on.target(window, "pagehide", () => {
+        pageLifetime.abort();
+    });
+    on.target(window, "pageshow", (event) => {
+        if (event instanceof PageTransitionEvent && event.persisted) {
+            location.reload();
         }
     });
 

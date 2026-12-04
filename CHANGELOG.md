@@ -1,5 +1,13 @@
 # @plurnk/plurnk-web
 
+## 6.0.2
+
+> Bare `#N` issue citations reference our development forge rather than GitHub issues; open bug reports and questions on [GitHub issues](https://github.com/plurnk/plurnk-web/issues).
+
+### Patch Changes
+
+- Keep `poolAbort` attached to `GET /acp` SSE streams while `DELETE /acp` drains in `managementAction` (with a bounded teardown fallback) and abort `pageLifetime` unconditionally on `pagehide` across settings and workbench documents so WebKit BFCache navigations and cancelled actions never leak open HTTP/1.1 streams (`#213`).
+
 ## 6.0.1
 
 > Bare `#N` issue citations reference our development forge rather than GitHub issues; open bug reports and questions on [GitHub issues](https://github.com/plurnk/plurnk-web/issues).
