@@ -11,6 +11,7 @@ import { chromium } from "playwright";
 import { build, createServer, preview } from "vite";
 import createDevModule from "../scripts/dev-module.mjs";
 import Documents from "../src/documents.js";
+import { createAcpServerFixture } from "./acp-server-fixture.js";
 import verifyDirectories from "./directories.js";
 import browserDiagnostics from "./browser-diagnostics.js";
 
@@ -160,7 +161,14 @@ test("{§web-index-documents} Vite dev and compiled preview preserve native dire
     } finally {
         await browser?.close();
         await development?.close();
-        if (compiled) await new Promise((resolve, reject) => compiled.httpServer.close((error) => error ? reject(error) : resolve()));
+        if (compiled) {
+            await new Promise((resolve, reject) => {
+                compiled.httpServer.close((error) => error ? reject(error) : resolve());
+                if ("closeAllConnections" in compiled.httpServer) {
+                    compiled.httpServer.closeAllConnections();
+                }
+            });
+        }
         await rm(directory, { recursive: true, force: true });
     }
 });
@@ -179,6 +187,7 @@ test("{§web-build} {§web-assets} dev-loader and dev-module serve live source e
 
     const directory = await mkdtemp(new URL("../.vite-test-", import.meta.url));
     let mod;
+    let acp;
     let httpServer;
     let browser;
     try {
@@ -201,10 +210,15 @@ test("{§web-build} {§web-assets} dev-loader and dev-module serve live source e
         });
         assert.equal(typeof routeHandler, "function");
 
+        acp = createAcpServerFixture({ defaultWorkspaces: [], defaultSessions: [] });
+        acp.onAcp((msg) => {
+            if (msg.method === "session/list") return { result: { sessions: [] } };
+            return { result: { workspaces: [], sessions: [] } };
+        });
+
         httpServer = createHttpServer((req, res) => {
             if (req.url?.startsWith("/acp")) {
-                res.writeHead(200, { "content-type": "application/json", "acp-connection-id": "dev-conn" });
-                res.end(JSON.stringify({ jsonrpc: "2.0", id: 1, result: { workspaces: [], sessions: [] } }));
+                acp.handleHttp(req, res);
                 return;
             }
             if (req.url?.startsWith("/notifications")) {
@@ -276,7 +290,11 @@ test("{§web-build} {§web-assets} dev-loader and dev-module serve live source e
         await context.close();
     } finally {
         await browser?.close();
-        if (httpServer) await new Promise((resolve) => httpServer.close(() => resolve()));
+        await acp?.close();
+        if (httpServer) {
+            httpServer.closeAllConnections();
+            await new Promise((resolve) => httpServer.close(() => resolve()));
+        }
         await mod?.close();
         await rm(directory, { recursive: true, force: true });
     }

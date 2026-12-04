@@ -1,6 +1,10 @@
+import { executeAcpDelete } from "./acp-http.js";
+import { abortReasonAsError, boundedFetch } from "./deadline.js";
 import { withAccessTokenQuery } from "./oidc.js";
 import { extractRpcFailure, resolveAcpUrl } from "./session-transport.js";
 import { isRecord } from "./session-translator.js";
+
+const WS_AUTH_PROBE_TIMEOUT_MS = 5_000;
 
 /** @typedef {import("./session-transport.js").SessionErrorPayload} SessionErrorPayload */
 /** @typedef {import("./session-transport.js").LiveOutcome} LiveOutcome */
@@ -147,27 +151,45 @@ export async function probeWebSocketAuthFailure({
     clientInfo,
     signal,
 }) {
+    const resolvedUrl = resolveAcpUrl(url);
+    /** @type {Awaited<ReturnType<typeof boundedFetch>> | undefined} */
+    let fetched;
     try {
-        const probe = await fetchImpl(resolveAcpUrl(url), {
-            method: "POST",
-            credentials: "same-origin",
-            headers: { "content-type": "application/json", ...headers },
-            body: JSON.stringify({
-                jsonrpc: "2.0",
-                id: 0,
-                method: "initialize",
-                params: { protocolVersion, info: clientInfo },
-            }),
-            cache: "no-store",
-            signal,
-        });
-        if (probe.status === 401) {
+        fetched = await boundedFetch(
+            resolvedUrl,
+            {
+                method: "POST",
+                credentials: "same-origin",
+                headers: { "content-type": "application/json", ...headers },
+                body: JSON.stringify({
+                    jsonrpc: "2.0",
+                    id: 0,
+                    method: "initialize",
+                    params: { protocolVersion, info: clientInfo },
+                }),
+                cache: "no-store",
+            },
+            { fetchImpl, signals: [signal], openTimeoutMs: WS_AUTH_PROBE_TIMEOUT_MS },
+        );
+        const { response } = fetched;
+        void response.body?.cancel().catch(() => {});
+        if (response.status === 401) {
             throw Object.assign(new Error("Sign in required."), { status: 401 });
+        }
+        const connId = response.headers.get("acp-connection-id");
+        if (response.ok && connId) {
+            await executeAcpDelete(
+                resolvedUrl,
+                { headers: { ...headers, "acp-connection-id": connId } },
+                { fetchImpl },
+            );
         }
     } catch (probeError) {
         if (Reflect.get(Object(probeError), "status") === 401) {
             throw probeError;
         }
+    } finally {
+        fetched?.cleanup();
     }
 }
 
@@ -215,9 +237,10 @@ export async function executeAgentAction(agentRpc, agentMethods, {
     projectRoot,
     resumeLinks = false,
 }) {
-    const resolvedTargetId = targetSessionId !== undefined && targetSessionId !== ""
+    const explicitSessionId = targetSessionId !== undefined && targetSessionId !== ""
         ? targetSessionId
-        : (typeof actionParams.sessionId === "string" && actionParams.sessionId ? actionParams.sessionId : (sessionId || "session1"));
+        : (typeof actionParams.sessionId === "string" && actionParams.sessionId ? actionParams.sessionId : (sessionId || ""));
+    const resolvedTargetId = explicitSessionId || "session1";
     if (actionKind === "session/new") {
         const rawMeta = isRecord(actionParams._meta) ? actionParams._meta : undefined;
         const extraPlurnk = {
@@ -238,7 +261,7 @@ export async function executeAgentAction(agentRpc, agentMethods, {
     if (actionKind === "session/options") {
         return await agentRpc.request(agentMethods.session.options, {
             cwd: typeof actionParams.cwd === "string" && actionParams.cwd ? actionParams.cwd : "/",
-            ...(sessionId ? { sessionId } : {}),
+            ...(explicitSessionId ? { sessionId: explicitSessionId } : {}),
             ...(typeof workspaceId === "number" ? { _meta: { plurnk: { workspaceId } } } : {}),
         });
     }
@@ -255,7 +278,7 @@ export async function executeAgentAction(agentRpc, agentMethods, {
             }
             : {};
         return await agentRpc.request(agentMethods.session.setConfigOption, {
-            sessionId: sessionId || "session1",
+            sessionId: resolvedTargetId,
             ...(typeof actionParams.value === "boolean"
                 ? { type: "boolean", configId, value: actionParams.value }
                 : { type: "id", configId, value: String(actionParams.value ?? "") }),
@@ -267,7 +290,7 @@ export async function executeAgentAction(agentRpc, agentMethods, {
             ? actionParams._meta.plurnk
             : {};
         return await agentRpc.request(agentMethods.session.resume, {
-            sessionId: sessionId || "session1",
+            sessionId: resolvedTargetId,
             cwd: "/",
             ...(resumeLinks ? { replayFrom: null, ...actionParams } : (actionParams.replayFrom !== undefined ? { replayFrom: actionParams.replayFrom } : {})),
             _meta: {
@@ -283,7 +306,7 @@ export async function executeAgentAction(agentRpc, agentMethods, {
     }
     if (actionKind === "session/fork") {
         return await agentRpc.request(agentMethods.session.fork, {
-            sessionId: sessionId || "session1",
+            sessionId: sessionId || resolvedTargetId,
             cwd: typeof actionParams.cwd === "string" && actionParams.cwd ? actionParams.cwd : "/",
             ...(typeof actionParams.cursorId === "string" && actionParams.cursorId ? { cursorId: actionParams.cursorId } : {}),
             ...(typeof actionParams.name === "string" && !resumeLinks ? { title: actionParams.name } : {}),
@@ -300,7 +323,7 @@ export async function executeAgentAction(agentRpc, agentMethods, {
     }
     if (actionKind === "session/cancel") {
         await agentRpc.notify(agentMethods.session.cancel, {
-            sessionId: sessionId || "session1",
+            sessionId: resolvedTargetId,
             ...(typeof actionParams.reason === "string"
                 ? { _meta: { plurnk: { reason: actionParams.reason } } }
                 : {}),
@@ -354,7 +377,6 @@ export async function executeAgentAction(agentRpc, agentMethods, {
  *   readonly takeStreamProblem: () => SessionErrorPayload | undefined,
  *   readonly closeConnection: () => void,
  *   readonly onError?: (payload: SessionErrorPayload) => void | Promise<void>,
- *   readonly actionKind?: string,
  * }} hooks
  */
 export async function normalizeSessionRunError(error, {
@@ -364,18 +386,13 @@ export async function normalizeSessionRunError(error, {
     takeStreamProblem,
     closeConnection,
     onError,
-    actionKind,
 }) {
     if (signal.aborted && getStreamProblem() === undefined) {
-        throw signal.reason instanceof Error
-            ? signal.reason
-            : new DOMException("The operation was aborted.", "AbortError");
+        throw abortReasonAsError(signal);
     }
     await drainNotifications();
     if (signal.aborted && getStreamProblem() === undefined) {
-        throw signal.reason instanceof Error
-            ? signal.reason
-            : new DOMException("The operation was aborted.", "AbortError");
+        throw abortReasonAsError(signal);
     }
     if (getStreamProblem() === undefined && error instanceof Error && error.message === "ACP session SSE stream closed") {
         closeConnection();
@@ -391,10 +408,7 @@ export async function normalizeSessionRunError(error, {
         }
         if (sp.problem !== undefined) {
             await onError?.(sp);
-            const errorResult = actionKind !== undefined
-                ? { kind: actionKind, ok: false, problem: sp.problem }
-                : undefined;
-            return { result: errorResult, stopReason: "error" };
+            return { result: undefined, stopReason: "error" };
         }
         throw Object.assign(new Error(sp.message), { status: sp.status });
     }
@@ -404,10 +418,7 @@ export async function normalizeSessionRunError(error, {
     }
     if (problem !== undefined || terminal !== undefined) {
         await onError?.({ message, status, problem, terminal });
-        const errorResult = actionKind !== undefined && problem !== undefined
-            ? { kind: actionKind, ok: false, problem }
-            : undefined;
-        return { result: errorResult, stopReason: "error" };
+        return { result: undefined, stopReason: "error" };
     }
     if (!(error instanceof Error)) {
         throw new Error("ACP WebSocket connection failed.", { cause: error });

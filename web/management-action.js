@@ -1,16 +1,32 @@
 import { on } from "on_the_money";
-import { PROTOCOL_VERSION, client, createHttpStream, methods } from "./session-agent.js";
 import accessHeaders from "./access-headers.js";
+import {
+    ACP_POST_OPEN_TIMEOUT_MS,
+    ACP_SSE_OPEN_TIMEOUT_MS,
+    ACP_UPLOAD_POST_TIMEOUT_MS,
+    executeAcpDelete,
+    unwrapAcpFailure,
+} from "./acp-http.js";
+import {
+    abortReasonAsError,
+    boundedFetch,
+    createDeadline,
+    raceAbort,
+    readBodyBounded,
+    settleAcceptedResponse,
+} from "./deadline.js";
 import { acpUrl, recordDaemonPolicy, recordDaemonSurfaces, recordServiceVersion, webVersion } from "./endpoints.js";
 import { recoverFromUnauthorized } from "./oidc.js";
-import problemFromResponse from "./problem-response.js";
+import { isPageUnloading, onPageSuspend, visitSignal } from "./page-lifetime.js";
+import { PROTOCOL_VERSION, client, createHttpStream, methods } from "./session-agent.js";
 import { executeAgentAction } from "./session-rpc.js";
 import { isRecord } from "./session-translator.js";
 
-// Firefox delays resolving fetch() on chunked text/event-stream responses until the first body byte arrives.
-const SSE_HEADERS_FLUSH_MS = 25;
-// Backstop abort when SDK transport teardown bypasses DELETE /acp.
-const POOL_CLOSE_FALLBACK_MS = 1_000;
+const ACP_INIT_TIMEOUT_MS = 8_000;
+const ACP_READ_RPC_TIMEOUT_MS = 6_000;
+const ACP_MUTATION_RPC_TIMEOUT_MS = 30_000;
+const ACP_LONG_MUTATION_RPC_TIMEOUT_MS = 120_000;
+const ACP_ERROR_BODY_TIMEOUT_MS = 5_000;
 
 const DAEMON_SCOPED_ACTIONS = new Set([
     "models.list",
@@ -21,39 +37,59 @@ const DAEMON_SCOPED_ACTIONS = new Set([
     "workspace.attach",
 ]);
 
+const IDEMPOTENT_READ_ACTIONS = new Set([
+    "providers/list",
+    "session/list",
+    "session/options",
+    "models.providers",
+    "workspace.sessions",
+    "service.quiescence",
+]);
+
 /** @param {string} kind */
 const isDaemonScopedAction = (kind) => DAEMON_SCOPED_ACTIONS.has(kind) || kind.startsWith("service.");
 
-/**
- * Race an async promise against a per-caller `AbortSignal` without tearing down shared transport state.
- * @template T
- * @param {Promise<T>} promise
- * @param {AbortSignal} signal
- * @returns {Promise<T>}
- */
-function raceWithSignal(promise, signal) {
-    if (signal.aborted) {
-        return Promise.reject(signal.reason instanceof Error
-            ? signal.reason
-            : new DOMException("The operation was aborted.", "AbortError"));
+/** @param {string} kind */
+export const isIdempotentReadAction = (kind) =>
+    IDEMPOTENT_READ_ACTIONS.has(kind)
+    || kind.endsWith(".list")
+    || kind.endsWith(".read")
+    || kind.endsWith(".status")
+    || kind.endsWith(".search");
+
+/** @param {string} kind */
+function resolveActionTimeoutMs(kind) {
+    if (isIdempotentReadAction(kind)) return ACP_READ_RPC_TIMEOUT_MS;
+    if (
+        kind === "op.exec"
+        || kind === "service.update"
+        || kind === "workspace.share"
+        || kind.endsWith(".mcp.replace")
+        || kind.endsWith(".skills.replace")
+        || kind.endsWith(".schedule.run")
+    ) {
+        return ACP_LONG_MUTATION_RPC_TIMEOUT_MS;
     }
-    return new Promise((resolve, reject) => {
-        const onAbort = () => {
-            reject(signal.reason instanceof Error
-                ? signal.reason
-                : new DOMException("The operation was aborted.", "AbortError"));
-        };
-        const offAbort = on.target(signal, "abort", onAbort, { once: true });
-        promise.then(
-            (value) => {
-                offAbort();
-                resolve(value);
-            },
-            (error) => {
-                offAbort();
-                reject(error);
-            },
-        );
+    return ACP_MUTATION_RPC_TIMEOUT_MS;
+}
+
+/**
+ * Drain a non-2xx HTTP response body into an in-memory `Response` under a bounded timeout
+ * so `@agentclientprotocol/sdk`'s error reader never stalls on a half-open socket.
+ * @param {Response} response
+ * @param {AbortSignal} signal
+ * @returns {Promise<Response>}
+ */
+async function materializeErrorResponse(response, signal) {
+    const bodyText = await readBodyBounded(() => response.text(), {
+        timeoutMs: ACP_ERROR_BODY_TIMEOUT_MS,
+        signals: [signal],
+        onAbort: (reason) => { void response.body?.cancel(reason).catch(() => {}); },
+    }).catch(() => "");
+    return new Response(bodyText, {
+        status: response.status,
+        statusText: response.statusText,
+        headers: response.headers,
     });
 }
 
@@ -63,11 +99,12 @@ function raceWithSignal(promise, signal) {
  *   readonly conn: ReturnType<ReturnType<typeof client>["connect"]>,
  *   initPromise: Promise<void>,
  *   inFlight: number,
- *   connected: boolean,
  *   closing: boolean,
  *   broken: boolean,
- *   httpFailure: (Error & { status?: number }) | undefined,
+ *   httpTimedOut: boolean,
+ *   acquire: () => void,
  *   invalidate: () => void,
+ *   abortNow: () => void,
  *   release: () => void,
  * }} ManagedAcpPool
  */
@@ -75,33 +112,67 @@ function raceWithSignal(promise, signal) {
 /** @type {Map<string, ManagedAcpPool>} */
 const activePools = new Map();
 
+onPageSuspend(() => {
+    for (const pool of [...activePools.values()]) {
+        pool.abortNow();
+    }
+    activePools.clear();
+});
+
 /**
- * Create a ref-counted pooled HTTP ACP session for `(endpoint, headers, streamSessionKey)` so
- * concurrent management actions multiplex over one `initialize` + one `GET /acp` SSE socket and
- * close immediately (`DELETE /acp`) once all in-flight actions settle.
+ * Create a ref-counted pooled HTTP ACP session for `(endpoint, authKey)`.
+ * Concurrent management actions multiplex over one `initialize` + SDK-managed SSE receiver(s)
+ * and close immediately (`conn.close()` -> abort `GET /acp` + `DELETE /acp`) when `inFlight` hits `0`.
+ *
  * @param {string} poolKey
  * @param {string} endpoint
  * @param {Record<string, string>} headers
- * @param {boolean} needsConnSse
+ * @param {{
+ *   fetchImpl: typeof globalThis.fetch,
+ *   sharePool: boolean,
+ *   sseOpenTimeoutMs: number,
+ *   postOpenTimeoutMs: number,
+ * }} config
  * @returns {ManagedAcpPool}
  */
-function createPooledConnection(poolKey, endpoint, headers, needsConnSse) {
+function createPooledConnection(poolKey, endpoint, headers, config) {
+    const { fetchImpl, sharePool, sseOpenTimeoutMs, postOpenTimeoutMs } = config;
     const poolAbort = new AbortController();
+    let connected = false;
     let deleteSent = false;
-    let transportFailed = false;
-
+    let transportDead = false;
+    /** @type {ReturnType<typeof createHttpStream> | null} */
+    let activeStream = null;
     /** @type {ReturnType<ReturnType<typeof client>["connect"]> | null} */
     let activeConn = null;
+    /** @type {ReadableStreamDefaultController<Uint8Array> | null} */
+    let connSseController = null;
+    /** @type {RequestInfo | URL | null} */
+    let connSseInput = null;
+    /** @type {RequestInit | undefined} */
+    let connSseInit;
+    /** @type {Promise<Response | null> | null} */
+    let connSseReady = null;
 
-    const offPageHide = typeof window !== "undefined"
-        ? on.target(window, "pagehide", () => {
+    const closeConnSseController = () => {
+        if (connSseController !== null) {
+            try { connSseController.close(); } catch { /* already settled */ }
+            connSseController = null;
+        }
+    };
+
+    const closePoolNow = () => {
+        if (sharePool && activePools.get(poolKey) === pool) {
+            activePools.delete(poolKey);
+        }
+        if (!pool.closing) {
             pool.closing = true;
-            pool.invalidate();
-            poolAbort.abort();
+            closeConnSseController();
+            void activeStream?.writable.abort().catch(() => {});
             activeConn?.close();
-        }, { once: true })
-        : () => {};
-    on.target(poolAbort.signal, "abort", offPageHide, { once: true });
+            poolAbort.abort();
+        }
+    };
 
     /** @type {ManagedAcpPool} */
     const pool = {
@@ -112,169 +183,331 @@ function createPooledConnection(poolKey, endpoint, headers, needsConnSse) {
         },
         initPromise: Promise.resolve(),
         inFlight: 0,
-        connected: false,
         closing: false,
         broken: false,
-        httpFailure: undefined,
+        httpTimedOut: false,
+        acquire() {
+            pool.inFlight += 1;
+        },
         invalidate() {
             pool.broken = true;
-            if (activePools.get(poolKey) === pool) activePools.delete(poolKey);
+            if (sharePool && activePools.get(poolKey) === pool) {
+                activePools.delete(poolKey);
+            }
+        },
+        abortNow() {
+            pool.invalidate();
+            closePoolNow();
         },
         release() {
             pool.inFlight = Math.max(0, pool.inFlight - 1);
-            if (pool.inFlight > 0) return;
-            if (activePools.get(poolKey) === pool) activePools.delete(poolKey);
-            if (!pool.closing) {
-                pool.closing = true;
-                activeConn?.close();
-                if (!pool.connected || transportFailed || pool.httpFailure !== undefined) {
-                    poolAbort.abort();
-                } else {
-                    const fallback = setTimeout(() => poolAbort.abort(), POOL_CLOSE_FALLBACK_MS);
-                    on.target(poolAbort.signal, "abort", () => clearTimeout(fallback), { once: true });
-                }
+            if (pool.inFlight === 0) {
+                closePoolNow();
             }
         },
     };
 
-    /** @type {typeof fetch} */
-    const acpFetch = async (input, init) => {
-        if (init?.method === "DELETE") {
-            try {
-                if (pool.closing && pool.connected && !deleteSent && !transportFailed && pool.httpFailure === undefined) {
-                    deleteSent = true;
-                    await fetch(input, { ...init, credentials: "same-origin", cache: "no-store" }).catch(() => {});
-                }
-            } finally {
-                poolAbort.abort();
-            }
-            return new Response(null, { status: 204 });
-        }
-        const reqHeaders = new Headers(init?.headers);
-        if (init?.method === "GET" && !needsConnSse && !reqHeaders.has("acp-session-id")) {
-            return new Response(new ReadableStream({
-                start(controller) {
-                    if (init.signal) {
-                        const closeStream = () => {
-                            try { controller.close(); } catch { /* ignore */ }
-                        };
-                        if (init.signal.aborted) closeStream();
-                        else on.target(init.signal, "abort", closeStream, { once: true });
-                    }
-                },
-            }), {
-                status: 200,
-                headers: { "Content-Type": "text/event-stream" },
-            });
-        }
-        let fetchSignal = poolAbort.signal;
-        if (init?.signal) {
-            if (init?.method === "GET") {
-                const sseAbort = new AbortController();
-                if (poolAbort.signal.aborted || (init.signal.aborted && !pool.closing)) {
-                    sseAbort.abort();
-                } else {
-                    const offPool = on.target(poolAbort.signal, "abort", () => sseAbort.abort(), { once: true });
-                    on.target(init.signal, "abort", () => {
-                        if (!pool.closing) {
-                            offPool();
-                            sseAbort.abort();
-                        }
-                    }, { once: true });
-                }
-                fetchSignal = sseAbort.signal;
-            } else {
-                fetchSignal = AbortSignal.any([poolAbort.signal, init.signal]);
-            }
-        }
-        if (init?.method === "GET" && navigator.userAgent.includes("Firefox")) {
-            const fetchPromise = fetch(input, { ...init, credentials: "same-origin", cache: "no-store", signal: fetchSignal }).catch((error) => {
-                if (!pool.closing) {
-                    transportFailed = true;
-                    pool.invalidate();
-                }
-                throw error;
-            });
-            const initial = await Promise.race([
-                fetchPromise,
-                new Promise((resolve) => setTimeout(() => resolve(null), SSE_HEADERS_FLUSH_MS)),
-            ]);
-            if (initial !== null) {
-                if (!initial.ok && pool.httpFailure === undefined) {
-                    const refusalError = await problemFromResponse(initial.clone());
-                    pool.httpFailure = refusalError !== null
-                        ? refusalError
-                        : Object.assign(new Error(initial.statusText || `Request failed (${initial.status}).`), { status: initial.status });
-                    pool.invalidate();
-                }
-                return initial;
-            }
-            /** @type {ReadableStreamDefaultReader<Uint8Array> | undefined} */
-            let reader;
-            let cancelled = false;
-            /** @type {unknown} */
-            let cancelReason;
-            return new Response(new ReadableStream({
-                async pull(controller) {
-                    if (!reader) {
-                        const resolved = await fetchPromise;
-                        if (cancelled) {
-                            await resolved.body?.cancel(cancelReason).catch(() => {});
-                            return;
-                        }
-                        if (!resolved.ok && pool.httpFailure === undefined) {
-                            const refusalError = await problemFromResponse(resolved.clone());
-                            pool.httpFailure = refusalError !== null
-                                ? refusalError
-                                : Object.assign(new Error(resolved.statusText || `Request failed (${resolved.status}).`), { status: resolved.status });
-                            pool.invalidate();
-                        }
-                        if (!resolved.ok || !resolved.body) {
-                            controller.error(pool.httpFailure ?? new Error("ACP SSE stream failed."));
-                            return;
-                        }
-                        reader = resolved.body.getReader();
-                    }
-                    const { done, value } = await reader.read();
-                    if (done) controller.close();
-                    else controller.enqueue(value);
-                },
-                cancel: (reason) => {
-                    cancelled = true;
-                    cancelReason = reason;
-                    if (reader) return reader.cancel(reason);
-                    void fetchPromise.then((res) => res.body?.cancel(reason)).catch(() => {});
-                    return undefined;
-                },
-            }), {
-                status: 200,
-                headers: { "Content-Type": "text/event-stream" },
-            });
-        }
-        // {§web-bff-auth} Keep same-origin browser cookies on HTTP /acp while leaving SDK cookie-jar emulation disabled (`cookies: "omit"`).
-        let response;
-        try {
-            response = await fetch(input, {
-                ...init,
-                credentials: "same-origin",
-                cache: "no-store",
-                signal: fetchSignal,
-            });
-        } catch (error) {
-            if (!pool.closing) {
-                transportFailed = true;
+    /**
+     * Open a bounded SSE `GET /acp` stream and return either an error `Response` (`!ok`)
+     * or `{ ok: true, response, cleanup }`.
+     * @param {RequestInfo | URL} input
+     * @param {RequestInit | undefined} init
+     */
+    const openBoundedSse = async (input, init) => {
+        const fetched = await boundedFetch(
+            input,
+            { ...init, credentials: "same-origin", cache: "no-store" },
+            {
+                fetchImpl,
+                signals: [poolAbort.signal],
+                openTimeoutMs: sseOpenTimeoutMs,
+                onTimeout: () => { pool.httpTimedOut = true; },
+            },
+        ).catch((error) => {
+            if (!pool.closing && !init?.signal?.aborted) {
+                transportDead = true;
                 pool.invalidate();
             }
             throw error;
+        });
+        if (!fetched.response.ok) {
+            try {
+                if (
+                    fetched.response.status === 401
+                    || fetched.response.status === 403
+                    || fetched.response.status === 404
+                    || fetched.response.status === 410
+                ) {
+                    transportDead = true;
+                    pool.invalidate();
+                }
+                const errorResponse = await materializeErrorResponse(fetched.response, fetched.signal);
+                return { ok: /** @type {const} */ (false), errorResponse };
+            } finally {
+                fetched.cleanup();
+            }
         }
-        if (!response.ok && pool.httpFailure === undefined) {
-            const refusalError = await problemFromResponse(response.clone());
-            pool.httpFailure = refusalError !== null
-                ? refusalError
-                : Object.assign(new Error(response.statusText || `Request failed (${response.status}).`), { status: response.status });
-            pool.invalidate();
+        return { ok: /** @type {const} */ (true), fetched };
+    };
+
+    /**
+     * Lazily open the connection-scoped `GET /acp` SSE stream only when a sessionless `POST /acp`
+     * actually needs it, avoiding duplicate SSE sockets on session-scoped actions and avoiding
+     * stray `GET /acp` calls when `initialize` returned a JSON-RPC error.
+     * @returns {Promise<Response | null>}
+     */
+    const ensureConnectionSse = () => {
+        if (connSseReady !== null) return connSseReady;
+        if (connSseInput === null) return Promise.resolve(null);
+        const input = connSseInput;
+        const init = connSseInit;
+        connSseReady = (async () => {
+            const opened = await openBoundedSse(input, init);
+            if (!opened.ok) {
+                pool.invalidate();
+                closeConnSseController();
+                return opened.errorResponse;
+            }
+            const { fetched } = opened;
+            const rawBody = fetched.response.body;
+            if (!rawBody) {
+                fetched.cleanup();
+                closeConnSseController();
+                return null;
+            }
+            const reader = rawBody.getReader();
+            let cleaned = false;
+            const cleanupSse = () => {
+                if (cleaned) return;
+                cleaned = true;
+                fetched.cleanup();
+            };
+            const offDone = on.target(fetched.signal, "abort", () => {
+                cleanupSse();
+                void reader.cancel().catch(() => {});
+                closeConnSseController();
+            }, { once: true });
+            void (async () => {
+                try {
+                    for (;;) {
+                        const { done, value } = await reader.read();
+                        if (done) {
+                            offDone();
+                            cleanupSse();
+                            closeConnSseController();
+                            return;
+                        }
+                        if (connSseController === null) {
+                            offDone();
+                            cleanupSse();
+                            void reader.cancel().catch(() => {});
+                            return;
+                        }
+                        connSseController.enqueue(value);
+                    }
+                } catch (err) {
+                    offDone();
+                    cleanupSse();
+                    if (pool.closing || poolAbort.signal.aborted || init?.signal?.aborted || isPageUnloading()) {
+                        closeConnSseController();
+                    } else if (connSseController !== null) {
+                        const ctrl = connSseController;
+                        connSseController = null;
+                        try { ctrl.error(err); } catch { /* already settled */ }
+                    }
+                }
+            })();
+            return null;
+        })();
+        return connSseReady;
+    };
+
+    /** @type {typeof globalThis.fetch} */
+    const acpFetch = async (input, init) => {
+        if (init?.method === "DELETE") {
+            if (deleteSent || !connected || transportDead) {
+                poolAbort.abort();
+                return new Response(null, { status: 204 });
+            }
+            deleteSent = true;
+            try {
+                return await executeAcpDelete(input, init, { fetchImpl });
+            } finally {
+                poolAbort.abort();
+            }
         }
-        return response;
+        const reqHeaders = new Headers(init?.headers);
+        if (init?.method === "GET") {
+            if (!reqHeaders.has("acp-session-id")) {
+                connSseInput = input;
+                connSseInit = init;
+                return new Response(new ReadableStream({
+                    start(controller) {
+                        connSseController = controller;
+                        const onAbort = () => closeConnSseController();
+                        if (pool.closing || poolAbort.signal.aborted || init.signal?.aborted) {
+                            onAbort();
+                            return;
+                        }
+                        const offPool = on.target(poolAbort.signal, "abort", () => {
+                            offInit();
+                            onAbort();
+                        }, { once: true });
+                        const offInit = init.signal
+                            ? on.target(init.signal, "abort", () => {
+                                offPool();
+                                onAbort();
+                            }, { once: true })
+                            : () => {};
+                    },
+                    cancel() {
+                        connSseController = null;
+                    },
+                }), {
+                    status: 200,
+                    headers: { "Content-Type": "text/event-stream" },
+                });
+            }
+
+            const opened = await openBoundedSse(input, init);
+            if (!opened.ok) {
+                return opened.errorResponse;
+            }
+            const { fetched } = opened;
+            const rawBody = fetched.response.body;
+            if (!rawBody) {
+                fetched.cleanup();
+                return fetched.response;
+            }
+            const reader = rawBody.getReader();
+            let cleaned = false;
+            /** @type {ReadableStreamDefaultController<Uint8Array> | null} */
+            let streamCtrl = null;
+            const closeSessionSseCtrl = () => {
+                if (streamCtrl !== null) {
+                    const ctrl = streamCtrl;
+                    streamCtrl = null;
+                    try { ctrl.close(); } catch { /* already settled */ }
+                }
+            };
+            const abortReader = () => {
+                cleanupSse();
+                void reader.cancel().catch(() => {});
+                closeSessionSseCtrl();
+            };
+            const offDone = on.target(fetched.signal, "abort", abortReader, { once: true });
+            const offPool = on.target(poolAbort.signal, "abort", abortReader, { once: true });
+            function cleanupSse() {
+                if (cleaned) return;
+                cleaned = true;
+                offDone();
+                offPool();
+                fetched.cleanup();
+            }
+            const wrappedBody = new ReadableStream({
+                start(controller) {
+                    streamCtrl = controller;
+                    if (pool.closing || poolAbort.signal.aborted || init.signal?.aborted) {
+                        abortReader();
+                    }
+                },
+                async pull(controller) {
+                    try {
+                        const { done, value } = await reader.read();
+                        if (done) {
+                            cleanupSse();
+                            closeSessionSseCtrl();
+                            return;
+                        }
+                        if (streamCtrl === null) return;
+                        controller.enqueue(value);
+                    } catch (err) {
+                        cleanupSse();
+                        if (pool.closing || poolAbort.signal.aborted || init.signal?.aborted || isPageUnloading()) {
+                            closeSessionSseCtrl();
+                        } else if (streamCtrl !== null) {
+                            streamCtrl = null;
+                            try { controller.error(err); } catch { /* already settled */ }
+                        }
+                    }
+                },
+                cancel(reason) {
+                    streamCtrl = null;
+                    cleanupSse();
+                    return reader.cancel(reason).catch(() => {});
+                },
+            });
+            return new Response(wrappedBody, {
+                status: fetched.response.status,
+                statusText: fetched.response.statusText,
+                headers: fetched.response.headers,
+            });
+        }
+
+        if (reqHeaders.has("acp-connection-id") && !reqHeaders.has("acp-session-id")) {
+            const sseErrorResponse = await ensureConnectionSse();
+            if (sseErrorResponse !== null) {
+                return sseErrorResponse;
+            }
+        }
+
+        // {§web-bff-auth} Keep same-origin browser cookies on HTTP /acp while leaving SDK cookie-jar emulation disabled (`cookies: "omit"`).
+        const bodyLen = typeof init?.body === "string" ? init.body.length : 0;
+        const effectivePostTimeout = bodyLen > 65_536 ? Math.max(postOpenTimeoutMs, ACP_UPLOAD_POST_TIMEOUT_MS) : postOpenTimeoutMs;
+        const fetched = await boundedFetch(
+            input,
+            { ...init, credentials: "same-origin", cache: "no-store" },
+            {
+                fetchImpl,
+                signals: [poolAbort.signal],
+                openTimeoutMs: effectivePostTimeout,
+                onTimeout: () => { pool.httpTimedOut = true; },
+            },
+        ).catch((error) => {
+            if (!pool.closing && !init?.signal?.aborted) {
+                transportDead = true;
+                pool.invalidate();
+            }
+            throw error;
+        });
+        let keepPostAlive = false;
+        try {
+            if (!fetched.response.ok) {
+                if (
+                    fetched.response.status === 401
+                    || fetched.response.status === 403
+                    || fetched.response.status === 404
+                    || fetched.response.status === 410
+                ) {
+                    transportDead = true;
+                    pool.invalidate();
+                }
+                return await materializeErrorResponse(fetched.response, fetched.signal);
+            }
+            if (fetched.response.status === 202 || fetched.response.status === 204) {
+                return await settleAcceptedResponse(fetched.response);
+            }
+            const contentType = (fetched.response.headers.get("content-type") ?? "").toLowerCase();
+            if (contentType.includes("application/json")) {
+                const jsonText = await readBodyBounded(() => fetched.response.text(), {
+                    timeoutMs: ACP_ERROR_BODY_TIMEOUT_MS,
+                    signals: [fetched.signal],
+                    onAbort: (reason) => { void fetched.response.body?.cancel(reason).catch(() => {}); },
+                });
+                return new Response(jsonText, {
+                    status: fetched.response.status,
+                    statusText: fetched.response.statusText,
+                    headers: fetched.response.headers,
+                });
+            }
+            keepPostAlive = true;
+            on.target(poolAbort.signal, "abort", () => fetched.cleanup(), { once: true });
+            return fetched.response;
+        } finally {
+            if (!keepPostAlive) {
+                fetched.cleanup();
+            }
+        }
     };
 
     const stream = createHttpStream(endpoint, {
@@ -282,10 +515,19 @@ function createPooledConnection(poolKey, endpoint, headers, needsConnSse) {
         headers,
         cookies: "omit",
     });
+    activeStream = stream;
     const app = client({ name: "@plurnk/plurnk-web" });
     const conn = app.connect(stream);
     activeConn = conn;
-    activePools.set(poolKey, pool);
+    if (sharePool) {
+        activePools.set(poolKey, pool);
+    }
+    void conn.closed.then(() => {
+        if (!pool.closing) {
+            pool.invalidate();
+            if (pool.inFlight === 0) pool.release();
+        }
+    }).catch(() => {});
 
     pool.initPromise = (async () => {
         const initRes = /** @type {unknown} */ (await conn.agent.request(methods.agent.initialize, {
@@ -299,9 +541,8 @@ function createPooledConnection(poolKey, endpoint, headers, needsConnSse) {
                 recordDaemonSurfaces(initRes._meta.plurnk.surfaces);
             }
         }
-        pool.connected = true;
+        connected = true;
     })();
-    // Prevent unhandled rejection if initialize fails before a second waiter attaches.
     void pool.initPromise.catch(() => {
         pool.invalidate();
     });
@@ -311,7 +552,7 @@ function createPooledConnection(poolKey, endpoint, headers, needsConnSse) {
 
 /**
  * {§web-session-commands} {§web-workspace-settings} Isolated action delivery never owns observation, conversation or work lifetime.
- * Concurrent calls sharing an endpoint, auth header, and stream scope multiplex over one ref-counted HTTP ACP session.
+ * Concurrent calls sharing an endpoint and auth header multiplex over one ref-counted HTTP ACP session.
  * A refusal, before the stream opens or as an ACP error, is the daemon's Problem: the thrown Error carries it as its cause.
  *
  * @param {string} kind
@@ -323,52 +564,45 @@ function createPooledConnection(poolKey, endpoint, headers, needsConnSse) {
  *   workspace?: string,
  *   redirectOn401?: boolean,
  *   returnTo?: string,
+ *   fetchImpl?: typeof globalThis.fetch,
+ *   initTimeoutMs?: number,
+ *   rpcTimeoutMs?: number,
+ *   sseOpenTimeoutMs?: number,
+ *   postOpenTimeoutMs?: number,
  * }} [options]
  * @returns {Promise<unknown>}
  */
 export default async function managementAction(kind, params, sessionId, signal, options = {}) {
-    /** @param {unknown} value */
-    const refused = async (value) => {
-        const { Validator } = await import("@plurnk/plurnk-contracts");
-        const problem = Validator.assertProblemDetails(value);
-        return Object.assign(new Error(problem.detail ?? problem.title, { cause: problem }), { status: problem.status });
-    };
-
-    /** @param {unknown} error */
-    const unwrapAcpError = async (error) => {
-        if (isRecord(error) && "data" in error) {
-            const data = isRecord(error.data) ? error.data : undefined;
-            const plurnk = data && isRecord(data.plurnk) ? data.plurnk : undefined;
-            const rawProblem = data && "problem" in data ? data.problem : (plurnk && "problem" in plurnk ? plurnk.problem : data);
-            if (isRecord(rawProblem) && "type" in rawProblem && "status" in rawProblem) {
-                return refused(rawProblem);
-            }
-        }
-        return error;
-    };
+    const fetchImpl = options.fetchImpl ?? ((input, init) => globalThis.fetch(input, init));
+    const sharePool = options.fetchImpl === undefined;
+    const initTimeoutMs = options.initTimeoutMs ?? ACP_INIT_TIMEOUT_MS;
+    const rpcTimeoutMs = options.rpcTimeoutMs ?? resolveActionTimeoutMs(kind);
+    const sseOpenTimeoutMs = options.sseOpenTimeoutMs ?? ACP_SSE_OPEN_TIMEOUT_MS;
+    const postOpenTimeoutMs = options.postOpenTimeoutMs ?? ACP_POST_OPEN_TIMEOUT_MS;
 
     const daemonScoped = isDaemonScopedAction(kind);
     const workspaceOnly = kind.startsWith("workspace.") && typeof options.workspaceId === "number";
     const wireSessionId = daemonScoped || workspaceOnly ? "" : sessionId;
     const targetSessionId = typeof params.sessionId === "string" && params.sessionId ? params.sessionId : wireSessionId;
-    const streamSessionKey = kind === "providers/list" || kind === "session/new" || kind === "session/list"
-        ? ""
-        : (kind === "session/options" || kind === "session/fork" || kind === "session/archive" || kind === "session/unarchive"
-            || kind === "session/set_title" || kind === "session/delete" || kind === "session/resume"
-            || kind === "session/set_config_option"
-            ? targetSessionId
-            : wireSessionId);
 
     const executeCancel = async () => {
+        const activeVisit = visitSignal();
         const headers = await accessHeaders(signal);
         signal.throwIfAborted();
-        /** @type {(Error & { status?: number }) | undefined} */
-        let httpFailure;
+        activeVisit.throwIfAborted();
+
+        const cancelDeadline = createDeadline([signal, activeVisit], initTimeoutMs);
+        let connected = false;
+        let deleteSent = false;
         const stream = createHttpStream(acpUrl(), {
             headers,
             cookies: "omit",
             fetch: async (input, init) => {
-                if (init?.method === "DELETE") return new Response(null, { status: 204 });
+                if (init?.method === "DELETE") {
+                    if (deleteSent || !connected) return new Response(null, { status: 204 });
+                    deleteSent = true;
+                    return await executeAcpDelete(input, init, { fetchImpl });
+                }
                 if (init?.method === "GET") {
                     return new Response(new ReadableStream({
                         start(controller) {
@@ -380,61 +614,106 @@ export default async function managementAction(kind, params, sessionId, signal, 
                         },
                     }), { status: 200, headers: { "Content-Type": "text/event-stream" } });
                 }
-                const fetchSignal = AbortSignal.any([signal, ...(init?.signal ? [init.signal] : [])]);
-                const response = await fetch(input, { ...init, credentials: "same-origin", cache: "no-store", signal: fetchSignal });
-                if (!response.ok && httpFailure === undefined) {
-                    const refusalError = await problemFromResponse(response.clone());
-                    httpFailure = refusalError !== null
-                        ? refusalError
-                        : Object.assign(new Error(response.statusText || `Request failed (${response.status}).`), { status: response.status });
+                const fetched = await boundedFetch(
+                    input,
+                    { ...init, credentials: "same-origin", cache: "no-store" },
+                    { fetchImpl, signals: [cancelDeadline.signal], openTimeoutMs: postOpenTimeoutMs },
+                );
+                try {
+                    if (!fetched.response.ok) {
+                        return await materializeErrorResponse(fetched.response, fetched.signal);
+                    }
+                    if (fetched.response.status === 202 || fetched.response.status === 204) {
+                        return await settleAcceptedResponse(fetched.response);
+                    }
+                    const contentType = (fetched.response.headers.get("content-type") ?? "").toLowerCase();
+                    if (contentType.includes("application/json")) {
+                        const jsonText = await readBodyBounded(() => fetched.response.text(), {
+                            timeoutMs: ACP_ERROR_BODY_TIMEOUT_MS,
+                            signals: [fetched.signal],
+                            onAbort: (reason) => { void fetched.response.body?.cancel(reason).catch(() => {}); },
+                        });
+                        return new Response(jsonText, {
+                            status: fetched.response.status,
+                            statusText: fetched.response.statusText,
+                            headers: fetched.response.headers,
+                        });
+                    }
+                    return fetched.response;
+                } finally {
+                    fetched.cleanup();
                 }
-                return response;
             },
         });
         const conn = client({ name: "@plurnk/plurnk-web" }).connect(stream);
-        const offAbort = on.target(signal, "abort", () => {
+        const offAbort = on.target(cancelDeadline.signal, "abort", () => {
             void stream.writable.abort().catch(() => {});
             conn.close();
         }, { once: true });
         try {
-            await conn.agent.request(methods.agent.initialize, {
+            await raceAbort(conn.agent.request(methods.agent.initialize, {
                 protocolVersion: PROTOCOL_VERSION,
                 info: { name: "@plurnk/plurnk-web", version: webVersion() },
+            }), cancelDeadline.signal);
+            connected = true;
+            signal.throwIfAborted();
+            activeVisit.throwIfAborted();
+            await conn.agent.notify(methods.agent.session.cancel, {
+                sessionId: targetSessionId || sessionId,
+                ...(typeof params.reason === "string"
+                    ? { _meta: { plurnk: { reason: params.reason } } }
+                    : {}),
             });
+            await raceAbort(stream.writable.close(), cancelDeadline.signal);
             signal.throwIfAborted();
-            await conn.agent.notify(methods.agent.session.cancel, { sessionId });
-            await stream.writable.close();
-            signal.throwIfAborted();
+            activeVisit.throwIfAborted();
             return {};
         } catch (error) {
-            if (httpFailure !== undefined) throw httpFailure;
-            if (signal.aborted) {
-                throw signal.reason instanceof Error
-                    ? signal.reason
-                    : new DOMException("The operation was aborted.", "AbortError");
-            }
-            throw await unwrapAcpError(error);
+            if (signal.aborted) throw abortReasonAsError(signal);
+            if (activeVisit.aborted) throw abortReasonAsError(activeVisit);
+            throw await unwrapAcpFailure(error);
         } finally {
             offAbort();
+            cancelDeadline.cleanup();
             conn.close();
         }
     };
 
-    const executeOnce = async () => {
-        if (kind === "session/cancel") return executeCancel();
+    /** @param {boolean} allowTimeoutRetry */
+    const executeOnce = async (allowTimeoutRetry) => {
+        if (kind === "session/cancel") return await executeCancel();
+        const activeVisit = visitSignal();
         const headers = await accessHeaders(signal);
         signal.throwIfAborted();
+        activeVisit.throwIfAborted();
+
         const endpoint = acpUrl();
         const authKey = headers.Authorization ?? headers.authorization ?? "";
-        const poolKey = `${endpoint}\n${authKey}\n${streamSessionKey}`;
-        let pool = activePools.get(poolKey);
+        const poolKey = `${endpoint}\n${authKey}`;
+        let pool = sharePool ? activePools.get(poolKey) : undefined;
         if (!pool || pool.closing || pool.broken) {
-            pool = createPooledConnection(poolKey, endpoint, headers, streamSessionKey === "");
+            pool = createPooledConnection(poolKey, endpoint, headers, {
+                fetchImpl,
+                sharePool,
+                sseOpenTimeoutMs,
+                postOpenTimeoutMs,
+            });
         }
-        pool.inFlight += 1;
+        pool.acquire();
+
+        const initDeadline = createDeadline([signal, activeVisit], initTimeoutMs);
+        /** @type {ReturnType<typeof createDeadline> | undefined} */
+        let rpcDeadline;
+        let rpcDispatched = false;
+
         try {
-            await raceWithSignal(pool.initPromise, signal);
+            await raceAbort(pool.initPromise, initDeadline.signal);
+            initDeadline.cleanup();
             signal.throwIfAborted();
+            activeVisit.throwIfAborted();
+
+            rpcDispatched = true;
+            rpcDeadline = createDeadline([signal, activeVisit], rpcTimeoutMs);
             const conn = pool.conn;
             const pending = executeAgentAction(
                 {
@@ -452,36 +731,47 @@ export default async function managementAction(kind, params, sessionId, signal, 
                     resumeLinks: true,
                 },
             );
-            const outcome = await raceWithSignal(pending, signal);
+            const outcome = await raceAbort(pending, rpcDeadline.signal);
             signal.throwIfAborted();
+            activeVisit.throwIfAborted();
             if (outcome === undefined || outcome === null || typeof outcome !== "object") {
                 throw new Error(`${kind} returned no matching action outcome.`);
             }
             return outcome;
         } catch (error) {
-            if (pool.httpFailure !== undefined) throw pool.httpFailure;
-            if (signal.aborted) {
-                throw signal.reason instanceof Error
-                    ? signal.reason
-                    : new DOMException("The operation was aborted.", "AbortError");
+            const callerAborted = signal.aborted || activeVisit.aborted;
+            const timedOut = !callerAborted && (initDeadline.timedOut || Boolean(rpcDeadline?.timedOut) || pool.httpTimedOut);
+            if (timedOut) {
+                pool.abortNow();
+                if (allowTimeoutRetry && (!rpcDispatched || isIdempotentReadAction(kind))) {
+                    return await executeOnce(false);
+                }
             }
-            throw await unwrapAcpError(error);
+            if (signal.aborted) throw abortReasonAsError(signal);
+            if (activeVisit.aborted) throw abortReasonAsError(activeVisit);
+            throw await unwrapAcpFailure(error);
         } finally {
+            initDeadline.cleanup();
+            rpcDeadline?.cleanup();
             pool.release();
         }
     };
 
     try {
-        return await executeOnce();
+        return await executeOnce(true);
     } catch (error) {
-        if (Reflect.get(Object(error), "status") === 401 && !signal.aborted) {
+        if (Reflect.get(Object(error), "status") === 401 && !signal.aborted && !visitSignal().aborted) {
             const recovery = await recoverFromUnauthorized({
                 signal,
+                fetchImpl,
                 returnTo: options.returnTo,
                 redirectOnDiscovery: options.redirectOn401 !== false,
             });
             if (recovery.status === "refreshed") {
-                return await executeOnce();
+                return await executeOnce(true);
+            }
+            if (recovery.status === "redirecting" && typeof error === "object" && error !== null) {
+                Reflect.set(error, "oidcRedirecting", true);
             }
         }
         throw error;

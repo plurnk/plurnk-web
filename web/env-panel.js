@@ -1,12 +1,23 @@
 import { EFFORTS } from "@plurnk/plurnk-contracts";
-import { $, the } from "on_the_money";
+import { $, $$, on, the } from "on_the_money";
+import {
+    listConfigEntries,
+    listModelProviders,
+    setServiceConfig,
+    setSessionConfig,
+    setWorkspaceConfig,
+    unsetServiceConfig,
+    unsetSessionConfig,
+    unsetWorkspaceConfig,
+} from "./config-actions.js";
 import { isRecord } from "./session-translator.js";
 
-/** @typedef {import("./session-models.js").ConfigEntryView} ConfigEntryView */
+/** @typedef {import("./config-actions.js").ConfigEntryView} ConfigEntryView */
 /** @typedef {"service" | "workspace" | "session"} EnvScope */
 /** @typedef {"session" | "workspace" | "service" | "host" | "default"} EnvOrigin */
 /** @typedef {"service-only" | "workspace-only" | "locked"} ConfigReadOnlyReason */
 /** @typedef {ConfigEntryView & { readonly readOnlyReason?: ConfigReadOnlyReason }} EnvConfigEntry */
+/** @typedef {import("./workspace-records.js").WorkspaceSettingsContext} WorkspaceSettingsContext */
 
 /**
  * @typedef {{
@@ -105,8 +116,6 @@ function formatConfigRowStatus(entry) {
 
 /**
  * {§web-session-commands} {§web-workspace-settings} Reconciles a scope-grouped `#command-env` cascade panel in place.
- * By default renders scope-editable configuration entries and subprocess variables; when `showReadOnly` is true,
- * appends non-editable / inherited read-only entries styled faded (`data-env-readonly="true"`).
  * @param {Element} panel
  * @param {unknown} res
  * @param {EnvScope} listScope
@@ -115,6 +124,7 @@ function formatConfigRowStatus(entry) {
  *   readonly filterQuery?: string,
  *   readonly showReadOnly?: boolean,
  *   readonly editingTarget?: EnvEditTarget | null,
+ *   readonly busy?: boolean,
  * }} [options]
  */
 export function populateEnvPanel(panel, res, listScope, {
@@ -122,6 +132,7 @@ export function populateEnvPanel(panel, res, listScope, {
     filterQuery = "",
     showReadOnly = false,
     editingTarget = null,
+    busy = false,
 } = {}) {
     const groupsBox = $(panel, "[data-env-groups]");
     if (!groupsBox) throw new Error("Environment panel template is incomplete.");
@@ -267,6 +278,418 @@ export function populateEnvPanel(panel, res, listScope, {
         });
     });
 
-    the(panel, { "env-count": filtered.length, "env-busy": null });
+    the(panel, { "env-count": filtered.length, "env-busy": busy ? "" : null });
     return filtered.length;
+}
+
+/**
+ * {§web-workspace-settings} Mount the `#env` (`Environment`) section controller inside `#workspace-settings`.
+ *
+ * @param {HTMLElement} article
+ * @param {{
+ *   readonly envPanel: Element | null,
+ *   readonly getContext: () => WorkspaceSettingsContext,
+ *   readonly getScope: () => EnvScope,
+ *   readonly invoke: (kind: string, params?: Record<string, unknown>, opts?: { requireSession?: boolean, signal?: AbortSignal }) => Promise<unknown>,
+ *   readonly runMutation: (work: (signal: AbortSignal) => Promise<string>) => Promise<void>,
+ *   readonly setFeedback: (busy: boolean, message?: string, recovery?: string, level?: "idle" | "info" | "success" | "warning" | "error") => void,
+ *   readonly isBusy: () => boolean,
+ *   readonly onRefreshEnv: () => Promise<void>,
+ * }} host
+ */
+export function mountEnvSectionController(article, {
+    envPanel,
+    getContext,
+    getScope,
+    invoke,
+    runMutation,
+    setFeedback,
+    isBusy,
+    onRefreshEnv,
+}) {
+    /** @type {AbortController | null} */
+    let envLookup = null;
+    /** @type {unknown} */
+    let lastEnvRes = null;
+    /** @type {ReadonlyMap<string, EnvConfigEntry> | null} */
+    let lastEnvConfigEntries = null;
+    /** @type {ReadonlySet<string>} */
+    let lastEditableConfigKeys = new Set();
+    /** @type {ReadonlySet<string>} */
+    let lastConfigAllowlist = new Set();
+    /** @type {ReadonlySet<string>} */
+    let lastProviderCredentialKeys = new Set();
+    let envFilterQuery = "";
+    let showReadOnlyEnv = false;
+    /** @type {EnvScope | null} */
+    let loadedReadOnlyScope = null;
+    /** @type {EnvEditTarget | null} */
+    let editingEnvTarget = null;
+
+    /** @param {Element} form */
+    function collapseDisclosure(form) {
+        const disclosure = form.closest("details[data-family-disclosure]");
+        if (disclosure instanceof HTMLDetailsElement) {
+            disclosure.open = false;
+        }
+    }
+
+    /** @param {boolean} [focusEditor] */
+    function rerenderEnvPanel(focusEditor = false) {
+        if (!envPanel) return;
+        const scope = getScope();
+        populateEnvPanel(envPanel, lastEnvRes, scope, {
+            configEntries: lastEnvConfigEntries,
+            filterQuery: envFilterQuery,
+            showReadOnly: showReadOnlyEnv,
+            editingTarget: editingEnvTarget,
+            busy: isBusy(),
+        });
+        if (focusEditor && editingEnvTarget !== null) {
+            for (const rowEl of $$(envPanel, 'li[data-env-editing="true"]')) {
+                if (!(rowEl instanceof HTMLElement)) continue;
+                const control = rowEl.dataset.envInputMode === "enum"
+                    ? $(rowEl, "select[data-env-inline-select]")
+                    : $(rowEl, "input[data-env-inline-input]");
+                if (control instanceof HTMLElement) control.focus();
+                break;
+            }
+        }
+    }
+
+    /**
+     * @param {EnvScope} scope
+     * @param {AbortSignal} signal
+     */
+    async function fetchAllEnvDefinitions(scope, signal) {
+        /** @type {unknown[]} */
+        const definitions = [];
+        let offset = 0;
+        /** @type {Record<string, unknown> | null} */
+        let firstPage = null;
+        for (let page = 0; page < 25; page += 1) {
+            const raw = await invoke(
+                `${scope}.env.list`,
+                { limit: 100, ...(offset > 0 ? { offset } : {}) },
+                { requireSession: scope === "session", signal },
+            );
+            if (!isRecord(raw)) return raw;
+            if (firstPage === null) firstPage = raw;
+            if (Array.isArray(raw.definitions)) {
+                definitions.push(...raw.definitions);
+            }
+            const nextOffset = typeof raw.nextOffset === "number" && raw.nextOffset > offset ? raw.nextOffset : undefined;
+            if (nextOffset === undefined) break;
+            offset = nextOffset;
+        }
+        return firstPage ? { ...firstPage, definitions } : { definitions };
+    }
+
+    async function loadEnvSection() {
+        const scope = getScope();
+        const ctx = getContext();
+        const includeReadOnly = showReadOnlyEnv;
+        envLookup?.abort();
+        const req = envLookup = new AbortController();
+        try {
+            /** @type {import("./config-actions.js").Action} */
+            const callCfg = (kind, params = {}, sig = req.signal) =>
+                invoke(kind, params, { signal: sig });
+            /** @type {import("./config-actions.js").Action} */
+            const callSessionCfg = (kind, params = {}, sig = req.signal) =>
+                invoke(kind, params, { requireSession: true, signal: sig });
+
+            const [res, svcCfg, wsCfg, sessCfg, providers] = await Promise.all([
+                fetchAllEnvDefinitions(scope, req.signal),
+                scope === "service" || includeReadOnly
+                    ? listConfigEntries(callCfg, "service", req.signal)
+                    : Promise.resolve(null),
+                (scope === "workspace" || (scope === "session" && includeReadOnly)) && ctx.workspaceId > 0
+                    ? listConfigEntries(callCfg, "workspace", req.signal)
+                    : Promise.resolve(null),
+                scope === "session" && ctx.sessionName !== null && ctx.workspaceId > 0
+                    ? listConfigEntries(callSessionCfg, "session", req.signal)
+                    : Promise.resolve(null),
+                scope === "service"
+                    ? listModelProviders(callCfg, req.signal)
+                    : Promise.resolve(null),
+            ]);
+            if (req.signal.aborted || ctx.signal.aborted) return;
+
+            /** @type {Map<string, EnvConfigEntry> | null} */
+            let mergedCfg = null;
+            /** @type {Set<string>} */
+            const editableKeys = new Set();
+            const activeCfg = scope === "session" ? sessCfg : scope === "workspace" ? wsCfg : svcCfg;
+            /** @type {Set<string>} */
+            const allowlist = new Set(activeCfg?.allowlist ?? []);
+
+            if (scope === "service") {
+                if (svcCfg !== null) {
+                    mergedCfg = new Map();
+                    for (const [key, entry] of svcCfg) {
+                        mergedCfg.set(key, entry.editable ? entry : { ...entry, readOnlyReason: "locked" });
+                        if (entry.editable) editableKeys.add(key);
+                    }
+                }
+            } else if (scope === "workspace") {
+                if (svcCfg !== null || wsCfg !== null) {
+                    mergedCfg = new Map();
+                    for (const [key, entry] of svcCfg ?? []) {
+                        mergedCfg.set(key, {
+                            ...entry,
+                            editable: false,
+                            readOnlyReason: entry.editable ? "service-only" : "locked",
+                        });
+                    }
+                    for (const [key, entry] of wsCfg ?? []) {
+                        mergedCfg.set(key, entry.editable ? entry : { ...entry, readOnlyReason: "locked" });
+                        if (entry.editable) editableKeys.add(key);
+                    }
+                }
+            } else if (svcCfg !== null || wsCfg !== null || sessCfg !== null) {
+                mergedCfg = new Map();
+                for (const [key, entry] of svcCfg ?? []) {
+                    mergedCfg.set(key, {
+                        ...entry,
+                        editable: false,
+                        readOnlyReason: entry.editable ? "service-only" : "locked",
+                    });
+                }
+                for (const [key, entry] of wsCfg ?? []) {
+                    mergedCfg.set(key, {
+                        ...entry,
+                        editable: false,
+                        readOnlyReason: entry.editable ? "workspace-only" : "locked",
+                    });
+                }
+                for (const [key, entry] of sessCfg ?? []) {
+                    mergedCfg.set(key, entry.editable ? entry : { ...entry, readOnlyReason: "locked" });
+                    if (entry.editable) editableKeys.add(key);
+                }
+            }
+
+            /** @type {Set<string>} */
+            const credKeys = new Set();
+            if (Array.isArray(providers)) {
+                for (const provider of providers) {
+                    for (const ck of provider.credentialKeys) {
+                        if (ck.editable) credKeys.add(ck.key);
+                    }
+                    if (provider.baseUrlKey?.editable) credKeys.add(provider.baseUrlKey.key);
+                }
+            }
+
+            lastEnvRes = res;
+            lastEnvConfigEntries = mergedCfg;
+            lastEditableConfigKeys = editableKeys;
+            lastConfigAllowlist = allowlist;
+            lastProviderCredentialKeys = credKeys;
+            loadedReadOnlyScope = includeReadOnly || scope === "service" ? scope : null;
+            rerenderEnvPanel(false);
+            const envSectionEl = $(article, '[data-settings-panel="env"]');
+            if (envSectionEl instanceof HTMLElement) envSectionEl.dataset.panelScope = scope;
+        } catch (error) {
+            if (req.signal.aborted && !ctx.signal.aborted) return;
+            throw error;
+        }
+    }
+
+    /**
+     * Prefill `[data-env-set-form]` when adding a discovered `env` candidate.
+     * @param {string} alias
+     * @param {Record<string, unknown>} definition
+     */
+    function fillCandidate(alias, definition) {
+        const envForm = $(article, "form[data-env-set-form]");
+        const aliasInput = envForm ? $(envForm, 'input[name="alias"]') : null;
+        const valueInput = envForm ? $(envForm, 'input[name="value"]') : null;
+        if (aliasInput instanceof HTMLInputElement) {
+            aliasInput.value = alias;
+            aliasInput.setCustomValidity("");
+        }
+        if (valueInput instanceof HTMLInputElement) {
+            const defaultVal = typeof definition.value === "string" ? definition.value : "";
+            valueInput.value = defaultVal;
+            valueInput.focus();
+        }
+        setFeedback(false, `Filled ${alias}; enter a value and click Set.`, "", "info");
+    }
+
+    const offs = [
+        on(article, "input", "input[data-env-filter]", (_event, input) => {
+            if (!(input instanceof HTMLInputElement)) return;
+            envFilterQuery = input.value;
+            rerenderEnvPanel(false);
+        }),
+        on(article, "change", "input[data-env-show-readonly]", (_event, checkbox) => {
+            if (!(checkbox instanceof HTMLInputElement)) return;
+            showReadOnlyEnv = checkbox.checked;
+            const scope = getScope();
+            if (showReadOnlyEnv && scope !== "service" && loadedReadOnlyScope !== scope) {
+                void onRefreshEnv();
+                return;
+            }
+            rerenderEnvPanel(false);
+        }),
+        on(article, "click", "[data-env-inline-cancel]", () => {
+            editingEnvTarget = null;
+            rerenderEnvPanel(false);
+        }),
+        on(article, "submit", "[data-env-row-form]", (event, form) => {
+            event.preventDefault();
+            if (!(form instanceof HTMLFormElement) || !envPanel) return;
+            const submitter = event instanceof SubmitEvent && event.submitter instanceof HTMLButtonElement ? event.submitter : null;
+            const operation = submitter?.value ?? "";
+            const data = new FormData(form);
+            const alias = String(data.get("alias") ?? "").trim();
+            const kind = data.get("kind") === "config" ? "config" : "subprocess";
+            if (!alias) return;
+
+            if (operation === "override" || operation === "edit") {
+                editingEnvTarget = { alias, kind };
+                rerenderEnvPanel(true);
+                return;
+            }
+
+            const listScope = getScope();
+            if (operation === "reset" && kind === "config") {
+                void runMutation(async () => {
+                    const callTarget = (/** @type {string} */ action, /** @type {Record<string, unknown>} */ params = {}) =>
+                        invoke(action, params, { requireSession: listScope === "session" });
+                    const unsetFn = listScope === "session"
+                        ? unsetSessionConfig
+                        : listScope === "workspace"
+                            ? unsetWorkspaceConfig
+                            : unsetServiceConfig;
+                    await unsetFn(callTarget, alias);
+                    if (editingEnvTarget?.alias === alias && editingEnvTarget.kind === "config") {
+                        editingEnvTarget = null;
+                    }
+                    await loadEnvSection();
+                    return `${alias}  reset`;
+                });
+                return;
+            }
+
+            if (operation !== "enable" && operation !== "disable" && operation !== "remove") return;
+            void runMutation(async () => {
+                await invoke(`${listScope}.env.${operation}`, { alias }, {
+                    requireSession: listScope === "session",
+                });
+                if (editingEnvTarget?.alias === alias && editingEnvTarget.kind === "subprocess") {
+                    editingEnvTarget = null;
+                }
+                await loadEnvSection();
+                const verbLabel = operation === "remove" ? "unset" : `${operation}d`;
+                return `${alias}  ${verbLabel}`;
+            });
+        }),
+        on(article, "submit", "[data-env-inline-form]", (event, form) => {
+            event.preventDefault();
+            if (!(form instanceof HTMLFormElement) || !envPanel || isBusy()) return;
+            const rowEl = form.closest("[data-env-alias]");
+            const data = new FormData(form);
+            const alias = String(data.get("alias") ?? "").trim();
+            const kind = data.get("kind") === "config" ? "config" : "subprocess";
+            if (!alias) return;
+            const isEnum = rowEl instanceof HTMLElement && rowEl.dataset.envInputMode === "enum";
+            const value = isEnum
+                ? String(data.get("enumValue") ?? "").trim()
+                : String(data.get("value") ?? "");
+            const targetScope = getScope();
+            void runMutation(async () => {
+                if (kind === "config") {
+                    const callTarget = (/** @type {string} */ action, /** @type {Record<string, unknown>} */ params = {}) =>
+                        invoke(action, params, { requireSession: targetScope === "session" });
+                    const setFn = targetScope === "session"
+                        ? setSessionConfig
+                        : targetScope === "workspace"
+                            ? setWorkspaceConfig
+                            : setServiceConfig;
+                    await setFn(callTarget, alias, value.trim());
+                    editingEnvTarget = null;
+                    await loadEnvSection();
+                    const isSecret = lastEnvConfigEntries?.get(alias)?.secret === true;
+                    return isSecret ? `${alias}  saved` : `${alias}: ${value.trim()}.`;
+                }
+                await invoke(`${targetScope}.env.replace`, { alias, value }, {
+                    requireSession: targetScope === "session",
+                });
+                editingEnvTarget = null;
+                await loadEnvSection();
+                return `${alias}  active`;
+            });
+        }),
+        on(article, "submit", "[data-env-set-form]", (event, form) => {
+            event.preventDefault();
+            if (!(form instanceof HTMLFormElement) || !envPanel) return;
+            const aliasInput = $(form, 'input[name="alias"]');
+            const valueInput = $(form, 'input[name="value"]');
+            if (!(aliasInput instanceof HTMLInputElement) || !(valueInput instanceof HTMLInputElement)) return;
+            const alias = aliasInput.value.trim();
+            if (!alias) {
+                aliasInput.setCustomValidity("Enter a variable name.");
+                aliasInput.reportValidity();
+                return;
+            }
+            const value = valueInput.value;
+            const targetScope = getScope();
+            const isConfigWrite = alias.startsWith("PLURNK_")
+                || alias.startsWith("OTEL_")
+                || lastConfigAllowlist.has(alias)
+                || lastEditableConfigKeys.has(alias)
+                || (targetScope === "service" && lastProviderCredentialKeys.has(alias));
+            void runMutation(async () => {
+                if (isConfigWrite) {
+                    const callTarget = (/** @type {string} */ action, /** @type {Record<string, unknown>} */ params = {}) =>
+                        invoke(action, params, { requireSession: targetScope === "session" });
+                    const setFn = targetScope === "session"
+                        ? setSessionConfig
+                        : targetScope === "workspace"
+                            ? setWorkspaceConfig
+                            : setServiceConfig;
+                    await setFn(callTarget, alias, value.trim());
+                } else {
+                    await invoke(`${targetScope}.env.replace`, { alias, value }, {
+                        requireSession: targetScope === "session",
+                    });
+                }
+                await loadEnvSection();
+                aliasInput.value = "";
+                valueInput.value = "";
+                valueInput.type = "password";
+                collapseDisclosure(form);
+                return `${alias}  active`;
+            });
+        }),
+        on(article, "input", '[data-env-set-form] input[name="alias"]', (_event, target) => {
+            if (!(target instanceof HTMLInputElement)) return;
+            target.setCustomValidity("");
+            const form = target.closest("form[data-env-set-form]");
+            const valueInput = form ? $(form, 'input[name="value"]') : null;
+            if (valueInput instanceof HTMLInputElement) {
+                const trimmed = target.value.trim();
+                const knownEntry = lastEnvConfigEntries?.get(trimmed);
+                const nonSecret = knownEntry !== undefined
+                    ? !knownEntry.secret
+                    : ((trimmed.startsWith("PLURNK_") || trimmed.startsWith("OTEL_"))
+                        && !trimmed.includes("_SECRET")
+                        && !trimmed.includes("_TOKEN")
+                        && !trimmed.endsWith("_KEY")
+                        && !trimmed.endsWith("_BEARER")
+                        && !trimmed.includes("HEADERS"));
+                valueInput.type = nonSecret ? "text" : "password";
+            }
+        }),
+    ];
+
+    return {
+        loadEnvSection,
+        fillCandidate,
+        dispose() {
+            envLookup?.abort();
+            for (const off of offs) off();
+        },
+    };
 }

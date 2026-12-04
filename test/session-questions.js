@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import SessionAgent from "../web/session-agent.js";
 import { httpFailure, networkFailure } from "./browser-diagnostics.js";
+import createDaemonTestAgent from "./daemon-action.js";
 import { inputPage, onAcpSent, routeAcpWebSocket } from "./session-input.js";
 import { answerSchema, exactAnswer } from "./question-fixture.js";
 import startMcp from "./mcp-fixture.js";
@@ -272,8 +273,9 @@ export default async function verifySessionQuestions({ t, withDaemon }) {
         await page.getByText("Completed owner-ready.", { exact: true }).waitFor();
         await connected(page);
         const sessionId = await page.locator("#session-status").getAttribute("data-session-id");
-        const fork = new SessionAgent({ url: new URL("/acp", base).href, sessionId, headers });
+        const fork = createDaemonTestAgent({ url: new URL("/acp", base).href, sessionId, headers });
         const { result, meta } = await fork.send({ action: { kind: "session/fork", name: "child" } });
+        fork.close();
         assert.equal(result.ok, true, JSON.stringify(result));
         const childSessionId = String(meta?.sessionId ?? result.result?._meta?.plurnk?.sessionId ?? "");
         const child = new SessionAgent({ url: new URL("/acp", base).href, sessionId: `${sessionId.split("#")[0]}#child`, headers });

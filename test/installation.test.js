@@ -15,16 +15,6 @@ import browserDiagnostics, { httpFailure, networkFailure } from "./browser-diagn
 import verifyWebApp from "./web-app.js";
 import verifyDocument from "./document.js";
 import candidatePackages from "./candidate-packages.js";
-import verifySessions from "./sessions-browser.js";
-import verifySessionPage from "./session-browser.js";
-import verifySessionCommands from "./session-commands.js";
-import verifySessionInput, { closeSharedDaemons } from "./session-input.js";
-import verifySessionHistory from "./session-history.js";
-import verifySessionApproval from "./session-approval.js";
-import verifySessionQuestions from "./session-questions.js";
-import verifySharedReview from "./shared-review.js";
-import verifyWorkspaceTabs from "./workspace-tabs-browser.js";
-import verifyWorkspaceSettings from "./workspace-settings-browser.js";
 import verifyStaticAssets from "./static-assets.js";
 import verifyRouteSettlement from "./route-settlement.js";
 import { closeSharedBrowsers, launchBrowser } from "./engines.js";
@@ -38,7 +28,6 @@ test("{§web-package} packed module on the candidate daemon", { timeout: 600_000
     /** @type {Set<{ stop(): Promise<unknown> }>} */
     const activeDaemons = new Set();
     t.after(async () => {
-        await closeSharedDaemons();
         await Promise.allSettled([...activeDaemons].map((daemon) => daemon.stop()));
         activeDaemons.clear();
         await closeSharedBrowsers();
@@ -222,18 +211,6 @@ test("{§web-package} packed module on the candidate daemon", { timeout: 600_000
             }
         });
     });
-
-    await verifySessions({ t, consumer, withDaemon, webPackage });
-    await verifySessionPage({ t, withDaemon });
-    await verifySessionCommands({ t, withDaemon });
-    await verifySessionInput({ t, withDaemon });
-    await verifySessionHistory({ t, withDaemon });
-    await verifySessionApproval({ t, withDaemon });
-    await verifySessionQuestions({ t, withDaemon });
-    await verifySharedReview({ t, withDaemon, consumer });
-    await verifyWorkspaceTabs({ t, withDaemon });
-    await verifyWorkspaceSettings({ t, withDaemon });
-    await closeSharedDaemons();
 
     await t.test("{§web-host} {§web-configuration} omitted package leaves root unclaimed; contained settings withhold only their part", async () => {
         const savedWeb = join(directory, "omitted-plurnk-web");
@@ -649,7 +626,10 @@ test("{§web-package} packed module on the candidate daemon", { timeout: 600_000
             } finally {
                 await browser.close();
                 for (const sock of [...wsSockets, ...httpSockets]) sock.destroy();
-                await new Promise((resolve) => proxy.close(resolve));
+                await new Promise((resolve) => {
+                    proxy.closeAllConnections();
+                    proxy.close(resolve);
+                });
             }
         });
     });

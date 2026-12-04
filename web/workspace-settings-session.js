@@ -1,5 +1,5 @@
 import { $, $$, on, the } from "on_the_money";
-import { directoryPath, nextSequentialName } from "../src/directory-addresses.js";
+import { directoryPath } from "../src/directory-addresses.js";
 import { daemonPolicy, recordStorageSummary } from "./endpoints.js";
 import managementAction from "./management-action.js";
 import { orderByReply } from "./session-selection.js";
@@ -13,23 +13,16 @@ import {
     storageStateLabel,
 } from "./storage-format.js";
 import { COLLECTION_PAGE_SIZE, mountCollectionBar } from "./workspace-collection.js";
-import { parseWorkspaceList, wireWorkspaceCreateForm } from "./workspace-records.js";
+import {
+    allocateSequentialResource,
+    parseWorkspaceList,
+    parseWorkspaceSessions,
+    wireWorkspaceCreateForm,
+} from "./workspace-records.js";
 
 /** @typedef {import("./workspace-records.js").WorkspaceSettingsContext} WorkspaceSettingsContext */
 /** @typedef {import("./workspace-records.js").WorkspaceSummary} WorkspaceSummary */
-
-/**
- * @typedef {{
- *   readonly id: number,
- *   readonly name: string,
- *   readonly title: string | null,
- *   readonly kind: "root" | "work" | "fork",
- *   readonly lifecycle: string,
- *   readonly parentName: string | null,
- *   readonly parentOrigin: string | null,
- *   readonly archived: boolean,
- * }} SessionDirectoryRow
- */
+/** @typedef {import("./workspace-records.js").SessionDirectoryRow} SessionDirectoryRow */
 
 const ARCHIVE_STATE_OPTIONS = Object.freeze([
     { value: "active", label: "Active" },
@@ -59,6 +52,26 @@ function paginateLocalCollection(items, bar) {
         if (!applied.clamped) return page;
     }
     return items.slice(0, COLLECTION_PAGE_SIZE);
+}
+
+/**
+ * Fetch optional `service.storage.status`: returns `{ unsupported: true }` on `400`/`404`/`501`,
+ * `{ unsupported: false, status }` on success, and `{ failed: true }` on transient errors so an
+ * already-rendered storage card is never hidden by a transient failure.
+ * @param {AbortSignal} signal
+ */
+async function fetchStorageStatus(signal) {
+    try {
+        const status = await managementAction("service.storage.status", { refresh: true }, "", signal);
+        return { ok: true, unsupported: false, status };
+    } catch (error) {
+        if (signal.aborted) throw error;
+        const httpStatus = Reflect.get(Object(error), "status");
+        if (httpStatus === 400 || httpStatus === 404 || httpStatus === 501) {
+            return { ok: false, unsupported: true, status: null };
+        }
+        return { ok: false, unsupported: false, status: null };
+    }
 }
 
 /**
@@ -98,6 +111,7 @@ export function mountWorkspaceAndSessionSettings(article, {
     let cachedSessions = [];
     /** @type {Set<string>} */
     const knownSessionNames = new Set();
+    let hasRenderedStorageSummary = false;
 
     const createHost = workspacePanel ?? servicePanel;
     const offWsCreate = createHost instanceof HTMLElement
@@ -179,16 +193,22 @@ export function mountWorkspaceAndSessionSettings(article, {
         the(servicePanel, { "collection-count": page.length });
     }
 
-    /** @param {unknown} rawStatus */
-    function renderStorageSummary(rawStatus) {
+    /**
+     * @param {unknown} rawStatus
+     * @param {{ allowHide?: boolean }} [opts]
+     */
+    function renderStorageSummary(rawStatus, { allowHide = true } = {}) {
         if (!(servicePanel instanceof HTMLElement)) return;
         const box = $(servicePanel, "[data-service-storage]");
         if (!(box instanceof HTMLElement)) return;
         const summary = parseStorageSummary(rawStatus);
         if (summary === null) {
-            box.hidden = true;
+            if (allowHide || !hasRenderedStorageSummary) {
+                box.hidden = true;
+            }
             return;
         }
+        hasRenderedStorageSummary = true;
         recordStorageSummary(summary);
         box.hidden = false;
         the(box, {
@@ -200,7 +220,6 @@ export function mountWorkspaceAndSessionSettings(article, {
     }
 
     /**
-     * Confirm permanent deletion of a workspace with explicit disk-file notice.
      * @param {string} wsName
      * @param {boolean} hasProjectRoot
      * @returns {boolean}
@@ -219,53 +238,30 @@ export function mountWorkspaceAndSessionSettings(article, {
     async function loadServiceSection(preloaded) {
         if (!(servicePanel instanceof HTMLElement)) return;
         const ctx = getContext();
-        const [workspaces, storageRes] = await Promise.all([
+        const [workspaces, storageOutcome] = await Promise.all([
             preloaded !== undefined
                 ? Promise.resolve([...preloaded])
                 : managementAction("workspace.list", { includeArchived: true }, "", ctx.signal).then(parseWorkspaceList),
-            managementAction("service.storage.status", { refresh: true }, "", ctx.signal).catch(() => null),
+            fetchStorageStatus(ctx.signal),
         ]);
         ctx.signal.throwIfAborted();
         cachedWorkspaces = workspaces;
         onWorkspacesLoaded?.(cachedWorkspaces);
-        renderStorageSummary(storageRes);
+        renderStorageSummary(storageOutcome.status, { allowHide: storageOutcome.unsupported });
         renderWorkspacesTable();
     }
 
-    /** @param {unknown} sessionsRes */
-    function ingestSessionsList(sessionsRes) {
-        const rawRows = isRecord(sessionsRes) && Array.isArray(sessionsRes.sessions) ? sessionsRes.sessions : [];
-        /** @type {Map<number, Record<string, unknown>>} */
-        const rowById = new Map();
+    /**
+     * @param {{ readonly sessions: readonly SessionDirectoryRow[], readonly knownNames?: Iterable<string> }} parsed
+     */
+    function applyParsedSessions(parsed) {
         knownSessionNames.clear();
-        for (const row of rawRows) {
-            if (isRecord(row) && typeof row.id === "number") {
-                rowById.set(row.id, row);
-                if (typeof row.name === "string") knownSessionNames.add(row.name);
-            }
+        if (parsed.knownNames) {
+            for (const name of parsed.knownNames) knownSessionNames.add(name);
+        } else {
+            for (const row of parsed.sessions) knownSessionNames.add(row.name);
         }
-        /** @type {SessionDirectoryRow[]} */
-        const nextSessions = [];
-        for (const row of rawRows) {
-            if (!isRecord(row) || typeof row.id !== "number" || typeof row.name !== "string") continue;
-            if (row.origin !== "model") continue;
-            const parentId = typeof row.parentSessionId === "number" ? row.parentSessionId : null;
-            const parentRow = parentId !== null ? rowById.get(parentId) : undefined;
-            const rawKind = row.kind === "root" || row.kind === "work" || row.kind === "fork"
-                ? row.kind
-                : (parentId === null ? "root" : "work");
-            nextSessions.push({
-                id: row.id,
-                name: row.name,
-                title: typeof row.title === "string" && row.title.trim() !== "" ? row.title.trim() : null,
-                kind: rawKind,
-                lifecycle: typeof row.lifecycle === "string" ? row.lifecycle : "idle",
-                parentName: isRecord(parentRow) && typeof parentRow.name === "string" ? parentRow.name : null,
-                parentOrigin: isRecord(parentRow) && typeof parentRow.origin === "string" ? parentRow.origin : null,
-                archived: row.archivedAt !== null && row.archivedAt !== undefined,
-            });
-        }
-        cachedSessions = nextSessions.toSorted((a, b) => b.id - a.id);
+        cachedSessions = [...parsed.sessions];
         onSessionsLoaded?.(cachedSessions);
     }
 
@@ -317,16 +313,22 @@ export function mountWorkspaceAndSessionSettings(article, {
         the(workspacePanel, { "collection-count": page.length });
     }
 
-    async function loadWorkspaceSection() {
+    /**
+     * @param {{
+     *   readonly workspaces?: readonly WorkspaceSummary[],
+     *   readonly sessions?: { readonly sessions: readonly SessionDirectoryRow[], readonly knownNames?: Iterable<string> },
+     * }} [preloaded]
+     */
+    async function loadWorkspaceSection(preloaded) {
         if (!(workspacePanel instanceof HTMLElement)) return;
         const ctx = getContext();
         if (workspacePanel.hasAttribute("data-standalone-create")) {
-            const workspacesRes = await managementAction("workspace.list", { includeArchived: true }, "", ctx.signal).catch(() => null);
+            const workspaces = preloaded?.workspaces !== undefined
+                ? [...preloaded.workspaces]
+                : parseWorkspaceList(await managementAction("workspace.list", { includeArchived: true }, "", ctx.signal));
             ctx.signal.throwIfAborted();
-            if (workspacesRes !== null) {
-                cachedWorkspaces = parseWorkspaceList(workspacesRes);
-                onWorkspacesLoaded?.(cachedWorkspaces);
-            }
+            cachedWorkspaces = workspaces;
+            onWorkspacesLoaded?.(cachedWorkspaces);
             return;
         }
         const activeWsCard = $(workspacePanel, "[data-active-workspace-card]");
@@ -343,59 +345,63 @@ export function mountWorkspaceAndSessionSettings(article, {
         if (activeWsCard instanceof HTMLElement) activeWsCard.hidden = false;
         if (wsSessSection instanceof HTMLElement) wsSessSection.hidden = false;
         if (noWsNote instanceof HTMLElement) noWsNote.hidden = true;
-        const [workspacesRes, sessionsRes] = await Promise.all([
-            managementAction("workspace.list", { includeArchived: true }, "", ctx.signal).catch(() => null),
-            managementAction("workspace.sessions", {
-                workspaceId: ctx.workspaceId,
-                includeArchived: true,
-            }, "", ctx.signal, { workspaceId: ctx.workspaceId }),
+        const [workspaces, parsedSessions] = await Promise.all([
+            preloaded?.workspaces !== undefined
+                ? Promise.resolve([...preloaded.workspaces])
+                : managementAction("workspace.list", { includeArchived: true }, "", ctx.signal).then(parseWorkspaceList),
+            preloaded?.sessions !== undefined
+                ? Promise.resolve(preloaded.sessions)
+                : managementAction("workspace.sessions", {
+                    workspaceId: ctx.workspaceId,
+                    includeArchived: true,
+                }, "", ctx.signal, { workspaceId: ctx.workspaceId }).then(parseWorkspaceSessions),
         ]);
         ctx.signal.throwIfAborted();
-        if (workspacesRes !== null) {
-            cachedWorkspaces = parseWorkspaceList(workspacesRes);
-            onWorkspacesLoaded?.(cachedWorkspaces);
-            const current = cachedWorkspaces.find(({ id, name }) =>
-                (ctx.workspaceId > 0 && id === ctx.workspaceId) || (ctx.workspaceName !== "" && name === ctx.workspaceName));
-            if (current) {
-                const wsArchived = current.archivedAt !== null;
-                if (wsArchived) article.dataset.workspaceArchived = "true";
-                else delete article.dataset.workspaceArchived;
-                const activeWsCard = $(workspacePanel, "[data-active-workspace-card]");
-                if (activeWsCard instanceof HTMLElement) activeWsCard.hidden = false;
-                const folderLine = $(workspacePanel, "[data-settings-folder]");
-                if (folderLine instanceof HTMLElement) {
-                    if (current.projectLabel !== null) {
-                        folderLine.hidden = false;
-                        the(folderLine, "project-label", current.projectLabel);
-                    } else {
-                        folderLine.hidden = true;
-                    }
+        cachedWorkspaces = workspaces;
+        onWorkspacesLoaded?.(cachedWorkspaces);
+        const current = cachedWorkspaces.find(({ id, name }) =>
+            (ctx.workspaceId > 0 && id === ctx.workspaceId) || (ctx.workspaceName !== "" && name === ctx.workspaceName));
+        if (current) {
+            const wsArchived = current.archivedAt !== null;
+            if (wsArchived) article.dataset.workspaceArchived = "true";
+            else delete article.dataset.workspaceArchived;
+            if (activeWsCard instanceof HTMLElement) activeWsCard.hidden = false;
+            const folderLine = $(workspacePanel, "[data-settings-folder]");
+            if (folderLine instanceof HTMLElement) {
+                if (current.projectLabel !== null) {
+                    folderLine.hidden = false;
+                    the(folderLine, "project-label", current.projectLabel);
+                } else {
+                    folderLine.hidden = true;
                 }
-                const renameInput = $(workspacePanel, 'form#workspace-rename input[name="name"]');
-                if (renameInput instanceof HTMLInputElement && document.activeElement !== renameInput) {
-                    renameInput.value = current.name;
-                }
-                for (const input of $$(workspacePanel, 'input[name="workspace"]')) {
-                    if (input instanceof HTMLInputElement && input.type === "hidden" && !input.closest("[data-workspace-row-form]")) {
-                        input.value = current.name;
-                    }
-                }
-                for (const input of $$(workspacePanel, 'input[name="session"]')) {
-                    if (input instanceof HTMLInputElement && input.type === "hidden" && !input.closest("[data-session-row-form]")) {
-                        input.value = ctx.sessionName ?? "";
-                    }
-                }
-                const wsArchBtn = $(workspacePanel, "[data-workspace-archive-btn]");
-                const wsUnarchBtn = $(workspacePanel, "[data-workspace-unarchive-btn]");
-                if (wsArchBtn instanceof HTMLElement) wsArchBtn.hidden = wsArchived;
-                if (wsUnarchBtn instanceof HTMLElement) wsUnarchBtn.hidden = !wsArchived;
             }
+            const renameInput = $(workspacePanel, 'form#workspace-rename input[name="name"]');
+            if (renameInput instanceof HTMLInputElement && document.activeElement !== renameInput) {
+                renameInput.value = current.name;
+            }
+            for (const input of $$(workspacePanel, 'input[name="workspace"]')) {
+                if (input instanceof HTMLInputElement && input.type === "hidden" && !input.closest("[data-workspace-row-form]")) {
+                    input.value = current.name;
+                }
+            }
+            for (const input of $$(workspacePanel, 'input[name="session"]')) {
+                if (input instanceof HTMLInputElement && input.type === "hidden" && !input.closest("[data-session-row-form]")) {
+                    input.value = ctx.sessionName ?? "";
+                }
+            }
+            const wsArchBtn = $(workspacePanel, "[data-workspace-archive-btn]");
+            const wsUnarchBtn = $(workspacePanel, "[data-workspace-unarchive-btn]");
+            if (wsArchBtn instanceof HTMLElement) wsArchBtn.hidden = wsArchived;
+            if (wsUnarchBtn instanceof HTMLElement) wsUnarchBtn.hidden = !wsArchived;
         }
-        ingestSessionsList(sessionsRes);
+        applyParsedSessions(parsedSessions);
         renderSessionsTable();
     }
 
-    async function loadSessionSection() {
+    /**
+     * @param {{ readonly sessions: readonly SessionDirectoryRow[], readonly knownNames?: Iterable<string> }} [preloaded]
+     */
+    async function loadSessionSection(preloaded) {
         if (!(sessionsPanel instanceof HTMLElement)) return;
         const ctx = getContext();
         if (ctx.workspaceId <= 0) {
@@ -410,12 +416,14 @@ export function mountWorkspaceAndSessionSettings(article, {
             if (noSessionNote instanceof HTMLElement) noSessionNote.hidden = false;
             return;
         }
-        const sessionsRes = await managementAction("workspace.sessions", {
-            workspaceId: ctx.workspaceId,
-            includeArchived: true,
-        }, "", ctx.signal, { workspaceId: ctx.workspaceId });
+        const parsedSessions = preloaded !== undefined
+            ? preloaded
+            : parseWorkspaceSessions(await managementAction("workspace.sessions", {
+                workspaceId: ctx.workspaceId,
+                includeArchived: true,
+            }, "", ctx.signal, { workspaceId: ctx.workspaceId }));
         ctx.signal.throwIfAborted();
-        ingestSessionsList(sessionsRes);
+        applyParsedSessions(parsedSessions);
         const activeRow = ctx.sessionName !== null ? cachedSessions.find(({ name }) => name === ctx.sessionName) ?? null : null;
         const headingHandle = $(sessionsPanel, "[data-session-heading-handle]");
         const parentLine = $(sessionsPanel, "[data-session-parent-line]");
@@ -518,10 +526,10 @@ export function mountWorkspaceAndSessionSettings(article, {
             const res = await managementAction("service.storage.reclaim", {}, "", mutSignal);
             const reclaimed = isRecord(res) && typeof res.reclaimedBytes === "number" ? res.reclaimedBytes : 0;
             if (isRecord(res) && isRecord(res.status)) {
-                renderStorageSummary(res.status);
+                renderStorageSummary(res.status, { allowHide: false });
             } else {
-                const refreshed = await managementAction("service.storage.status", { refresh: true }, "", mutSignal).catch(() => null);
-                renderStorageSummary(refreshed);
+                const refreshed = await fetchStorageStatus(mutSignal);
+                renderStorageSummary(refreshed.status, { allowHide: refreshed.unsupported });
             }
             return reclaimed > 0 ? `Reclaimed ${formatBytes(reclaimed)}.` : "No reclaimable free space.";
         });
@@ -604,21 +612,14 @@ export function mountWorkspaceAndSessionSettings(article, {
                 }, "", mutSignal);
             } else {
                 const seen = new Set(knownSessionNames);
-                for (let attempt = 0; attempt < 8; attempt += 1) {
-                    const candidate = nextSequentialName("session", seen);
-                    try {
-                        created = await managementAction("session/new", {
-                            _meta: { plurnk: { workspace: ctx.workspaceName, sessionName: candidate } },
-                        }, "", mutSignal);
-                        break;
-                    } catch (error) {
-                        if (Reflect.get(Object(error), "status") === 409 && attempt < 7) {
-                            seen.add(candidate);
-                            continue;
-                        }
-                        throw error;
-                    }
-                }
+                const allocated = await allocateSequentialResource(
+                    "session",
+                    seen,
+                    (candidate) => managementAction("session/new", {
+                        _meta: { plurnk: { workspace: ctx.workspaceName, sessionName: candidate } },
+                    }, "", mutSignal),
+                );
+                created = allocated.result;
             }
             const rawSessionId = isRecord(created) && typeof created.sessionId === "string" ? created.sessionId : "";
             const freshName = rawSessionId.includes("#") ? (rawSessionId.split("#")[1] ?? "") : rawName;
@@ -639,7 +640,7 @@ export function mountWorkspaceAndSessionSettings(article, {
 
     on(article, "submit", "form#session-archive", (event) => {
         event.preventDefault();
-        void runMutation(async () => {
+        void runMutation(async (mutSignal) => {
             const ctx = getContext();
             if (!ctx.sessionName) throw new Error("No active session selected.");
             await invoke("session/archive", {}, { requireSession: true });
@@ -647,11 +648,11 @@ export function mountWorkspaceAndSessionSettings(article, {
                 managementAction("session/list", {
                     archived: "exclude",
                     _meta: { plurnk: { workspaceId: ctx.workspaceId, limit: 1000 } },
-                }, "", ctx.signal, { workspaceId: ctx.workspaceId }).catch(() => null),
+                }, "", mutSignal, { workspaceId: ctx.workspaceId }),
                 managementAction("workspace.sessions", {
                     workspaceId: ctx.workspaceId,
                     includeArchived: true,
-                }, "", ctx.signal, { workspaceId: ctx.workspaceId }).catch(() => null),
+                }, "", mutSignal, { workspaceId: ctx.workspaceId }),
             ]);
             /** @type {Map<number, { kind?: string, gates: number, title?: string, reply: { id: number } | null }>} */
             const overviewById = new Map();

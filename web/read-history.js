@@ -1,7 +1,8 @@
 import "./schema-validation.js";
 import { SessionTranslator } from "./session-translator.js";
 import { z } from "zod/v4";
-import daemonRead from "./daemon-read.js";
+import { withDaemonRead } from "./daemon-read.js";
+import { readBodyBounded } from "./deadline.js";
 
 // {§web-session-history} Page envelopes are daemon-owned; updates project through SessionTranslator.
 const UpdateSchema = z.object({ sessionUpdate: z.string().min(1) }).passthrough();
@@ -16,8 +17,13 @@ const PageSchema = z.object({
 
 /** @param {string} address @param {AbortSignal} signal */
 export default async function readHistory(address, signal) {
-    const response = await daemonRead(address, signal);
-    const raw = PageSchema.parse(await response.json());
+    const raw = await withDaemonRead(address, signal, async (response, activeSignal) => {
+        const payload = await readBodyBounded(() => response.json(), {
+            signals: [activeSignal],
+            onAbort: (reason) => { void response.body?.cancel(reason).catch(() => {}); },
+        });
+        return PageSchema.parse(payload);
+    });
     const messages = SessionTranslator.projectMessages(
         /** @type {readonly import("./session-translator.js").AcpSessionUpdate[]} */ (raw.updates),
     );

@@ -45,7 +45,10 @@ test("{§web-route-settlement} module close drains admitted HTTP requests before
         registerHttpRoute(_prefix, serve) { handler = serve; },
     });
     const server = createServer((req, res) => { void handler(req, res); });
-    t.after(() => new Promise((resolve) => server.close(resolve)));
+    t.after(() => new Promise((resolve) => {
+        server.close(resolve);
+        server.closeAllConnections();
+    }));
     server.listen(0, "127.0.0.1");
     await once(server, "listening");
     const port = /** @type {import("node:net").AddressInfo} */ (server.address()).port;

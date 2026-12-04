@@ -1,3 +1,5 @@
+import { on } from "on_the_money";
+import { abortReasonAsError, nextTask } from "./deadline.js";
 import { gateSessionKey } from "./session-gates.js";
 import { isRecord } from "./session-translator.js";
 import { extractTerminalFailure } from "./session-transport.js";
@@ -59,20 +61,20 @@ export class SessionOutcomeQueue {
             }
             return Promise.resolve(outcome);
         }
+        if (signal.aborted) {
+            return Promise.reject(abortReasonAsError(signal));
+        }
         return new Promise((resolve, reject) => {
             const onAbort = () => {
                 if (this.#onLiveOutcome === settle) {
                     this.#onLiveOutcome = undefined;
                 }
-                reject(
-                    signal.reason instanceof Error
-                        ? signal.reason
-                        : new DOMException("The operation was aborted.", "AbortError"),
-                );
+                reject(abortReasonAsError(signal));
             };
+            const offAbort = on.target(signal, "abort", onAbort, { once: true });
             /** @param {LiveOutcome} outcome */
             const settle = (outcome) => {
-                signal.onabort = null;
+                offAbort();
                 if (this.#onLiveOutcome === settle) {
                     this.#onLiveOutcome = undefined;
                 }
@@ -83,10 +85,6 @@ export class SessionOutcomeQueue {
                 resolve(outcome);
             };
             this.#onLiveOutcome = settle;
-            signal.onabort = onAbort;
-            if (signal.aborted) {
-                onAbort();
-            }
         });
     }
 }
@@ -311,7 +309,7 @@ export async function executeGateResolutions({
         (resolvedDescendantOnly && !["queued", "running", "parked"].includes(boundLifecycle))
         || getPendingGates().length > 0
     ) {
-        await new Promise((r) => setTimeout(r));
+        await nextTask();
         await getOutboundPostChain();
         await drainNotifications();
         if (gatesChanged && !updates.resuming) {

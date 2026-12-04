@@ -1,12 +1,10 @@
-import { DEFAULT_SESSION_NAME, directoryPath, nextSequentialName } from "../src/directory-addresses.js";
+import { DEFAULT_SESSION_NAME, directoryPath } from "../src/directory-addresses.js";
 import renderInPageError from "./error-view.js";
 import describeFailure from "./failure.js";
 import managementAction from "./management-action.js";
+import { isPageDeparture, visitSignal } from "./page-lifetime.js";
 import { orderByReply } from "./session-selection.js";
-import { parseWorkspaceList } from "./workspace-records.js";
-
-/** @param {unknown} value @returns {value is Record<string, unknown>} */
-const isRecord = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+import { allocateSequentialResource, isRecord, parseWorkspaceList } from "./workspace-records.js";
 
 /**
  * {§web-arrival} Resolve `/` over `/acp`:
@@ -16,8 +14,7 @@ const isRecord = (value) => typeof value === "object" && value !== null && !Arra
  * @param {HTMLElement} main
  */
 export default async function resolveArrival(main) {
-    const controller = new AbortController();
-    const { signal } = controller;
+    const signal = visitSignal();
     try {
         const overview = await managementAction("session/list", {
             archived: "exclude",
@@ -103,57 +100,44 @@ export default async function resolveArrival(main) {
             }
         } else {
             const seenWorkspaces = new Set(listedWorkspaces.map(({ name }) => name));
-            /** @type {unknown} */
-            let createdWs = null;
-            for (let attempt = 0; attempt < 8; attempt += 1) {
-                const candidate = nextSequentialName("workspace", seenWorkspaces);
-                try {
-                    createdWs = await managementAction("workspace.create", { name: candidate, projectRoot: null }, "", signal, { returnTo: "/" });
-                    break;
-                } catch (error) {
-                    if (Reflect.get(Object(error), "status") === 409 && attempt < 7) {
-                        seenWorkspaces.add(candidate);
-                        continue;
-                    }
-                    throw error;
-                }
-            }
+            const allocatedWs = await allocateSequentialResource(
+                "workspace",
+                seenWorkspaces,
+                (candidate) => managementAction("workspace.create", { name: candidate, projectRoot: null }, "", signal, { returnTo: "/" }),
+            );
+            const createdWs = allocatedWs.result;
             wsName = isRecord(createdWs) && typeof createdWs.workspaceName === "string" && createdWs.workspaceName !== ""
                 ? createdWs.workspaceName
-                : "workspace1";
+                : allocatedWs.name;
         }
 
-        /** @type {unknown} */
-        let createdSession = null;
-        for (let attempt = 0; attempt < 8; attempt += 1) {
-            const candidate = seenSessions.size === 0 && attempt === 0
-                ? DEFAULT_SESSION_NAME
-                : nextSequentialName("session", seenSessions);
-            try {
-                createdSession = await managementAction("session/new", {
-                    _meta: { plurnk: { workspace: wsName, sessionName: candidate } },
-                }, "", signal, { returnTo: "/" });
-                break;
-            } catch (error) {
-                if (Reflect.get(Object(error), "status") === 409 && attempt < 7) {
-                    seenSessions.add(candidate);
-                    continue;
-                }
-                throw error;
-            }
-        }
+        const allocatedSession = await allocateSequentialResource(
+            "session",
+            seenSessions,
+            (candidate) => managementAction("session/new", {
+                _meta: { plurnk: { workspace: wsName, sessionName: candidate } },
+            }, "", signal, { returnTo: "/" }),
+            { preferDefaultFirst: true },
+        );
 
+        const createdSession = allocatedSession.result;
         const rawSessionId = isRecord(createdSession) && typeof createdSession.sessionId === "string"
             ? createdSession.sessionId
             : "";
         const freshName = rawSessionId.includes("#")
             ? (rawSessionId.split("#")[1] || DEFAULT_SESSION_NAME)
-            : DEFAULT_SESSION_NAME;
+            : allocatedSession.name;
         const loc = directoryPath({ kind: "session", workspace: wsName, session: freshName });
         if (loc === null) throw new Error("Starter session has no representable directory address.");
         location.replace(loc);
     } catch (error) {
-        if (signal.aborted || Reflect.get(Object(error), "status") === 401) return;
+        if (
+            signal.aborted
+            || isPageDeparture(error)
+            || Reflect.get(Object(error), "oidcRedirecting") === true
+        ) {
+            return;
+        }
         const { message, recovery } = await describeFailure(error);
         const status = typeof Reflect.get(Object(error), "status") === "number"
             ? /** @type {number} */ (Reflect.get(Object(error), "status"))

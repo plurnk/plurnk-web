@@ -4,13 +4,16 @@
 import { $, $$, on, the } from "on_the_money";
 import {
     directoryPath,
-    projectScopeBarState,
     resolveSettingsScope,
     scopeTargetHref,
     settingsPath,
     workbenchPaneHref,
 } from "../src/directory-addresses.js";
+import { createDeadline } from "./deadline.js";
 import { onDaemonPolicy } from "./endpoints.js";
+import describeFailure from "./failure.js";
+import { isPageDeparture } from "./page-lifetime.js";
+import { renderScopeBarDom } from "./workspace-records.js";
 import {
     createWorkspaceSettingsController,
     dispatchSettingsNotification,
@@ -135,8 +138,8 @@ export function createCompanionPane({
     let currentScopeOverride = null;
     /** @type {SettingsScope | null} */
     let currentEffectiveScope = null;
-    /** @type {AbortController | null} */
-    let sectionAbort = null;
+    /** @type {{ abort: () => void, cleanup: () => void } | null} */
+    let sectionLifetime = null;
     /** @type {Awaited<ReturnType<typeof createWorkspaceSettingsController>> | null} */
     let settingsController = null;
     let splitStep = readStoredSplitStep();
@@ -210,56 +213,19 @@ export function createCompanionPane({
         }
         const wsName = getWorkspaceName();
         const sessName = getSelectedSessionName();
-        const hasThreeScopes = THREE_SCOPE_SECTIONS.has(currentSection);
-        const projected = projectScopeBarState(currentSection, currentEffectiveScope, {
-            workspace: wsName || null,
-            session: sessName,
-        });
+        const showSess = THREE_SCOPE_SECTIONS.has(currentSection) && wsName !== "" && sessName !== null && sessName !== "";
+        const svcAvailable = isSettingsSectionAvailable(currentSection, { scope: "service", sessionName: sessName });
         scopeBar.hidden = false;
-        scopeBar.dataset.activeScope = currentEffectiveScope;
-        settingsHostEl.dataset.activeScope = currentEffectiveScope;
-
-        const svcLink = $(scopeBar, 'a[data-scope-link="service"]');
-        if (svcLink instanceof HTMLAnchorElement) {
-            const svcAvailable = isSettingsSectionAvailable(currentSection, { scope: "service", sessionName: sessName });
-            svcLink.hidden = !svcAvailable;
-            svcLink.href = projected.serviceHref;
-            if (projected.serviceCurrent) svcLink.setAttribute("aria-current", "true");
-            else svcLink.removeAttribute("aria-current");
-        }
-
-        const wsSegment = $(scopeBar, '[data-scope-segment="workspace"]');
-        const wsLink = $(scopeBar, 'a[data-scope-link="workspace"]');
-        if (wsSegment instanceof HTMLElement) {
-            wsSegment.dataset.scopeActive = currentEffectiveScope === "workspace" ? "true" : "false";
-        }
-        if (wsLink instanceof HTMLAnchorElement) {
-            wsLink.hidden = wsName === "";
-            wsLink.href = scopeTargetHref("workspace", currentSection, { workspace: wsName || null }) ?? "/settings/workspaces";
-            if (currentEffectiveScope === "workspace") wsLink.setAttribute("aria-current", "true");
-            else wsLink.removeAttribute("aria-current");
-            the(wsLink, {
-                "scope-workspace-glyph": getHasProjectRoot() ? "🗂️" : "☁️",
-                "scope-workspace-label": wsName,
-            });
-        }
-
-        const showSess = hasThreeScopes && wsName !== "" && sessName !== null && sessName !== "";
-        const sessSep = $(scopeBar, "[data-scope-session-sep]");
-        const sessSegment = $(scopeBar, '[data-scope-segment="session"]');
-        const sessLink = $(scopeBar, 'a[data-scope-link="session"]');
-        if (sessSep instanceof HTMLElement) sessSep.hidden = !showSess;
-        if (sessSegment instanceof HTMLElement) {
-            sessSegment.hidden = !showSess;
-            sessSegment.dataset.scopeActive = currentEffectiveScope === "session" ? "true" : "false";
-        }
-        if (sessLink instanceof HTMLAnchorElement && showSess) {
-            sessLink.hidden = false;
-            sessLink.href = scopeTargetHref("session", currentSection, { workspace: wsName, session: sessName }) ?? "/settings/sessions";
-            if (currentEffectiveScope === "session") sessLink.setAttribute("aria-current", "true");
-            else sessLink.removeAttribute("aria-current");
-            the(sessLink, { "scope-session-label": `#${sessName}` });
-        }
+        renderScopeBarDom(settingsHostEl, scopeBar, {
+            section: currentSection,
+            activeScope: currentEffectiveScope,
+            workspaceName: wsName,
+            sessionName: sessName,
+            workspaceGlyph: getHasProjectRoot() ? "🗂️" : "☁️",
+            showSessionOverride: showSess,
+            serviceAvailable: svcAvailable,
+            explicitScopeLinks: true,
+        });
     }
 
     /** @param {"push" | "replace" | "none"} mode */
@@ -365,8 +331,9 @@ export function createCompanionPane({
     }
 
     function teardownSection() {
-        sectionAbort?.abort();
-        sectionAbort = null;
+        sectionLifetime?.abort();
+        sectionLifetime?.cleanup();
+        sectionLifetime = null;
         settingsController = null;
         settingsHostEl = null;
     }
@@ -380,6 +347,7 @@ export function createCompanionPane({
         if (!DOCKABLE_SECTIONS.has(section)) return;
         const resolvedScope = resolveEffectiveScope(section, scope);
         if (!isCompanionViewportWide()) {
+            if (!(settingsController?.canDiscardUnsavedChanges() ?? true)) return;
             const wsName = getWorkspaceName() || null;
             const sessName = getSelectedSessionName();
             const extra = section === "members" && file ? { file } : undefined;
@@ -390,7 +358,6 @@ export function createCompanionPane({
             return;
         }
 
-        // Fast path: already mounted on the same section + scope -> update file in-place!
         if (currentSection === section && currentEffectiveScope === resolvedScope && settingsController !== null && paneEl !== null) {
             the(document.body, "companion-open", "true");
             onStateChange?.(true);
@@ -409,6 +376,8 @@ export function createCompanionPane({
             }
             return;
         }
+
+        if (!(settingsController?.canDiscardUnsavedChanges() ?? true)) return;
 
         const seq = ++mountSeq;
         teardownSection();
@@ -436,58 +405,79 @@ export function createCompanionPane({
         syncDockedScopeBar();
 
         const localAbort = new AbortController();
-        sectionAbort = localAbort;
-        const combinedSignal = AbortSignal.any([signal, localAbort.signal]);
+        const combined = createDeadline([signal, localAbort.signal]);
+        sectionLifetime = {
+            abort: () => localAbort.abort(),
+            cleanup: () => combined.cleanup(),
+        };
 
-        const controller = await createWorkspaceSettingsController(settingsHost, () => {
-            const eff = currentEffectiveScope;
-            if (eff === "service") {
-                return {
-                    workspaceId: 0,
-                    workspaceName: "",
-                    sessionName: null,
-                    hasProjectRoot: null,
-                    signal: combinedSignal,
-                };
-            }
-            if (eff === "workspace") {
+        try {
+            const controller = await createWorkspaceSettingsController(settingsHost, () => {
+                const eff = currentEffectiveScope;
+                if (eff === "service") {
+                    return {
+                        workspaceId: 0,
+                        workspaceName: "",
+                        sessionName: null,
+                        hasProjectRoot: null,
+                        signal: combined.signal,
+                    };
+                }
+                if (eff === "workspace") {
+                    return {
+                        workspaceId: getWorkspaceId(),
+                        workspaceName: getWorkspaceName(),
+                        sessionName: null,
+                        hasProjectRoot: getHasProjectRoot(),
+                        signal: combined.signal,
+                    };
+                }
                 return {
                     workspaceId: getWorkspaceId(),
                     workspaceName: getWorkspaceName(),
-                    sessionName: null,
+                    sessionName: getSelectedSessionName(),
                     hasProjectRoot: getHasProjectRoot(),
-                    signal: combinedSignal,
+                    signal: combined.signal,
                 };
+            }, {
+                activeSection: section,
+                initialFile: currentFile ?? "",
+                initialLoading: true,
+                onFileChange(nextFile) {
+                    if (seq !== mountSeq || currentSection !== "members") return;
+                    currentFile = nextFile;
+                    syncExpandLink();
+                    syncUrl("replace");
+                },
+                onClose() {
+                    close({ updateHistory: "push" });
+                },
+                onNavigateWorkbenchSession,
+            });
+            if (seq !== mountSeq || combined.signal.aborted) return;
+            settingsController = controller;
+            controller.open();
+        } catch (error) {
+            if (seq !== mountSeq || combined.signal.aborted || isPageDeparture(error)) return;
+            the(settingsHost, "ws-settings-loading", null);
+            const { message, recovery } = await describeFailure(error);
+            the(settingsHost, {
+                "ws-settings-message": message,
+                "ws-settings-recovery": recovery,
+            });
+            const feedbackBox = $(settingsHost, "[data-settings-feedback]");
+            if (feedbackBox instanceof HTMLElement) {
+                feedbackBox.dataset.feedbackLevel = "error";
+                feedbackBox.hidden = false;
+                feedbackBox.setAttribute("role", "alert");
+                feedbackBox.setAttribute("aria-live", "assertive");
             }
-            return {
-                workspaceId: getWorkspaceId(),
-                workspaceName: getWorkspaceName(),
-                sessionName: getSelectedSessionName(),
-                hasProjectRoot: getHasProjectRoot(),
-                signal: combinedSignal,
-            };
-        }, {
-            activeSection: section,
-            initialFile: currentFile ?? "",
-            initialLoading: true,
-            onFileChange(nextFile) {
-                if (seq !== mountSeq || currentSection !== "members") return;
-                currentFile = nextFile;
-                syncExpandLink();
-                syncUrl("replace");
-            },
-            onClose() {
-                close({ updateHistory: "push" });
-            },
-            onNavigateWorkbenchSession,
-        });
-        if (seq !== mountSeq || combinedSignal.aborted) return;
-        settingsController = controller;
-        controller.open();
+        }
     }
 
-    /** @param {{ readonly updateHistory?: "push" | "replace" | "none" }} [options] */
-    function close({ updateHistory = "push" } = {}) {
+    /** @param {{ readonly updateHistory?: "push" | "replace" | "none", readonly force?: boolean }} [options] */
+    function close({ updateHistory = "push", force = false } = {}) {
+        if (!force && !(settingsController?.canDiscardUnsavedChanges() ?? true)) return false;
         mountSeq += 1;
         teardownSection();
         currentSection = null;
@@ -506,6 +496,7 @@ export function createCompanionPane({
             paneEl = null;
         }
         syncUrl(updateHistory);
+        return true;
     }
 
     /** @param {string} section */
@@ -517,7 +508,7 @@ export function createCompanionPane({
         void open(section, { updateHistory: "push" });
     }
 
-    /** Forward live Watch SSE envelopes from the workbench subscription into the docked controller. @param {Record<string, unknown>} raw */
+    /** @param {Record<string, unknown>} raw */
     function notify(raw) {
         if (settingsController === null) return;
         dispatchSettingsNotification(raw, {
@@ -539,7 +530,7 @@ export function createCompanionPane({
     const offPopstate = on.target(window, "popstate", () => {
         const parsed = parseCompanionQuery(location.search);
         if (parsed === null) {
-            if (currentSection !== null) close({ updateHistory: "none" });
+            if (currentSection !== null) close({ updateHistory: "none", force: true });
         } else {
             void open(parsed.pane, { file: parsed.file, scope: parsed.scope, updateHistory: "none" });
         }
@@ -548,10 +539,9 @@ export function createCompanionPane({
     on.target(signal, "abort", () => {
         offPolicy();
         offPopstate();
-        close({ updateHistory: "none" });
+        close({ updateHistory: "none", force: true });
     });
 
-    /** Sync expand link, scope bar, and session-sensitive docked sections when the active workbench session changes. */
     function syncSession() {
         if (currentSection !== null) {
             currentEffectiveScope = resolveEffectiveScope(currentSection, currentScopeOverride);

@@ -30,8 +30,9 @@ Browser and installable PWA client for **Plurnk Service** ([`@plurnk/plurnk-serv
 npm ci --no-audit --no-fund
 npm run dev                                        # standalone Vite frontend server
 npm run build                                      # compile production assets into dist/
-npm test                                           # spec-check, lint, OTM contracts, Chromium/Firefox/WebKit suites
-npm run test:candidate -- /path/to/packed-packages # clean-clone packed-tarball + PTY/Playwright gate
+npm test                                           # spec-check, lint, OTM contracts, pure + SDK unit suites
+npm run test:intg                                  # Chromium/Firefox/WebKit journeys on real plurnk-service daemons
+npm run test:candidate -- /path/to/packed-packages # clean-clone packed-tarball + intg + PTY/Playwright gate
 ```
 
 To serve live `web/` and `src/documents.js` edits directly from a running development daemon without manual builds or daemon restarts, preload `./scripts/dev-loader.mjs`:

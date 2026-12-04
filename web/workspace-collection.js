@@ -1,4 +1,5 @@
 import { $, on, the } from "on_the_money";
+import { createDeadline } from "./deadline.js";
 import { isRecord } from "./session-translator.js";
 
 export const COLLECTION_PAGE_SIZE = 10;
@@ -428,7 +429,7 @@ export function mountMembersLivePreview(form, { invokeWithSignal, signal }) {
     async function runPreview(token) {
         activeLookup?.abort();
         const controller = activeLookup = new AbortController();
-        const combinedSignal = AbortSignal.any([signal, controller.signal]);
+        const deadline = createDeadline([signal, controller.signal]);
         the(previewBox, {
             "members-preview-state": "loading",
             "members-preview-summary": `Previewing ${token}…`,
@@ -437,8 +438,8 @@ export function mountMembersLivePreview(form, { invokeWithSignal, signal }) {
             const res = await invokeWithSignal("workspace.members.discover", {
                 query: token,
                 limit: COLLECTION_PAGE_SIZE,
-            }, combinedSignal);
-            combinedSignal.throwIfAborted();
+            }, deadline.signal);
+            deadline.signal.throwIfAborted();
             const model = formatMembersPreview(res);
             the(previewBox, {
                 "members-preview-state": model.state,
@@ -447,13 +448,15 @@ export function mountMembersLivePreview(form, { invokeWithSignal, signal }) {
             $.cloneEach(listEl, "#members-preview-path", model.files, (li, filePath) => {
                 the(li, { "preview-path": filePath });
             });
-        } catch {
+        } catch (error) {
             if (controller.signal.aborted || signal.aborted) return;
             the(previewBox, {
                 "members-preview-state": "empty",
-                "members-preview-summary": "",
+                "members-preview-summary": error instanceof Error && error.message ? error.message : "Preview unavailable.",
             });
             $.cloneEach(listEl, "#members-preview-path", [], () => {});
+        } finally {
+            deadline.cleanup();
         }
     }
 

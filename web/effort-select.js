@@ -1,4 +1,5 @@
 import { $, the } from "on_the_money";
+import { createDeadline } from "./deadline.js";
 
 /** @typedef {ReturnType<typeof import("./session-models.js").createModelSearchCache>} ModelSearchCache */
 
@@ -94,10 +95,11 @@ export function createModelEffortSync({ getSelect, getCache, getSelectedModel, g
         }
         const cache = getCache();
         const entry = cache?.getCachedEfforts(trimmed);
+        const effectiveDefault = entry?.defaultEffort || knownDefaultEffort || "";
         const resolved = populateEffortSelect(
             select,
             entry?.efforts ?? [],
-            entry?.defaultEffort ?? "",
+            effectiveDefault,
             preferredEffort,
             { optionalLabel },
         );
@@ -105,8 +107,8 @@ export function createModelEffortSync({ getSelect, getCache, getSelectedModel, g
             abort();
             const req = activeLookup = new AbortController();
             const parentSignal = getSignal();
-            const lookupSignal = AbortSignal.any([parentSignal, req.signal]);
-            void cache.resolveEfforts(trimmed, lookupSignal).then((fetched) => {
+            const deadline = createDeadline([parentSignal, req.signal]);
+            void cache.resolveEfforts(trimmed, deadline.signal).then((fetched) => {
                 if (req.signal.aborted || parentSignal.aborted) return;
                 const liveSelect = getSelect();
                 if (!(liveSelect instanceof HTMLSelectElement)) return;
@@ -115,12 +117,14 @@ export function createModelEffortSync({ getSelect, getCache, getSelectedModel, g
                     populateEffortSelect(
                         liveSelect,
                         fetched.efforts,
-                        fetched.defaultEffort,
+                        fetched.defaultEffort || effectiveDefault,
                         liveSelect.value || preferredEffort,
                         { optionalLabel },
                     );
                 }
-            }).catch(() => {});
+            }).catch(() => {}).finally(() => {
+                deadline.cleanup();
+            });
         }
         return resolved;
     }

@@ -20,7 +20,7 @@ export { extractGuidedFields, parseRuleToTimingState, synthesizeScheduleRule };
  * @param {HTMLElement} panel
  * @param {{
  *   getContext: () => { readonly workspaceId: number, readonly workspaceName: string, readonly sessionName: string | null, readonly signal: AbortSignal },
- *   invoke: (kind: string, params?: Record<string, unknown>, opts?: { requireSession?: boolean }) => Promise<unknown>,
+ *   invoke: (kind: string, params?: Record<string, unknown>, opts?: { requireSession?: boolean, signal?: AbortSignal }) => Promise<unknown>,
  *   invokeForSession: (kind: string, params: Record<string, unknown>, sessionName: string, signal?: AbortSignal) => Promise<unknown>,
  *   runMutation: (work: (signal: AbortSignal) => Promise<string>) => Promise<void>,
  *   setFeedback: (busy: boolean, message?: string, recovery?: string, level?: "idle" | "info" | "success" | "warning" | "error") => void,
@@ -329,6 +329,7 @@ export function mountSchedulePanel(panel, host) {
 
     on(form, "submit", "form", (event) => {
         event.preventDefault();
+        preview.dispose();
         targetCombobox?.close();
         stepList.closeComboboxes();
         let built;

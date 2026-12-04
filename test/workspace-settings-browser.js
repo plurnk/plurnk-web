@@ -4,8 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium } from "playwright";
 import { directoryPath } from "../src/directory-addresses.js";
-import SessionAgent from "../web/session-agent.js";
 import browserDiagnostics from "./browser-diagnostics.js";
+import createDaemonTestAgent from "./daemon-action.js";
 import { launchBrowser } from "./engines.js";
 import verifyPageShell from "./page-shell.js";
 import { acquireSharedDaemon, onAcpSent } from "./session-input.js";
@@ -15,7 +15,7 @@ import { acquireSharedDaemon, onAcpSent } from "./session-input.js";
  * @param {string} [sessionId]
  */
 function createAgent(base, sessionId) {
-    return new SessionAgent({ url: new URL("/acp", base).href, ...(sessionId ? { sessionId } : {}), headers: {} });
+    return createDaemonTestAgent({ url: new URL("/acp", base).href, ...(sessionId ? { sessionId } : {}), headers: {} });
 }
 
 // {§web-workspace-settings} End-to-end verification of workspace and session settings against a real packed daemon on zero-session workspace and live Session pages.

@@ -32,6 +32,7 @@ async function fixture(t, overrides = {}, { requireAuth = false } = {}) {
     });
     t.after(async () => {
         await module.close();
+        server.closeAllConnections();
         await new Promise((resolve) => server.close(resolve));
         assert.deepEqual(errors, [], "unexpected handler failures");
     });
@@ -294,7 +295,10 @@ test("{§web-route-settlement} compiler cleanup failure still drains in-flight b
         registerHttpRoute(_prefix, serve) { handler = serve; },
     });
     const server = createServer((req, res) => { void handler(req, res); });
-    t.after(() => new Promise((resolve) => server.close(resolve)));
+    t.after(() => new Promise((resolve) => {
+        server.close(resolve);
+        server.closeAllConnections();
+    }));
     server.listen(0, "127.0.0.1");
     await once(server, "listening");
     const base = `http://127.0.0.1:${server.address().port}`;

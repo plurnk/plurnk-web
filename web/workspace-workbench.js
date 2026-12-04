@@ -7,6 +7,7 @@ import renderInPageError from "./error-view.js";
 import describeFailure from "./failure.js";
 import managementAction from "./management-action.js";
 import { hasActiveOidcGrant, onOidcGrantChange } from "./oidc.js";
+import { isPageDeparture, onPageSuspend } from "./page-lifetime.js";
 import { subscribeWorkspaceNotifications } from "./workspace-notifications.js";
 import { parseWorkspaceList } from "./workspace-records.js";
 import {
@@ -55,11 +56,12 @@ export default async function observeWorkspaceWorkbench(tabs) {
     }
 
     const pageLifetime = new AbortController();
-    on.target(window, "pagehide", (event) => {
-        if (!(event instanceof PageTransitionEvent) || !event.persisted) {
+    const offSuspend = onPageSuspend((persisted) => {
+        if (!persisted) {
             pageLifetime.abort();
         }
     });
+    on.target(pageLifetime.signal, "abort", offSuspend);
 
     let workspaceId = 0;
     let currentWorkspaceName = initialMain.dataset.requestedWorkspace
@@ -431,11 +433,14 @@ export default async function observeWorkspaceWorkbench(tabs) {
                 workbenchUi.reconcileTabs();
             }
         } catch (error) {
-            if (pageLifetime.signal.aborted) return;
-            button.disabled = false;
-            button.removeAttribute("aria-busy");
+            if (pageLifetime.signal.aborted || isPageDeparture(error)) return;
             const { message, recovery } = await describeFailure(error);
             showWorkbenchError(`Could not archive #${targetSession}`, [message, recovery].filter(Boolean).join("\n\n"));
+        } finally {
+            if (button.isConnected) {
+                button.disabled = false;
+                button.removeAttribute("aria-busy");
+            }
         }
     }
 
@@ -665,7 +670,13 @@ export default async function observeWorkspaceWorkbench(tabs) {
         await loadWorkbenchSessionsFromAcp(currentWorkspaceName, pageLifetime.signal, sessionsById);
         if (pageLifetime.signal.aborted) return;
     } catch (error) {
-        if (pageLifetime.signal.aborted || Reflect.get(Object(error), "status") === 401) return;
+        if (
+            pageLifetime.signal.aborted
+            || isPageDeparture(error)
+            || Reflect.get(Object(error), "oidcRedirecting") === true
+        ) {
+            return;
+        }
         const status = typeof Reflect.get(Object(error), "status") === "number"
             ? /** @type {number} */ (Reflect.get(Object(error), "status"))
             : 502;

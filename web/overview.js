@@ -1,8 +1,11 @@
 import { $, on, the } from "on_the_money";
 import { directoryPath } from "../src/directory-addresses.js";
+import { createDeadline } from "./deadline.js";
+import describeFailure from "./failure.js";
 import managementAction from "./management-action.js";
 import { createOverviewRenderer } from "./overview-render.js";
 import { createOverviewStore, isRecord } from "./overview-state.js";
+import { isPageDeparture, onPageResume, onPageSuspend } from "./page-lifetime.js";
 import { subscribeWorkspaceNotifications } from "./workspace-notifications.js";
 
 /**
@@ -13,14 +16,17 @@ import { subscribeWorkspaceNotifications } from "./workspace-notifications.js";
  *   readonly connectionTarget?: HTMLElement,
  *   readonly contextWorkspace?: string,
  *   readonly contextSession?: string | null,
+ *   readonly onReady?: () => void,
  * }} [options]
  */
 export default function observeOverview(panel, {
     connectionTarget = panel,
     contextWorkspace = "",
     contextSession = null,
+    onReady,
 } = {}) {
     const workspacesOutlet = $(panel, "#search-workspaces") ?? panel;
+    const settingsArticle = panel.closest("#workspace-settings");
     const controlsForm = $(panel, "#search-controls");
     const searchInput = controlsForm ? $(controlsForm, "input[data-overview-search]") : null;
     const suggestionsList = controlsForm ? $(controlsForm, "#search-suggestions") : null;
@@ -36,6 +42,33 @@ export default function observeOverview(panel, {
     /** @type {unknown[]} */
     const inFlightNotifications = [];
     let disposed = false;
+    let readyNotified = false;
+
+    const notifyReadyOnce = () => {
+        if (readyNotified) return;
+        readyNotified = true;
+        onReady?.();
+    };
+
+    /**
+     * @param {string} message
+     * @param {string} [recovery]
+     */
+    function reportSearchFeedback(message, recovery = "") {
+        if (!(settingsArticle instanceof HTMLElement)) return;
+        const hasText = message.length > 0 || recovery.length > 0;
+        the(settingsArticle, {
+            "ws-settings-message": message,
+            "ws-settings-recovery": recovery,
+        });
+        const feedbackBox = $(settingsArticle, "[data-settings-feedback]");
+        if (feedbackBox instanceof HTMLElement) {
+            feedbackBox.dataset.feedbackLevel = hasText ? "error" : "idle";
+            feedbackBox.hidden = !hasText;
+            feedbackBox.setAttribute("role", hasText ? "alert" : "status");
+            feedbackBox.setAttribute("aria-live", hasText ? "assertive" : "polite");
+        }
+    }
 
     const SEARCH_DEBOUNCE_MS = 180;
     function clearSearchDebounce() {
@@ -87,14 +120,14 @@ export default function observeOverview(panel, {
         inFlightNotifications.length = 0;
         const controller = new AbortController();
         searchAbort = controller;
-        const signal = AbortSignal.any([resources.signal, controller.signal]);
+        const deadline = createDeadline([resources.signal, controller.signal]);
         try {
             const loaded = await store.fetchSnapshot({
                 filterQuery,
                 filterWorkspace,
                 filterStatus,
                 filterKind,
-                signal,
+                signal: deadline.signal,
                 isDisposed: () => disposed,
                 takeBufferedNotifications: () => {
                     const buffered = inFlightNotifications.splice(0);
@@ -104,11 +137,24 @@ export default function observeOverview(panel, {
                 onResync: () => { void fetchAcpSearch(); },
             });
             if (loaded) {
+                reportSearchFeedback("");
                 renderer.reconcileDom(store, currentFilters());
             }
+            notifyReadyOnce();
         } catch (error) {
-            if (error instanceof DOMException && error.name === "AbortError") return;
+            if (
+                controller.signal.aborted
+                || resources.signal.aborted
+                || isPageDeparture(error)
+                || Reflect.get(Object(error), "oidcRedirecting") === true
+            ) {
+                return;
+            }
+            notifyReadyOnce();
+            const { message, recovery } = await describeFailure(error);
+            reportSearchFeedback(message, recovery);
         } finally {
+            deadline.cleanup();
             if (searchAbort === controller) searchAbort = null;
         }
     }
@@ -124,7 +170,12 @@ export default function observeOverview(panel, {
         const sessName = String(data.get("session") ?? "").trim();
         if (!wsName) return;
         const wsEntry = [...store.workspacesById.values()].find(({ name }) => name === wsName);
+        const submitBtn = $(form, 'button[type="submit"], button:not([type])');
         unarchiveBusy = true;
+        if (submitBtn instanceof HTMLButtonElement) {
+            submitBtn.disabled = true;
+            submitBtn.setAttribute("aria-busy", "true");
+        }
         void (async () => {
             try {
                 if (kind === "workspace") {
@@ -156,8 +207,16 @@ export default function observeOverview(panel, {
                     );
                     location.assign(directoryPath({ kind: "session", workspace: wsName, session: sessName }) ?? "/settings/search");
                 }
+            } catch (error) {
+                if (resources.signal.aborted || isPageDeparture(error)) return;
+                const { message, recovery } = await describeFailure(error);
+                reportSearchFeedback(message, recovery);
             } finally {
                 unarchiveBusy = false;
+                if (submitBtn instanceof HTMLButtonElement && submitBtn.isConnected) {
+                    submitBtn.disabled = false;
+                    submitBtn.removeAttribute("aria-busy");
+                }
             }
         })();
     });
@@ -235,26 +294,26 @@ export default function observeOverview(panel, {
                             searchAbort = null;
                             inFlightNotifications.length = 0;
                         }
+                        notifyReadyOnce();
                     },
                 })
             ) {
+                reportSearchFeedback("");
                 renderer.reconcileDom(store, currentFilters());
             }
         },
     });
 
-    const offPageHide = on.target(window, "pagehide", () => {
+    const offSuspend = onPageSuspend(() => {
         if (disposed) return;
         clearSearchDebounce();
         searchAbort?.abort();
         resources.abort();
     });
-    const offPageShow = on.target(window, "pageshow", (event) => {
+    const offResume = onPageResume(() => {
         if (disposed) return;
-        if (event instanceof PageTransitionEvent && event.persisted) {
-            resources = new AbortController();
-            void fetchAcpSearch();
-        }
+        resources = new AbortController();
+        void fetchAcpSearch();
     });
 
     return {
@@ -262,8 +321,8 @@ export default function observeOverview(panel, {
             if (disposed) return;
             disposed = true;
             clearSearchDebounce();
-            offPageHide();
-            offPageShow();
+            offSuspend();
+            offResume();
             notifications.unsubscribe();
             searchAbort?.abort();
             resources.abort();

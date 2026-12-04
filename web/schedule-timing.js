@@ -353,7 +353,7 @@ export function syncScheduleFormAttributes(form, editingAlias) {
  * @param {HTMLFormElement} form
  * @param {{
  *   getContext: () => { readonly workspaceId: number, readonly signal: AbortSignal },
- *   invoke: (kind: string, params?: Record<string, unknown>) => Promise<unknown>,
+ *   invoke: (kind: string, params?: Record<string, unknown>, opts?: { requireSession?: boolean, signal?: AbortSignal }) => Promise<unknown>,
  * }} host
  */
 export function createSchedulePreviewController(form, host) {
@@ -397,7 +397,7 @@ export function createSchedulePreviewController(form, host) {
             const req = previewAbort = new AbortController();
             the(form, "schedule-preview", `Previewing ${rule}…`);
             try {
-                const res = await host.invoke("workspace.schedule.discover", { rule });
+                const res = await host.invoke("workspace.schedule.discover", { rule }, { signal: req.signal });
                 if (req.signal.aborted || ctx.signal.aborted) return;
                 const candidates = isRecord(res) && Array.isArray(res.candidates) ? res.candidates : [];
                 const first = candidates.find(isRecord);

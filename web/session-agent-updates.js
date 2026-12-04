@@ -1,3 +1,5 @@
+import { on } from "on_the_money";
+import { abortReasonAsError, nextTask } from "./deadline.js";
 import {
     SessionGateBook,
     syncDescendantGatesInState,
@@ -189,12 +191,15 @@ export class SessionUpdateTracker {
         this.gates.coalesceTimer = setTimeout(() => {
             this.gates.coalesceTimer = undefined;
             void this.#host.getNotificationChain().then(async () => {
-                if (this.#host.isConnAborted()) return;
+                if (this.#host.isConnAborted()) {
+                    this.gates.flushSettled();
+                    return;
+                }
                 this.syncPendingGates();
                 if (!this.resuming) {
                     await this.#host.getSubscriber().onStateChanged?.({ state: this.#host.getState() });
                 }
-                this.gates.onSettled?.();
+                this.gates.flushSettled();
                 const held = this.gates.heldIds;
                 const pendingGates = this.#host.getPendingGates();
                 const currentIds = pendingGates.map(({ id }) => id);
@@ -211,10 +216,11 @@ export class SessionUpdateTracker {
     async awaitGateCoalesce() {
         if (this.gates.coalesceTimer === undefined) return;
         await new Promise((r) => {
-            this.gates.onSettled = () => {
-                this.gates.onSettled = undefined;
+            const waiter = () => {
+                this.gates.settledWaiters.delete(waiter);
                 r(undefined);
             };
+            this.gates.settledWaiters.add(waiter);
         });
     }
 
@@ -232,7 +238,7 @@ export class SessionUpdateTracker {
         if (this.#host.isConnAborted()) {
             return;
         }
-        setTimeout(() => {
+        void nextTask().then(() => {
             void this.#host.getNotificationChain().then(async () => {
                 if (this.#host.isConnAborted() || this.#host.getStreamProblem() !== undefined) return;
                 if (changed && !this.resuming) {
@@ -262,25 +268,28 @@ export class SessionUpdateTracker {
      * @param {AbortSignal} signal
      */
     registerGateRequest(method, entry, signal) {
+        if (signal.aborted) {
+            return Promise.reject(abortReasonAsError(signal));
+        }
         this.gates.allPending.push(entry);
         this.syncPendingGates();
         return new Promise((resolve, reject) => {
+            const onCancel = () => {
+                this.cancelGateById(entry.id);
+                reject(abortReasonAsError(signal));
+            };
+            const offAbort = on.target(signal, "abort", onCancel, { once: true });
             this.gates.resolvers.set(entry.id, {
                 method,
                 resolve: (res) => {
-                    signal.onabort = null;
+                    offAbort();
                     resolve(/** @type {never} */ (res));
                 },
                 reject: (err) => {
-                    signal.onabort = null;
+                    offAbort();
                     reject(err);
                 },
             });
-            const onCancel = () => {
-                this.cancelGateById(entry.id);
-                reject(new DOMException("The operation was aborted.", "AbortError"));
-            };
-            signal.onabort = onCancel;
             this.scheduleGateCoalesce();
         });
     }

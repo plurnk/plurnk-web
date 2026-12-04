@@ -1,5 +1,11 @@
-import { $, on } from "on_the_money";
-import { DEFAULT_SESSION_NAME, directoryPath, nextSequentialName } from "../src/directory-addresses.js";
+import { $, on, the } from "on_the_money";
+import {
+    DEFAULT_SESSION_NAME,
+    directoryPath,
+    nextSequentialName,
+    projectScopeBarState,
+    scopeTargetHref,
+} from "../src/directory-addresses.js";
 import { syncProjectFolderField } from "./dialogs.js";
 import { daemonPolicy, onDaemonPolicy } from "./endpoints.js";
 import managementAction from "./management-action.js";
@@ -28,6 +34,21 @@ export const isRecord = (value) => typeof value === "object" && value !== null &
  */
 
 /**
+ * @typedef {{
+ *   readonly id: number,
+ *   readonly name: string,
+ *   readonly title: string | null,
+ *   readonly kind: "root" | "work" | "fork",
+ *   readonly lifecycle: string,
+ *   readonly parentName: string | null,
+ *   readonly parentOrigin: string | null,
+ *   readonly archived: boolean,
+ * }} SessionDirectoryRow
+ */
+
+const MAX_SEQUENTIAL_ATTEMPTS = 8;
+
+/**
  * Normalize a `workspace.list` `/acp` response into `WorkspaceSummary[]`.
  * @param {unknown} raw
  * @returns {WorkspaceSummary[]}
@@ -50,6 +71,175 @@ export function parseWorkspaceList(raw) {
         });
     }
     return out;
+}
+
+/**
+ * Normalize a `workspace.sessions` `/acp` response into sorted model `SessionDirectoryRow[]`
+ * plus the complete set of occupied session names (across all origins).
+ * @param {unknown} raw
+ * @returns {{ readonly sessions: SessionDirectoryRow[], readonly knownNames: Set<string> }}
+ */
+export function parseWorkspaceSessions(raw) {
+    const rawRows = isRecord(raw) && Array.isArray(raw.sessions) ? raw.sessions : [];
+    /** @type {Map<number, Record<string, unknown>>} */
+    const rowById = new Map();
+    /** @type {Set<string>} */
+    const knownNames = new Set();
+    for (const row of rawRows) {
+        if (isRecord(row) && typeof row.id === "number") {
+            rowById.set(row.id, row);
+            if (typeof row.name === "string") knownNames.add(row.name);
+        }
+    }
+    /** @type {SessionDirectoryRow[]} */
+    const nextSessions = [];
+    for (const row of rawRows) {
+        if (!isRecord(row) || typeof row.id !== "number" || typeof row.name !== "string") continue;
+        if (row.origin !== "model") continue;
+        const parentId = typeof row.parentSessionId === "number" ? row.parentSessionId : null;
+        const parentRow = parentId !== null ? rowById.get(parentId) : undefined;
+        const rawKind = row.kind === "root" || row.kind === "work" || row.kind === "fork"
+            ? row.kind
+            : (parentId === null ? "root" : "work");
+        nextSessions.push({
+            id: row.id,
+            name: row.name,
+            title: typeof row.title === "string" && row.title.trim() !== "" ? row.title.trim() : null,
+            kind: rawKind,
+            lifecycle: typeof row.lifecycle === "string" ? row.lifecycle : "idle",
+            parentName: isRecord(parentRow) && typeof parentRow.name === "string" ? parentRow.name : null,
+            parentOrigin: isRecord(parentRow) && typeof parentRow.origin === "string" ? parentRow.origin : null,
+            archived: row.archivedAt !== null && row.archivedAt !== undefined,
+        });
+    }
+    return {
+        sessions: nextSessions.toSorted((a, b) => b.id - a.id),
+        knownNames,
+    };
+}
+
+/**
+ * Allocate a sequentially named `workspace` or `session`, retrying up to 8 times on HTTP `409` name collisions.
+ *
+ * @template T
+ * @param {"workspace" | "session"} kind
+ * @param {Set<string>} seenNames
+ * @param {(candidate: string) => Promise<T>} attemptCreate
+ * @param {{ preferDefaultFirst?: boolean }} [options]
+ * @returns {Promise<{ readonly name: string, readonly result: T }>}
+ */
+export async function allocateSequentialResource(kind, seenNames, attemptCreate, options = {}) {
+    for (let attempt = 0; attempt < MAX_SEQUENTIAL_ATTEMPTS; attempt += 1) {
+        const candidate = kind === "session" && options.preferDefaultFirst === true && seenNames.size === 0 && attempt === 0
+            ? DEFAULT_SESSION_NAME
+            : nextSequentialName(kind, seenNames);
+        try {
+            const result = await attemptCreate(candidate);
+            return { name: candidate, result };
+        } catch (error) {
+            if (Reflect.get(Object(error), "status") === 409 && attempt < MAX_SEQUENTIAL_ATTEMPTS - 1) {
+                seenNames.add(candidate);
+                continue;
+            }
+            throw error;
+        }
+    }
+    throw new Error(`Could not allocate sequential ${kind} name.`);
+}
+
+/**
+ * Shared DOM projection for `<nav data-service-scope-bar>` across `/settings/<section>` and `#companion-pane`.
+ *
+ * @param {HTMLElement} hostEl
+ * @param {HTMLElement} scopeBar
+ * @param {{
+ *   readonly section: string,
+ *   readonly activeScope: import("../src/directory-addresses.js").SettingsScope,
+ *   readonly workspaceName: string,
+ *   readonly sessionName: string | null,
+ *   readonly openCreate?: boolean,
+ *   readonly workspaceGlyph?: string,
+ *   readonly showSessionOverride?: boolean,
+ *   readonly serviceAvailable?: boolean,
+ *   readonly explicitScopeLinks?: boolean,
+ * }} state
+ */
+export function renderScopeBarDom(hostEl, scopeBar, {
+    section,
+    activeScope,
+    workspaceName,
+    sessionName,
+    openCreate = false,
+    workspaceGlyph,
+    showSessionOverride,
+    serviceAvailable = true,
+    explicitScopeLinks = false,
+}) {
+    const projected = projectScopeBarState(section, activeScope, {
+        workspace: workspaceName || null,
+        session: sessionName,
+        openCreate,
+    });
+    scopeBar.dataset.activeScope = activeScope;
+    hostEl.dataset.activeScope = activeScope;
+
+    const svcLink = $(scopeBar, 'a[data-scope-link="service"]');
+    if (svcLink instanceof HTMLAnchorElement) {
+        svcLink.hidden = !serviceAvailable;
+        svcLink.href = projected.serviceHref;
+        if (projected.serviceCurrent) svcLink.setAttribute("aria-current", "true");
+        else svcLink.removeAttribute("aria-current");
+    }
+
+    const wsSegment = $(scopeBar, '[data-scope-segment="workspace"]');
+    const wsLink = $(scopeBar, 'a[data-scope-link="workspace"]');
+    const wsSelect = $(scopeBar, "select[data-scope-workspace-select]");
+    if (wsSegment instanceof HTMLElement) {
+        wsSegment.dataset.scopeActive = projected.wsSegmentActive ? "true" : "false";
+    }
+    if (wsLink instanceof HTMLAnchorElement) {
+        wsLink.hidden = projected.wsParam === null;
+        wsLink.href = explicitScopeLinks
+            ? (scopeTargetHref("workspace", section, { workspace: workspaceName || null }) ?? projected.workspaceHref)
+            : projected.workspaceHref;
+        if (projected.wsCurrent) wsLink.setAttribute("aria-current", "true");
+        else wsLink.removeAttribute("aria-current");
+        the(wsLink, {
+            "scope-workspace-label": projected.wsParam ?? "",
+            ...(workspaceGlyph ? { "scope-workspace-glyph": workspaceGlyph } : {}),
+        });
+    }
+    if (wsSelect instanceof HTMLSelectElement) {
+        wsSelect.setAttribute("aria-label", projected.wsParam !== null ? "Switch workspace" : "Select workspace");
+    }
+
+    const showSess = showSessionOverride !== undefined ? showSessionOverride : projected.showSessionSegment;
+    const sessSep = $(scopeBar, "[data-scope-session-sep]");
+    const sessSegment = $(scopeBar, '[data-scope-segment="session"]');
+    const sessLink = $(scopeBar, 'a[data-scope-link="session"]');
+    const sessSelect = $(scopeBar, "select[data-scope-session-select]");
+    if (sessSep instanceof HTMLElement) sessSep.hidden = !showSess;
+    if (sessSegment instanceof HTMLElement) {
+        sessSegment.hidden = !showSess;
+        sessSegment.dataset.scopeActive = projected.sessSegmentActive ? "true" : "false";
+    }
+    if (sessLink instanceof HTMLAnchorElement) {
+        const sessParam = showSess ? (projected.sessParam ?? sessionName) : null;
+        sessLink.hidden = sessParam === null;
+        if (sessParam !== null) {
+            sessLink.href = explicitScopeLinks
+                ? (scopeTargetHref("session", section, { workspace: workspaceName, session: sessParam }) ?? projected.sessionHref)
+                : projected.sessionHref;
+            if (projected.sessCurrent) sessLink.setAttribute("aria-current", "true");
+            else sessLink.removeAttribute("aria-current");
+            the(sessLink, { "scope-session-label": `#${sessParam}` });
+        }
+    }
+    if (sessSelect instanceof HTMLSelectElement) {
+        sessSelect.setAttribute("aria-label", projected.sessParam !== null ? "Switch session" : "Select session");
+    }
+
+    return projected;
 }
 
 /**
@@ -136,22 +326,15 @@ export function wireWorkspaceCreateForm(container, {
             if (rawName === "" && projectRoot === null) {
                 const initialNames = new Set(getKnownWorkspaceNames ? getKnownWorkspaceNames() : []);
                 if (initialNames.size === 0) {
-                    const listed = await managementAction("workspace.list", { includeArchived: true }, "", mutSignal).catch(() => null);
+                    const listed = await managementAction("workspace.list", { includeArchived: true }, "", mutSignal);
                     for (const ws of parseWorkspaceList(listed)) initialNames.add(ws.name);
                 }
-                for (let attempt = 0; attempt < 8; attempt += 1) {
-                    const candidate = nextSequentialName("workspace", initialNames);
-                    try {
-                        created = await managementAction("workspace.create", { name: candidate, projectRoot: null }, "", mutSignal);
-                        break;
-                    } catch (error) {
-                        if (Reflect.get(Object(error), "status") === 409 && attempt < 7) {
-                            initialNames.add(candidate);
-                            continue;
-                        }
-                        throw error;
-                    }
-                }
+                const allocated = await allocateSequentialResource(
+                    "workspace",
+                    initialNames,
+                    (candidate) => managementAction("workspace.create", { name: candidate, projectRoot: null }, "", mutSignal),
+                );
+                created = allocated.result;
             } else {
                 created = await managementAction("workspace.create", {
                     ...(rawName === "" ? {} : { name: rawName }),
@@ -177,10 +360,18 @@ export function wireWorkspaceCreateForm(container, {
                 if (rawSessionId.includes("#")) {
                     sessionName = rawSessionId.split("#")[1] || DEFAULT_SESSION_NAME;
                 }
-            } catch {
+            } catch (error) {
+                if (mutSignal.aborted) throw error;
+                if (Reflect.get(Object(error), "status") === 409) {
+                    const target = directoryPath({ kind: "session", workspace: wsName, session: DEFAULT_SESSION_NAME })
+                        ?? directoryPath({ kind: "workspace", workspace: wsName })
+                        ?? "/";
+                    navigate(target);
+                    return `Created workspace ${wsName}.`;
+                }
                 const wsOnly = directoryPath({ kind: "workspace", workspace: wsName });
                 navigate(wsOnly ?? "/");
-                return `Created workspace ${wsName}.`;
+                throw error;
             }
 
             const target = directoryPath({ kind: "session", workspace: wsName, session: sessionName })

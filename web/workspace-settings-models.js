@@ -1,35 +1,39 @@
 import { $, $$, on, the } from "on_the_money";
 import { EFFORTS } from "@plurnk/plurnk-contracts";
 import { attachModelCombobox } from "./combobox.js";
+import {
+    formatConfigOrigin,
+    listConfigEntries,
+    listModelProviders,
+    setServiceConfig,
+    setWorkspaceConfig,
+    unsetServiceConfig,
+    unsetWorkspaceConfig,
+} from "./config-actions.js";
+import { createDeadline } from "./deadline.js";
 import { createModelEffortSync } from "./effort-select.js";
 import describeFailure from "./failure.js";
 import managementAction from "./management-action.js";
 import {
     createModelSearchCache,
-    formatConfigOrigin,
     formatContextExact,
     formatModelPrice,
     formatModelPriceDetail,
     listAliases,
-    listConfigEntries,
-    listModelProviders,
     listModels,
     modelLabel,
     readSessionConfigOptions,
     sessionConfigOption,
     sessionEffort,
     sessionModel,
-    setServiceConfig,
-    setWorkspaceConfig,
-    unsetServiceConfig,
-    unsetWorkspaceConfig,
 } from "./session-models.js";
 import { isRecord } from "./session-translator.js";
+import { mountModelProvidersPanel } from "./settings-model-providers.js";
 import { COLLECTION_PAGE_SIZE } from "./workspace-collection.js";
 
 /** @typedef {import("./workspace-records.js").WorkspaceSettingsContext} WorkspaceSettingsContext */
 /** @typedef {import("../src/directory-addresses.js").SettingsScope} SettingsScope */
-/** @typedef {import("./session-models.js").ConfigEntryView} ConfigEntryView */
+/** @typedef {import("./config-actions.js").ConfigEntryView} ConfigEntryView */
 /** @typedef {import("./session-models.js").ModelCatalogSort} ModelCatalogSort */
 
 const CATALOG_SEARCH_DEBOUNCE_MS = 180;
@@ -115,6 +119,7 @@ export function mountModelsSection(article, {
     let modelsLookup = null;
     /** @type {AbortController | null} */
     let catalogLookup = null;
+    let catalogSeq = 0;
     /** @type {ReturnType<typeof setTimeout> | null} */
     let catalogDebounceTimer = null;
     /** @type {{ model: string, effort: string, childModel: string }} */
@@ -122,18 +127,19 @@ export function mountModelsSection(article, {
     let lastSelectedComboboxModel = "";
     let lastSelectedDefaultModel = "";
     let hasPersistedSessionModel = false;
-    let autoOpenedProviders = false;
-    /** @type {readonly import("./session-models.js").ModelProviderSummary[] | null} */
-    let lastProviders = null;
-    let providersFilterQuery = "";
-    let providersShowUnconfigured = false;
-    /** @type {{ provider: string, key: string } | null} */
-    let editingProviderKey = null;
     /** @type {ReadonlyMap<string, ConfigEntryView> | null} */
     let currentDefaultsEntries = null;
     /** @type {SettingsScope} */
     let lastModelsScope = getScope();
     let lastModelEditable = true;
+
+    const providersPanel = mountModelProvidersPanel(article, {
+        invoke,
+        runMutation,
+        setFeedback,
+        invalidateModelCache: () => modelSearchCache.invalidate(),
+        onRefreshModels,
+    });
 
     /** @type {ReturnType<typeof attachModelCombobox> | null} */
     let modelsSessionCombobox = null;
@@ -350,6 +356,7 @@ export function mountModelsSection(article, {
         for (const name of modelSearchCache.getKnownProviders()) {
             knownCatalogProviders.add(name);
         }
+        modelsOffset = catalog.offset;
         modelsNextOffset = catalog.nextOffset;
         const modelsPanel = $(article, '[data-settings-panel="models"]');
         const catalogBody = modelsPanel ? $(modelsPanel, "[data-models-catalog-rows]") : null;
@@ -359,10 +366,17 @@ export function mountModelsSection(article, {
                 { value: "", label: "All providers" },
                 ...[...knownCatalogProviders].toSorted().map((name) => ({ value: name, label: name })),
             ];
-            $.cloneEach(providerSelect, "#setting-option", providerChoices, (optEl, choice) => {
-                the(optEl, { "option-value": choice.value, "option-label": choice.label, "option-disabled": null });
-            });
-            providerSelect.value = modelsProviderFilter;
+            const currentValues = [...providerSelect.options].map((opt) => opt.value);
+            const sameOptions = currentValues.length === providerChoices.length
+                && currentValues.every((val, idx) => val === providerChoices[idx]?.value);
+            if (!sameOptions) {
+                $.cloneEach(providerSelect, "#setting-option", providerChoices, (optEl, choice) => {
+                    the(optEl, { "option-value": choice.value, "option-label": choice.label, "option-disabled": null });
+                });
+            }
+            if (providerSelect.value !== modelsProviderFilter) {
+                providerSelect.value = modelsProviderFilter;
+            }
         }
         if (modelsPanel && catalogBody) {
             const labels = rowActionLabelsForScope(activeScope);
@@ -422,19 +436,21 @@ export function mountModelsSection(article, {
     /**
      * Fetch only the configured catalog page so typing, filtering, sorting, and paging never shake
      * the Aliases table, active model form, or feedback callout above the catalog search bar.
+     * @param {number} [targetOffset]
      */
-    async function loadCatalogOnly() {
+    async function loadCatalogOnly(targetOffset = modelsOffset) {
         const ctx = getContext();
+        const seq = ++catalogSeq;
         catalogLookup?.abort();
         const req = catalogLookup = new AbortController();
-        const signal = AbortSignal.any([ctx.signal, req.signal]);
+        const deadline = createDeadline([ctx.signal, req.signal]);
         try {
             const callModels = (/** @type {string} */ kind, /** @type {Record<string, unknown>} */ params = {}) =>
-                managementAction(kind, params, ctx.sessionName !== null ? `${ctx.workspaceId}#${ctx.sessionName}` : "", signal, {
+                managementAction(kind, params, ctx.sessionName !== null ? `${ctx.workspaceId}#${ctx.sessionName}` : "", deadline.signal, {
                     workspaceId: ctx.workspaceId,
                 });
             const { catalog, providers } = await listModels(callModels, modelsSearchQuery, {
-                offset: modelsOffset,
+                offset: targetOffset,
                 limit: COLLECTION_PAGE_SIZE,
                 availability: "configured",
                 includeAliases: false,
@@ -442,14 +458,18 @@ export function mountModelsSection(article, {
                 ...(modelsMinPrice !== undefined ? { minInputPer1M: modelsMinPrice } : {}),
                 ...(modelsMaxPrice !== undefined ? { maxInputPer1M: modelsMaxPrice } : {}),
                 ...(modelsSort !== "selector" ? { sort: modelsSort } : {}),
-                signal,
+                signal: deadline.signal,
             });
-            signal.throwIfAborted();
-            renderCatalogTable(catalog, providers, lastModelsScope, lastModelEditable);
+            deadline.signal.throwIfAborted();
+            if (seq === catalogSeq) {
+                renderCatalogTable(catalog, providers, lastModelsScope, lastModelEditable);
+            }
         } catch (error) {
             if (req.signal.aborted && !ctx.signal.aborted) return;
             const { message, recovery } = await describeFailure(error);
             setFeedback(false, ctx.signal.aborted ? "Response not confirmed." : message, recovery, "error");
+        } finally {
+            deadline.cleanup();
         }
     }
 
@@ -457,174 +477,8 @@ export function mountModelsSection(article, {
         clearCatalogDebounce();
         catalogDebounceTimer = setTimeout(() => {
             catalogDebounceTimer = null;
-            if (!getContext().signal.aborted) void loadCatalogOnly();
+            if (!getContext().signal.aborted) void loadCatalogOnly(0);
         }, CATALOG_SEARCH_DEBOUNCE_MS);
-    }
-
-    /**
-     * @param {import("./session-models.js").ModelProviderSummary} provider
-     * @returns {boolean}
-     */
-    function isProviderConfigured(provider) {
-        if (provider.ready) return true;
-        if (provider.credentialKeys.some((item) => item.configured && item.origin !== "default")) return true;
-        return Boolean(provider.baseUrlKey?.configured && provider.baseUrlKey.origin !== "default");
-    }
-
-    /**
-     * @param {import("./session-models.js").ModelProviderSummary} provider
-     * @returns {readonly import("./session-models.js").ProviderCredentialKey[]}
-     */
-    function visibleKeysForProvider(provider) {
-        const sortedCredentials = [...provider.credentialKeys].toSorted(
-            (left, right) => Number(right.configured) - Number(left.configured),
-        );
-        if (provider.baseUrlKey) {
-            const baseConfiguredAboveDefault = provider.baseUrlKey.configured && provider.baseUrlKey.origin !== "default";
-            const baseRequired = provider.requiredKeys.includes(provider.baseUrlKey.key);
-            if (baseConfiguredAboveDefault || baseRequired || sortedCredentials.length === 0) {
-                sortedCredentials.push(provider.baseUrlKey);
-            }
-        }
-        return sortedCredentials;
-    }
-
-    /**
-     * @param {import("./session-models.js").ProviderCredentialKey} keyInfo
-     * @returns {string}
-     */
-    function formatProviderKeySource(keyInfo) {
-        if (!keyInfo.editable) {
-            return keyInfo.configured ? `(locked · ${keyInfo.origin ?? "host"})` : "(read-only)";
-        }
-        if (!keyInfo.configured) return "";
-        const originTag = keyInfo.origin ? `(${keyInfo.origin})` : "(configured)";
-        return !keyInfo.secret && keyInfo.value ? `${keyInfo.value} ${originTag}` : originTag;
-    }
-
-    /**
-     * @param {readonly import("./session-models.js").ModelProviderSummary[] | null} providers
-     * @param {boolean} hasConfiguredModels
-     * @param {boolean} [focusEdited]
-     */
-    function renderProvidersList(providers, hasConfiguredModels, focusEdited = false) {
-        lastProviders = providers;
-        const modelsPanel = $(article, '[data-settings-panel="models"]');
-        const disclosure = modelsPanel ? $(modelsPanel, "details[data-providers-disclosure]") : null;
-        const tbody = disclosure ? $(disclosure, "[data-providers-rows]") : null;
-        if (!(disclosure instanceof HTMLDetailsElement) || !tbody) return;
-        if (providers === null || providers.length === 0) {
-            disclosure.hidden = true;
-            editingProviderKey = null;
-            return;
-        }
-        disclosure.hidden = false;
-        const readyCount = providers.filter((item) => item.ready).length;
-        const needle = providersFilterQuery.trim().toLowerCase();
-        const visible = providers
-            .filter((provider) => {
-                if (needle) {
-                    const keys = [
-                        ...provider.credentialKeys.map((item) => item.key),
-                        ...(provider.baseUrlKey ? [provider.baseUrlKey.key] : []),
-                    ];
-                    return provider.provider.toLowerCase().includes(needle)
-                        || provider.providerName.toLowerCase().includes(needle)
-                        || provider.readiness.toLowerCase().includes(needle)
-                        || keys.some((name) => name.toLowerCase().includes(needle));
-                }
-                return providersShowUnconfigured || isProviderConfigured(provider);
-            })
-            .toSorted((left, right) => {
-                if (left.ready !== right.ready) return left.ready ? -1 : 1;
-                const leftConfigured = isProviderConfigured(left);
-                const rightConfigured = isProviderConfigured(right);
-                if (leftConfigured !== rightConfigured) return leftConfigured ? -1 : 1;
-                return left.providerName.localeCompare(right.providerName);
-            });
-        the(disclosure, {
-            "providers-ready-summary": `(${readyCount} ready)`,
-            "providers-filter-placeholder": `Search ${providers.length} providers or env keys…`,
-            "providers-empty-message": needle
-                ? "No matching providers."
-                : "No ready providers yet. Search above or enable Show unconfigured to add an API key.",
-            "providers-count": String(visible.length),
-        });
-        if (!autoOpenedProviders && !hasConfiguredModels) {
-            autoOpenedProviders = true;
-            disclosure.open = true;
-        }
-        const openProviders = new Set(
-            Array.from(tbody.querySelectorAll("li[data-provider-id]"))
-                .filter((el) => el.querySelector("details[data-entity-disclosure]")?.hasAttribute("open"))
-                .map((el) => el.getAttribute("data-provider-id") ?? "")
-                .filter(Boolean),
-        );
-        const autoExpandFiltered = needle !== "" && visible.length <= 3;
-        $.cloneEach(tbody, "#provider-credential-row", visible, (row, provider) => {
-            const statusText = provider.ready ? "Ready" : (provider.readiness || "Not configured");
-            const showId = provider.providerName.trim().toLowerCase() !== provider.provider.trim().toLowerCase();
-            const keys = visibleKeysForProvider(provider);
-            const keysSummary = keys.map((keyInfo) => {
-                const src = formatProviderKeySource(keyInfo);
-                return src ? `${keyInfo.key} ${src}` : keyInfo.key;
-            }).join(" · ");
-            the(row, {
-                "provider-id": provider.provider,
-                "provider-id-label": provider.provider,
-                "provider-name": provider.providerName,
-                "provider-keys-summary": keysSummary,
-                "provider-status": statusText,
-                "provider-badge": provider.ready ? "ok" : "muted",
-                "provider-ready": provider.ready ? "true" : "false",
-                "provider-show-id": showId ? "true" : "false",
-            });
-            const detailsEl = $(row, "details[data-entity-disclosure]");
-            if (detailsEl instanceof HTMLDetailsElement) {
-                const isEditingProvider = editingProviderKey !== null && editingProviderKey.provider === provider.provider;
-                if (openProviders.has(provider.provider) || isEditingProvider || autoExpandFiltered) {
-                    detailsEl.open = true;
-                }
-            }
-            const keysBox = $(row, "[data-provider-keys]");
-            if (!keysBox) return;
-            $.cloneEach(keysBox, "#provider-key-item", keys, (itemEl, keyInfo) => {
-                const atService = keyInfo.configured && keyInfo.origin === "service";
-                const settable = !keyInfo.configured && keyInfo.editable;
-                const overridable = keyInfo.configured && !atService && keyInfo.editable;
-                const editableHere = atService && keyInfo.editable;
-                const resettable = atService && keyInfo.editable;
-                const isEditing = editingProviderKey !== null
-                    && editingProviderKey.provider === provider.provider
-                    && editingProviderKey.key === keyInfo.key
-                    && keyInfo.editable;
-                const placeholder = keyInfo.secret
-                    ? (keyInfo.configured ? "New API key…" : "Enter API key…")
-                    : "https://…";
-                the(itemEl, {
-                    "provider-key-provider": provider.provider,
-                    "provider-key-name": keyInfo.key,
-                    "provider-key-source": formatProviderKeySource(keyInfo),
-                    "provider-key-aria": `${provider.providerName} ${keyInfo.key}`,
-                    "provider-key-placeholder": placeholder,
-                    "key-configured": keyInfo.configured ? "true" : "false",
-                    "key-editable": keyInfo.editable ? "true" : "false",
-                    "key-settable": settable ? "true" : "false",
-                    "key-overridable": overridable ? "true" : "false",
-                    "key-editable-here": editableHere ? "true" : "false",
-                    "key-resettable": resettable ? "true" : "false",
-                    "key-editing": isEditing ? "true" : "false",
-                });
-                if (isEditing) {
-                    const input = $(itemEl, "input[data-provider-key-input]");
-                    if (input instanceof HTMLInputElement) {
-                        input.type = keyInfo.secret ? "password" : "url";
-                        input.value = keyInfo.secret ? "" : (keyInfo.value ?? "");
-                        if (focusEdited) input.focus();
-                    }
-                }
-            });
-        });
     }
 
     /**
@@ -634,19 +488,20 @@ export function mountModelsSection(article, {
         const ctx = getContext();
         const activeScope = getScope();
         lastModelsScope = activeScope;
+        const seq = ++catalogSeq;
         clearCatalogDebounce();
         modelsLookup?.abort();
         catalogLookup?.abort();
         const req = modelsLookup = new AbortController();
-        const signal = AbortSignal.any([ctx.signal, req.signal]);
+        const deadline = createDeadline([ctx.signal, req.signal]);
         try {
             /** @type {(kind: string, params?: Record<string, unknown>, sig?: AbortSignal) => Promise<unknown>} */
             const callModels = (kind, params = {}, sig = undefined) =>
-                managementAction(kind, params, ctx.sessionName !== null ? `${ctx.workspaceId}#${ctx.sessionName}` : "", sig ?? signal, {
+                managementAction(kind, params, ctx.sessionName !== null ? `${ctx.workspaceId}#${ctx.sessionName}` : "", sig ?? deadline.signal, {
                     workspaceId: ctx.workspaceId,
                 });
             const [aliases, { catalog, providers }, providerStatuses, sessionRes, configEntries] = await Promise.all([
-                listAliases(callModels, signal),
+                listAliases(callModels, deadline.signal),
                 listModels(callModels, modelsSearchQuery, {
                     offset: modelsOffset,
                     limit: COLLECTION_PAGE_SIZE,
@@ -656,15 +511,15 @@ export function mountModelsSection(article, {
                     ...(modelsMinPrice !== undefined ? { minInputPer1M: modelsMinPrice } : {}),
                     ...(modelsMaxPrice !== undefined ? { maxInputPer1M: modelsMaxPrice } : {}),
                     ...(modelsSort !== "selector" ? { sort: modelsSort } : {}),
-                    signal,
+                    signal: deadline.signal,
                 }),
-                activeScope === "service" ? listModelProviders(callModels, signal) : Promise.resolve(null),
+                activeScope === "service" ? listModelProviders(callModels, deadline.signal) : Promise.resolve(null),
                 activeScope === "session" && ctx.sessionName !== null ? callModels("session/options") : Promise.resolve(null),
                 activeScope === "service" || (activeScope === "workspace" && ctx.workspaceId > 0)
-                    ? listConfigEntries(callModels, activeScope, signal)
+                    ? listConfigEntries(callModels, activeScope, deadline.signal)
                     : Promise.resolve(null),
             ]);
-            signal.throwIfAborted();
+            deadline.signal.throwIfAborted();
             modelSearchCache.recordAliases(aliases);
             modelSearchCache.recordCatalogItems(catalog.items);
 
@@ -677,9 +532,9 @@ export function mountModelsSection(article, {
             }
 
             if (activeScope === "service") {
-                renderProvidersList(providerStatuses, aliases.length > 0 || catalog.total > 0);
+                providersPanel.renderProvidersList(providerStatuses, aliases.length > 0 || catalog.total > 0);
             } else {
-                renderProvidersList(null, true);
+                providersPanel.renderProvidersList(null, true);
             }
             if (activeScope === "service" || activeScope === "workspace") {
                 renderModelsSessionForm(activeScope, null, aliases);
@@ -691,7 +546,9 @@ export function mountModelsSection(article, {
                 renderModelsSessionForm("session", sessionRes, aliases);
             }
 
-            renderCatalogTable(catalog, providers, activeScope, modelEditable);
+            if (seq === catalogSeq) {
+                renderCatalogTable(catalog, providers, activeScope, modelEditable);
+            }
 
             const aliasBody = modelsPanel ? $(modelsPanel, "[data-models-alias-rows]") : null;
             if (modelsPanel && aliasBody) {
@@ -725,6 +582,8 @@ export function mountModelsSection(article, {
                 return { abortedByNewerLookup: true };
             }
             throw error;
+        } finally {
+            deadline.cleanup();
         }
     }
 
@@ -833,28 +692,24 @@ export function mountModelsSection(article, {
         modelsMinPrice = parsePriceBound(String(data.get("minPrice") ?? ""));
         modelsMaxPrice = parsePriceBound(String(data.get("maxPrice") ?? ""));
         modelsSort = parseCatalogSort(String(data.get("sort") ?? "selector"));
-        modelsOffset = 0;
-        void loadCatalogOnly();
+        void loadCatalogOnly(0);
     });
 
     on(article, "input", '[data-models-search-form] input[name="q"]', (_event, input) => {
         if (!(input instanceof HTMLInputElement)) return;
         modelsSearchQuery = input.value.trim();
-        modelsOffset = 0;
         scheduleCatalogRefresh();
     });
 
     on(article, "input", '[data-models-search-form] input[name="minPrice"]', (_event, input) => {
         if (!(input instanceof HTMLInputElement)) return;
         modelsMinPrice = parsePriceBound(input.value);
-        modelsOffset = 0;
         scheduleCatalogRefresh();
     });
 
     on(article, "input", '[data-models-search-form] input[name="maxPrice"]', (_event, input) => {
         if (!(input instanceof HTMLInputElement)) return;
         modelsMaxPrice = parsePriceBound(input.value);
-        modelsOffset = 0;
         scheduleCatalogRefresh();
     });
 
@@ -862,105 +717,26 @@ export function mountModelsSection(article, {
         if (!(select instanceof HTMLSelectElement)) return;
         clearCatalogDebounce();
         modelsProviderFilter = select.value.trim();
-        modelsOffset = 0;
-        void loadCatalogOnly();
+        void loadCatalogOnly(0);
     });
 
     on(article, "change", '[data-models-search-form] select[name="sort"]', (_event, select) => {
         if (!(select instanceof HTMLSelectElement)) return;
         clearCatalogDebounce();
         modelsSort = parseCatalogSort(select.value);
-        modelsOffset = 0;
-        void loadCatalogOnly();
+        void loadCatalogOnly(0);
     });
 
     on(article, "click", "[data-models-prev]", () => {
         if (modelsOffset <= 0) return;
         clearCatalogDebounce();
-        modelsOffset = Math.max(0, modelsOffset - COLLECTION_PAGE_SIZE);
-        void loadCatalogOnly();
+        void loadCatalogOnly(Math.max(0, modelsOffset - COLLECTION_PAGE_SIZE));
     });
 
     on(article, "click", "[data-models-next]", () => {
         if (modelsNextOffset === undefined) return;
         clearCatalogDebounce();
-        modelsOffset = modelsNextOffset;
-        void loadCatalogOnly();
-    });
-
-    on(article, "input", "input[data-providers-filter]", (_event, input) => {
-        if (!(input instanceof HTMLInputElement)) return;
-        providersFilterQuery = input.value;
-        editingProviderKey = null;
-        renderProvidersList(lastProviders, true);
-    });
-
-    on(article, "change", "input[data-providers-show-unconfigured]", (_event, input) => {
-        if (!(input instanceof HTMLInputElement)) return;
-        providersShowUnconfigured = input.checked;
-        editingProviderKey = null;
-        renderProvidersList(lastProviders, true);
-    });
-
-    on(article, "submit", "[data-provider-key-actions]", (event, form) => {
-        event.preventDefault();
-        if (!(form instanceof HTMLFormElement)) return;
-        const submitter = event instanceof SubmitEvent && event.submitter instanceof HTMLButtonElement ? event.submitter : null;
-        const operation = submitter?.value ?? "set";
-        const data = new FormData(form);
-        const provider = String(data.get("provider") ?? "").trim();
-        const key = String(data.get("key") ?? "").trim();
-        if (!provider || !key) return;
-        if (operation === "set" || operation === "override" || operation === "edit") {
-            editingProviderKey = { provider, key };
-            renderProvidersList(lastProviders, true, true);
-            return;
-        }
-        if (operation === "unset") {
-            void runMutation(async () => {
-                const callDaemon = (/** @type {string} */ kind, /** @type {Record<string, unknown>} */ params = {}) => invoke(kind, params);
-                await unsetServiceConfig(callDaemon, key);
-                editingProviderKey = null;
-                modelSearchCache.invalidate();
-                await onRefreshModels();
-                return `Reset ${key}.`;
-            });
-        }
-    });
-
-    on(article, "click", "[data-provider-key-cancel]", () => {
-        if (editingProviderKey === null) return;
-        editingProviderKey = null;
-        renderProvidersList(lastProviders, true);
-    });
-
-    on(article, "keydown", "input[data-provider-key-input]", (event) => {
-        if (event instanceof KeyboardEvent && event.key === "Escape" && editingProviderKey !== null) {
-            event.preventDefault();
-            editingProviderKey = null;
-            renderProvidersList(lastProviders, true);
-        }
-    });
-
-    on(article, "submit", "[data-provider-key-form]", (event, form) => {
-        event.preventDefault();
-        if (!(form instanceof HTMLFormElement)) return;
-        const data = new FormData(form);
-        const key = String(data.get("key") ?? "").trim();
-        const value = String(data.get("value") ?? "").trim();
-        if (!key) return;
-        if (!value) {
-            setFeedback(false, `Enter a value for ${key}.`, "", "error");
-            return;
-        }
-        void runMutation(async () => {
-            const callDaemon = (/** @type {string} */ kind, /** @type {Record<string, unknown>} */ params = {}) => invoke(kind, params);
-            await setServiceConfig(callDaemon, key, value);
-            editingProviderKey = null;
-            modelSearchCache.invalidate();
-            await onRefreshModels();
-            return `Saved ${key}.`;
-        });
+        void loadCatalogOnly(modelsNextOffset);
     });
 
     on(article, "submit", "[data-model-alias-save-form]", (event, form) => {
@@ -1077,6 +853,7 @@ export function mountModelsSection(article, {
             clearCatalogDebounce();
             modelsLookup?.abort();
             catalogLookup?.abort();
+            providersPanel.dispose();
             sessionEffortSync.dispose();
             defaultEffortSync.dispose();
             modelsSessionCombobox?.dispose();

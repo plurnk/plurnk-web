@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { setTimeout } from "node:timers/promises";
 import { chromium } from "playwright";
 import { directoryPath } from "../src/directory-addresses.js";
-import SessionAgent from "../web/session-agent.js";
 import browserDiagnostics from "./browser-diagnostics.js";
+import createDaemonTestAgent from "./daemon-action.js";
 import { launchBrowser } from "./engines.js";
 import { acquireSharedDaemon, onAcpSent } from "./session-input.js";
 
@@ -12,7 +12,7 @@ import { acquireSharedDaemon, onAcpSent } from "./session-input.js";
  * @param {string} sessionId
  */
 function createAgent(base, sessionId) {
-    return new SessionAgent({ url: new URL("/acp", base).href, sessionId, headers: {} });
+    return createDaemonTestAgent({ url: new URL("/acp", base).href, sessionId, headers: {} });
 }
 
 /**
