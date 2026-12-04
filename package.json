@@ -1,6 +1,6 @@
 {
     "name": "@plurnk/plurnk-web",
-    "version": "6.0.4",
+    "version": "6.0.5",
     "description": "Plurnk daemon module serving an OTM document.",
     "type": "module",
     "license": "MIT",

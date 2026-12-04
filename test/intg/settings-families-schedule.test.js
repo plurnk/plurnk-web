@@ -465,7 +465,10 @@ test("{§web-workspace-settings} MCP registry, multi-key secrets, Skills Git dis
                         await scheduleDisclosure.getByRole("combobox", { name: "Target session persona", exact: true }).selectOption("auditor");
                         await scheduleDisclosure.getByRole("textbox", { name: "Scheduled prompt", exact: true }).fill("Check status.");
                         await scheduleDisclosure.getByRole("button", { name: "Save schedule", exact: true }).click();
-                        await page.waitForFunction(() => document.querySelectorAll('#workspace-settings [data-settings-panel="schedule"] [data-family-rows] > li').length === 1);
+                        await page.waitForFunction(() =>
+                            document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null
+                            && document.querySelectorAll('#workspace-settings [data-settings-panel="schedule"] [data-family-rows] > li').length === 1,
+                        );
                         assert.equal(await scheduleDisclosure.evaluate((el) => /** @type {HTMLDetailsElement} */ (el).open), false);
 
                         // Multi-step "once" Macro using real mcp:///plurnk.json and real mcp:///svc-git.json schemas!
@@ -518,7 +521,10 @@ test("{§web-workspace-settings} MCP registry, multi-key secrets, Skills Git dis
                         await step2.getByLabel("Step aside label", { exact: true }).fill("Check git tree");
 
                         await scheduleDisclosure.getByRole("button", { name: "Save schedule", exact: true }).click();
-                        await page.waitForFunction(() => document.querySelectorAll('#workspace-settings [data-settings-panel="schedule"] [data-family-rows] > li').length === 2);
+                        await page.waitForFunction(() =>
+                            document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null
+                            && document.querySelectorAll('#workspace-settings [data-settings-panel="schedule"] [data-family-rows] > li').length === 2,
+                        );
 
                         const macroRow = schedulePanel.locator("[data-family-rows] > li", { hasText: "repo-macro" });
                         await macroRow.locator("details[data-entity-disclosure] > summary").click();
@@ -531,6 +537,7 @@ test("{§web-workspace-settings} MCP registry, multi-key secrets, Skills Git dis
                         assert.equal(await macroRow.getByRole("button", { name: "Reopen", exact: true }).isVisible(), true);
                         await macroRow.getByRole("button", { name: "Reopen", exact: true }).click();
                         await page.waitForFunction(() => {
+                            if (document.querySelector("#workspace-settings")?.getAttribute("aria-busy") !== null) return false;
                             const row = [...document.querySelectorAll('#workspace-settings [data-settings-panel="schedule"] [data-family-rows] > li')]
                                 .find((li) => li.textContent?.includes("repo-macro"));
                             return row?.getAttribute("data-schedule-obligation") === "open";

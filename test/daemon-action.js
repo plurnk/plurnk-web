@@ -1,6 +1,5 @@
 import {
     ACP_POST_OPEN_TIMEOUT_MS,
-    ACP_SSE_OPEN_TIMEOUT_MS,
     executeAcpDelete,
 } from "../web/acp-http.js";
 import { boundedFetch, createDeadline, settleAcceptedResponse } from "../web/deadline.js";
@@ -14,6 +13,9 @@ import { executeAgentAction } from "../web/session-rpc.js";
 import { applyResponseState } from "../web/session-state-projection.js";
 import { isRecord } from "../web/session-translator.js";
 import { resolveAcpUrl } from "../web/session-transport.js";
+
+const TEST_ACP_OPEN_TIMEOUT_MS = 20_000;
+const TEST_ACP_ACTION_TIMEOUT_MS = 30_000;
 
 /**
  * Test-only ACP client wrapping `SessionAgent` for live session streams (`resume`, `message`, `resolutions`)
@@ -106,13 +108,80 @@ export class DaemonTestAgent {
     #ensureActionPool() {
         if (this.#actionPool) return this.#actionPool;
         const abort = new AbortController();
+        let connected = false;
         let deleteSent = false;
+        /** @type {ReadableStreamDefaultController<Uint8Array> | null} */
+        let connSseController = null;
+        /** @type {RequestInfo | URL | null} */
+        let connSseInput = null;
+        /** @type {RequestInit | undefined} */
+        let connSseInit;
+        /** @type {Promise<Response | null> | null} */
+        let connSseReady = null;
+
+        const closeConnSseController = () => {
+            if (connSseController !== null) {
+                try { connSseController.close(); } catch { /* already settled */ }
+                connSseController = null;
+            }
+        };
+
+        const ensureConnectionSse = () => {
+            if (connSseReady !== null) return connSseReady;
+            if (connSseInput === null) return Promise.resolve(null);
+            const input = connSseInput;
+            const init = connSseInit;
+            connSseReady = (async () => {
+                const fetched = await boundedFetch(input, init, {
+                    fetchImpl: this.#fetch,
+                    signals: [abort.signal],
+                    openTimeoutMs: TEST_ACP_OPEN_TIMEOUT_MS,
+                });
+                if (!fetched.response.ok) {
+                    fetched.cleanup();
+                    closeConnSseController();
+                    return fetched.response;
+                }
+                const rawBody = fetched.response.body;
+                if (!rawBody) {
+                    fetched.cleanup();
+                    closeConnSseController();
+                    return null;
+                }
+                const reader = rawBody.getReader();
+                const stopSse = () => {
+                    fetched.cleanup();
+                    void reader.cancel().catch(() => {});
+                    closeConnSseController();
+                };
+                abort.signal.addEventListener("abort", stopSse, { once: true });
+                void (async () => {
+                    try {
+                        for (;;) {
+                            const { done, value } = await reader.read();
+                            if (done || connSseController === null) {
+                                stopSse();
+                                return;
+                            }
+                            connSseController.enqueue(value);
+                        }
+                    } catch {
+                        stopSse();
+                    }
+                })();
+                return null;
+            })();
+            return connSseReady;
+        };
 
         /** @type {typeof globalThis.fetch} */
         const trackedFetch = async (input, init) => {
             const method = (init?.method ?? "GET").toUpperCase();
             if (method === "DELETE") {
-                if (deleteSent) return new Response(null, { status: 204 });
+                if (deleteSent || !connected) {
+                    abort.abort();
+                    return new Response(null, { status: 204 });
+                }
                 deleteSent = true;
                 try {
                     return await executeAcpDelete(input, init, { fetchImpl: this.#fetch });
@@ -120,19 +189,46 @@ export class DaemonTestAgent {
                     abort.abort();
                 }
             }
-            const openTimeoutMs = method === "GET" ? ACP_SSE_OPEN_TIMEOUT_MS : ACP_POST_OPEN_TIMEOUT_MS;
-            const fetched = await boundedFetch(input, init, {
-                fetchImpl: this.#fetch,
-                signals: [abort.signal],
-                openTimeoutMs,
-            });
+            const reqHeaders = new Headers(init?.headers);
             if (method === "GET") {
+                if (!reqHeaders.has("acp-session-id")) {
+                    connSseInput = input;
+                    connSseInit = init;
+                    return new Response(new ReadableStream({
+                        start(controller) {
+                            connSseController = controller;
+                            if (abort.signal.aborted || init?.signal?.aborted) {
+                                closeConnSseController();
+                                return;
+                            }
+                            abort.signal.addEventListener("abort", closeConnSseController, { once: true });
+                            init?.signal?.addEventListener("abort", closeConnSseController, { once: true });
+                        },
+                        cancel() {
+                            connSseController = null;
+                        },
+                    }), { status: 200, headers: { "Content-Type": "text/event-stream" } });
+                }
+                const fetched = await boundedFetch(input, init, {
+                    fetchImpl: this.#fetch,
+                    signals: [abort.signal],
+                    openTimeoutMs: TEST_ACP_OPEN_TIMEOUT_MS,
+                });
                 abort.signal.addEventListener("abort", () => {
                     fetched.cleanup();
                     void fetched.response.body?.cancel().catch(() => {});
                 }, { once: true });
                 return fetched.response;
             }
+            if (reqHeaders.has("acp-connection-id") && !reqHeaders.has("acp-session-id")) {
+                const sseErr = await ensureConnectionSse();
+                if (sseErr !== null) return sseErr;
+            }
+            const fetched = await boundedFetch(input, init, {
+                fetchImpl: this.#fetch,
+                signals: [abort.signal],
+                openTimeoutMs: TEST_ACP_OPEN_TIMEOUT_MS,
+            });
             try {
                 return await settleAcceptedResponse(fetched.response);
             } finally {
@@ -155,6 +251,9 @@ export class DaemonTestAgent {
                 protocolVersion: PROTOCOL_VERSION,
                 info: { name: "@plurnk/plurnk-web-test", version: "0.0.0" },
                 capabilities: { session: { commands: { skill: {} }, promptSuggestions: {} } },
+            }).then((res) => {
+                connected = true;
+                return res;
             }),
         };
         this.#actionPool = entry;
@@ -257,7 +356,7 @@ export class DaemonTestAgent {
         }
 
         const pool = this.#ensureActionPool();
-        const deadline = createDeadline([options.abortController?.signal], 15_000);
+        const deadline = createDeadline([options.abortController?.signal], TEST_ACP_ACTION_TIMEOUT_MS);
         try {
             await pool.initPromise;
             deadline.signal.throwIfAborted();

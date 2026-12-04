@@ -1,4 +1,4 @@
-import { $, on, the } from "on_the_money";
+import { $, $$, on, the } from "on_the_money";
 import { directoryPath } from "../src/directory-addresses.js";
 import { isRecord } from "./session-translator.js";
 
@@ -67,8 +67,9 @@ export function formatScheduleAction(def) {
  * @param {HTMLUListElement} list
  * @param {unknown} res
  * @param {Map<string, Record<string, unknown>>} scheduleByAlias
+ * @param {boolean} [busy]
  */
-export function renderScheduleList(panel, list, res, scheduleByAlias) {
+export function renderScheduleList(panel, list, res, scheduleByAlias, busy = false) {
     const rawItems = isRecord(res) && Array.isArray(res.definitions) ? res.definitions : [];
     const items = rawItems.filter(isRecord);
     scheduleByAlias.clear();
@@ -155,6 +156,9 @@ export function renderScheduleList(panel, list, res, scheduleByAlias) {
         const runBtn = $(rowEl, "[data-schedule-run]");
         if (runBtn instanceof HTMLButtonElement) runBtn.disabled = !canRun;
     });
+    for (const fieldset of $$(list, 'fieldset[data-bind~="disabled:ws-settings-busy"]')) {
+        if (fieldset instanceof HTMLFieldSetElement) fieldset.disabled = busy;
+    }
     the(panel, { "family-count": items.length });
 }
 

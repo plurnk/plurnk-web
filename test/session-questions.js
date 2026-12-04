@@ -278,7 +278,7 @@ export default async function verifySessionQuestions({ t, withDaemon }) {
         fork.close();
         assert.equal(result.ok, true, JSON.stringify(result));
         const childSessionId = String(meta?.sessionId ?? result.result?._meta?.plurnk?.sessionId ?? "");
-        const child = new SessionAgent({ url: new URL("/acp", base).href, sessionId: `${sessionId.split("#")[0]}#child`, headers });
+        const child = new SessionAgent({ url: new URL("/acp", base).href, sessionId: `${sessionId.split("#")[0]}#child`, headers, transport: "ws" });
         const reasoning = Promise.withResolvers();
         const controller = new AbortController();
         const running = child.send({

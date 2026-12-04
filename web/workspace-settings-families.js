@@ -243,6 +243,7 @@ function collapseEnclosingDisclosure(form) {
  *   readonly activeFamily?: string,
  *   readonly onRenderScheduleList: (res: unknown) => void,
  *   readonly onRefreshSection: (section: BrowsableFamily) => Promise<void>,
+ *   readonly onSectionRefreshStart?: (family: WorkspaceFamily) => void,
  * }} host
  */
 export function mountFamilyAndEnvSections(article, {
@@ -256,6 +257,7 @@ export function mountFamilyAndEnvSections(article, {
     activeFamily,
     onRenderScheduleList,
     onRefreshSection,
+    onSectionRefreshStart,
 }) {
     const modelSearchCache = createModelSearchCache(invokeModelSearch);
     /** @type {BrowsableFamily} */
@@ -482,6 +484,10 @@ export function mountFamilyAndEnvSections(article, {
         });
         panel.setAttribute("data-panel-scope", scope);
         the(panel, { "family-count": items.length });
+        const currentlyBusy = isBusy();
+        for (const fieldset of $$(list, 'fieldset[data-bind~="disabled:ws-settings-busy"]')) {
+            if (fieldset instanceof HTMLFieldSetElement) fieldset.disabled = currentlyBusy;
+        }
         if (family === "mcp" && mcpController.hasOpenSecretsTarget()) {
             mcpController.renderOpenSecretsBox();
         }
@@ -549,6 +555,7 @@ export function mountFamilyAndEnvSections(article, {
 
     /** @param {WorkspaceFamily} family */
     async function loadFamilySection(family) {
+        onSectionRefreshStart?.(family);
         applyDaemonPolicy(daemonPolicy());
         const scope = resolvedScopeFor(family);
         const ctx = getContext();

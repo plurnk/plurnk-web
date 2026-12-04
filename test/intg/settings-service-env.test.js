@@ -175,17 +175,32 @@ test("{§web-workspace-settings} Service tab, storage quota, workspace delete, m
                         // Workspaces Active/Archived filter, row Unarchive/Archive, and row Delete confirmation
                         const wsStateSelect = svcPanel.locator('[data-collection-filter-form] select[name="state"]');
                         await wsStateSelect.selectOption("archived");
-                        await page.waitForFunction(() => document.querySelectorAll("#workspace-settings [data-workspaces-rows] > li").length === 1);
+                        await page.waitForFunction(() =>
+                            document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null
+                            && document.querySelectorAll("#workspace-settings [data-workspaces-rows] > li").length === 1,
+                        );
                         assert.match(await svcPanel.locator("[data-workspaces-rows] > li").first().textContent() ?? "", new RegExp(wsRetired, "u"));
                         await svcPanel.locator("[data-workspaces-rows] > li").first().getByRole("button", { name: "Unarchive", exact: true }).click();
-                        await page.waitForFunction(() => document.querySelectorAll("#workspace-settings [data-workspaces-rows] > li").length === 0);
+                        await page.waitForFunction(() =>
+                            document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null
+                            && document.querySelectorAll("#workspace-settings [data-workspaces-rows] > li").length === 0,
+                        );
                         await wsStateSelect.selectOption("active");
-                        await page.waitForFunction(() => document.querySelectorAll("#workspace-settings [data-workspaces-rows] > li").length === 3);
+                        await page.waitForFunction(() =>
+                            document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null
+                            && document.querySelectorAll("#workspace-settings [data-workspaces-rows] > li").length === 3,
+                        );
                         await svcPanel.locator("[data-workspaces-rows] > li", { hasText: wsRetired }).getByRole("button", { name: "Archive", exact: true }).click();
-                        await page.waitForFunction(() => document.querySelectorAll("#workspace-settings [data-workspaces-rows] > li").length === 2);
+                        await page.waitForFunction(() =>
+                            document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null
+                            && document.querySelectorAll("#workspace-settings [data-workspaces-rows] > li").length === 2,
+                        );
 
                         await wsStateSelect.selectOption("archived");
-                        await page.waitForFunction(() => document.querySelectorAll("#workspace-settings [data-workspaces-rows] > li").length === 1);
+                        await page.waitForFunction(() =>
+                            document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null
+                            && document.querySelectorAll("#workspace-settings [data-workspaces-rows] > li").length === 1,
+                        );
                         page.once("dialog", (dialog) => { void dialog.dismiss(); });
                         await svcPanel.locator("[data-workspaces-rows] > li", { hasText: wsRetired }).getByRole("button", { name: "Delete", exact: true }).click();
                         assert.equal(await svcPanel.locator("[data-workspaces-rows] > li", { hasText: wsRetired }).count(), 1, "dismissing confirm keeps workspace");
@@ -195,11 +210,17 @@ test("{§web-workspace-settings} Service tab, storage quota, workspace delete, m
                             void dialog.accept();
                         });
                         await svcPanel.locator("[data-workspaces-rows] > li", { hasText: wsRetired }).getByRole("button", { name: "Delete", exact: true }).click();
-                        await page.waitForFunction(() => document.querySelectorAll("#workspace-settings [data-workspaces-rows] > li").length === 0);
+                        await page.waitForFunction(() =>
+                            document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null
+                            && document.querySelectorAll("#workspace-settings [data-workspaces-rows] > li").length === 0,
+                        );
                         assert.match(deletePrompt, new RegExp(`Delete workspace '${wsRetired}' permanently\\?`, "u"));
                         assert.match(await settingsArticle.locator('[data-text="ws-settings-message"]').textContent() ?? "", new RegExp(`Deleted ${wsRetired}`, "u"));
                         await wsStateSelect.selectOption("active");
-                        await page.waitForFunction(() => document.querySelectorAll("#workspace-settings [data-workspaces-rows] > li").length === 2);
+                        await page.waitForFunction(() =>
+                            document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null
+                            && document.querySelectorAll("#workspace-settings [data-workspaces-rows] > li").length === 2,
+                        );
 
                         // 2. Service › Environment (/settings/env): host-locked PLURNK_PORT hidden until Show read-only + inline override on PLURNK_SERVICE_MAX_TURNS
                         await settingsArticle.locator('[data-service-subnav] a[data-settings-section="env"]').click();
