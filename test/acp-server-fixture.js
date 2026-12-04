@@ -245,7 +245,15 @@ export function createAcpServerFixture(options = {}) {
     const handleHttp = (req, res) => {
         req.on("error", () => {});
         res.on("error", () => {});
-        onHttpRequest?.(req);
+        if (onHttpRequest) {
+            try {
+                onHttpRequest(req);
+            } catch (err) {
+                unhandledHandlerError = err instanceof Error ? err : new Error(String(err));
+                res.writeHead(500, { "content-type": "text/plain" }).end(unhandledHandlerError.message);
+                return;
+            }
+        }
         for (const [k, v] of Object.entries(privateHeaders)) {
             res.setHeader(k, v);
         }
