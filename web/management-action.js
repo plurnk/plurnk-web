@@ -91,6 +91,16 @@ function createPooledConnection(poolKey, endpoint, headers, needsConnSse) {
     /** @type {ReturnType<ReturnType<typeof client>["connect"]> | null} */
     let activeConn = null;
 
+    const offPageHide = typeof window !== "undefined"
+        ? on.target(window, "pagehide", () => {
+            pool.closing = true;
+            pool.invalidate();
+            poolAbort.abort();
+            activeConn?.close();
+        }, { once: true })
+        : () => {};
+    on.target(poolAbort.signal, "abort", offPageHide, { once: true });
+
     /** @type {ManagedAcpPool} */
     const pool = {
         poolKey,
@@ -115,7 +125,7 @@ function createPooledConnection(poolKey, endpoint, headers, needsConnSse) {
             if (!pool.closing) {
                 pool.closing = true;
                 activeConn?.close();
-                poolAbort.abort();
+                if (!pool.connected) poolAbort.abort();
             }
         },
     };
@@ -123,9 +133,13 @@ function createPooledConnection(poolKey, endpoint, headers, needsConnSse) {
     /** @type {typeof fetch} */
     const acpFetch = async (input, init) => {
         if (init?.method === "DELETE") {
-            if (pool.closing && pool.connected && !deleteSent && !transportFailed && pool.httpFailure === undefined) {
-                deleteSent = true;
-                await fetch(input, { ...init, credentials: "same-origin", cache: "no-store" }).catch(() => {});
+            try {
+                if (pool.closing && pool.connected && !deleteSent && !transportFailed && pool.httpFailure === undefined) {
+                    deleteSent = true;
+                    await fetch(input, { ...init, credentials: "same-origin", cache: "no-store" }).catch(() => {});
+                }
+            } finally {
+                poolAbort.abort();
             }
             return new Response(null, { status: 204 });
         }
@@ -146,11 +160,32 @@ function createPooledConnection(poolKey, endpoint, headers, needsConnSse) {
                 headers: { "Content-Type": "text/event-stream" },
             });
         }
-        const fetchSignal = init?.signal ? AbortSignal.any([poolAbort.signal, init.signal]) : poolAbort.signal;
-        if (init?.method === "GET" && navigator.userAgent.includes("Firefox")) {
+        let fetchSignal = poolAbort.signal;
+        if (init?.signal) {
+            if (init?.method === "GET") {
+                const sseAbort = new AbortController();
+                if (poolAbort.signal.aborted || (init.signal.aborted && !pool.closing)) {
+                    sseAbort.abort();
+                } else {
+                    const offPool = on.target(poolAbort.signal, "abort", () => sseAbort.abort(), { once: true });
+                    on.target(init.signal, "abort", () => {
+                        offPool();
+                        if (!pool.closing) sseAbort.abort();
+                    }, { once: true });
+                }
+                fetchSignal = sseAbort.signal;
+            } else {
+                fetchSignal = AbortSignal.any([poolAbort.signal, init.signal]);
+            }
+        }
+        const buffersSseHeaders = navigator.userAgent.includes("Firefox")
+            || (navigator.userAgent.includes("AppleWebKit") && !navigator.userAgent.includes("Chrome"));
+        if (init?.method === "GET" && buffersSseHeaders) {
             const fetchPromise = fetch(input, { ...init, credentials: "same-origin", cache: "no-store", signal: fetchSignal }).catch((error) => {
-                transportFailed = true;
-                pool.invalidate();
+                if (!pool.closing) {
+                    transportFailed = true;
+                    pool.invalidate();
+                }
                 throw error;
             });
             const initial = await Promise.race([
@@ -206,8 +241,10 @@ function createPooledConnection(poolKey, endpoint, headers, needsConnSse) {
                 signal: fetchSignal,
             });
         } catch (error) {
-            transportFailed = true;
-            pool.invalidate();
+            if (!pool.closing) {
+                transportFailed = true;
+                pool.invalidate();
+            }
             throw error;
         }
         if (!response.ok && pool.httpFailure === undefined) {

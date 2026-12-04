@@ -1,5 +1,21 @@
 # @plurnk/plurnk-web
 
+## 6.0.0
+
+> Bare `#N` issue citations reference our development forge rather than GitHub issues; open bug reports and questions on [GitHub issues](https://github.com/plurnk/plurnk-web/issues).
+
+### Upgrade
+
+Upgrade this module, `@plurnk/plurnk-service` (`11.0.0`), and `@plurnk/plurnk` (`11.0.0`) together.
+
+### Major Changes
+
+- **Collaborative Project Files, 3-Way Merge & Dockable Companion Pane:** Add a workspace `Files` browser, inline editor, 3-way conflict resolution (`node-diff3`), and dockable companion pane unified with workbench navigation, collapsed file trees, scroll-up session history, and archived-session tab filtering (`#199`, `#201`, `#202`, `#203`, `#205`).
+- **Storage Quota UI & Workspace Deletion:** Surface daemon and workspace storage quota gauges across `Files`, `Extended`, `Sessions`, and `Other` domains, Watch `storage/changed` updates, reclamation, and guarded workspace deletion (`#197`, `#200`).
+- **Drillable Settings IA, OTM `0.17.0` Design System & PWA Icons:** Unify progressive-disclosure `Service` / `Workspace` / `Session` settings scopes with upward cascade travel, compact `Providers & API keys`, responsive disclosure lists, OTM `0.17.0` 4-tier button hierarchy (retiring `data-tone` and `data-size`), 12-section glyphs, modality badges, module surface launchers, and PWA raster/touch icons (`#184`, `#186`, `#187`, `#190`, `#191`, `#194`, `#195`, `#196`, `#198`, `#203`).
+- **Transport, OIDC, Hydration & Hygiene:** Project `state_update.background` and `cursor_update` (`#188`), share single-tab SSE notifications, ACP pools, and OIDC `BroadcastChannel` locks (`#187`, `#192`, `#203`), withdraw answered review forms and guard `pagehide` module loads (`#193`), drain HTTP-stream writables in `session/cancel` and sequence `DELETE /acp` ahead of SSE teardown in `managementAction` (`#208`, `#211`), mark SSR About links hydrated (`#207`), and erase the retired `plurnk-desktop` user-agent shim (`#204`).
+- **Dependencies:** Update `@agentclientprotocol/sdk` (`2.12.1`), `on_the_money` (`^0.17.0`), `dompurify` (`3.5.1`), `marked` (`18.4.0`), `globals` (`17.15.0`), `playwright` (`1.65.2`), `stylelint` (`18.2.0`), and `vite` (`8.4.1`), and widen `@plurnk/plurnk-contracts` (`^11.0.0 || ^12.0.0`) and `@plurnk/plurnk-acp` (`^5.0.0 || ^6.0.0`) peer ranges for `11.0.0` (`#189`, `#192`, `#196`, `#197`, `#199`, `#206`, `#208`, `#211`).
+
 ## 5.0.1
 
 > Bare `#N` issue citations reference our development forge rather than GitHub issues; open bug reports and questions on [GitHub issues](https://github.com/plurnk/plurnk-web/issues).
