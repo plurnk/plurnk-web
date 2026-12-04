@@ -171,6 +171,24 @@ export function createAcpFetch(hooks) {
                 activeServerConnection = true;
             }
             const reader = initialResponse.body.getReader();
+            /** @type {ReadableStreamDefaultController<Uint8Array> | null} */
+            let streamCtrl = null;
+            const closeCtrl = () => {
+                if (streamCtrl !== null) {
+                    const ctrl = streamCtrl;
+                    streamCtrl = null;
+                    try { ctrl.close(); } catch { /* stream already settled */ }
+                }
+            };
+            const offAbortReader = on.target(streamSignal, "abort", () => {
+                releaseAll();
+                void reader.cancel().catch(() => {});
+                closeCtrl();
+            }, { once: true });
+            const releaseStream = () => {
+                offAbortReader();
+                releaseAll();
+            };
             const notifyStreamEnd = () => {
                 if (!isPrimaryStream) return;
                 activeServerConnection = false;
@@ -187,28 +205,41 @@ export function createAcpFetch(hooks) {
             };
 
             const wrappedBody = new ReadableStream({
+                start(controller) {
+                    streamCtrl = controller;
+                    if (streamSignal.aborted) {
+                        releaseStream();
+                        void reader.cancel().catch(() => {});
+                        closeCtrl();
+                    }
+                },
                 pull: async (controller) => {
                     try {
                         const { done, value } = await reader.read();
                         if (done) {
-                            releaseAll();
-                            controller.close();
+                            releaseStream();
+                            closeCtrl();
                             notifyStreamEnd();
                             return;
                         }
+                        if (streamCtrl === null) return;
                         controller.enqueue(value);
                     } catch (err) {
-                        releaseAll();
+                        releaseStream();
                         notifyStreamEnd();
                         if (!hooks.connSignal.aborted && !init.signal?.aborted && !activeVisit.aborted) {
-                            try { controller.error(err); } catch { /* stream already settled */ }
+                            if (streamCtrl !== null) {
+                                streamCtrl = null;
+                                try { controller.error(err); } catch { /* stream already settled */ }
+                            }
                         } else {
-                            try { controller.close(); } catch { /* stream already settled */ }
+                            closeCtrl();
                         }
                     }
                 },
                 cancel: (reason) => {
-                    releaseAll();
+                    streamCtrl = null;
+                    releaseStream();
                     return reader.cancel(reason).catch(() => {});
                 },
             });

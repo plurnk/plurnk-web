@@ -127,7 +127,10 @@ export class DaemonTestAgent {
                 openTimeoutMs,
             });
             if (method === "GET") {
-                abort.signal.addEventListener("abort", () => fetched.cleanup(), { once: true });
+                abort.signal.addEventListener("abort", () => {
+                    fetched.cleanup();
+                    void fetched.response.body?.cancel().catch(() => {});
+                }, { once: true });
                 return fetched.response;
             }
             try {
@@ -287,11 +290,9 @@ export class DaemonTestAgent {
                 : { kind: actionKind, ok: true, result: response };
             await subscriber.onSettled?.({ stopReason: "end_turn", meta: metaPlurnk, result });
             return { result, stopReason: /** @type {const} */ ("end_turn"), meta: metaPlurnk };
-        } catch (error) {
-            this.#closeActionPool();
-            throw error;
         } finally {
             deadline.cleanup();
+            this.#closeActionPool();
         }
     }
 
