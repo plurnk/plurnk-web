@@ -75,7 +75,7 @@ function extractRevisionConflict(error) {
  *   readonly buildDownloadHref: (path: string, token?: string | null) => string,
  *   readonly syncViewMode: () => void,
  *   readonly hideInlineDialogs: () => void,
- *   readonly refreshList: (openInitial?: boolean) => Promise<void>,
+ *   readonly onFileSaved?: (path: string, revision: FileRevision | null, mimetype: string, size: number) => void,
  *   readonly onFileChange?: (path: string | null) => void,
  * }} deps
  */
@@ -86,7 +86,7 @@ export function mountWorkspaceFileEditor(panel, {
     buildDownloadHref,
     syncViewMode,
     hideInlineDialogs,
-    refreshList,
+    onFileSaved,
     onFileChange,
 }) {
     /** @type {string | null} */
@@ -300,7 +300,6 @@ export function mountWorkspaceFileEditor(panel, {
         setSyncStatus("");
         syncViewMode();
         onFileChange?.(null);
-        void refreshList(false);
         return true;
     }
 
@@ -440,7 +439,7 @@ export function mountWorkspaceFileEditor(panel, {
             setSyncStatus(draftText === savedText ? "Saved." : "Saved previous draft — new edits unsaved.");
             setFeedback(false, `Saved ${targetPath}.`, "", "success");
             syncEditorControls();
-            void refreshList(false);
+            onFileSaved?.(targetPath, baseRevision, openMimetype, new TextEncoder().encode(savedText).byteLength);
         } catch (error) {
             const revConflict = extractRevisionConflict(error);
             if (revConflict !== null) {

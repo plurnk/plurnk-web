@@ -123,7 +123,20 @@ export function mountWorkspaceFilesPanel(panel, {
         buildDownloadHref,
         syncViewMode,
         hideInlineDialogs,
-        refreshList,
+        onFileSaved(path, revision, mimetype, sizeBytes) {
+            const idx = files.findIndex((f) => f.path === path);
+            if (idx >= 0) {
+                files[idx] = {
+                    ...files[idx],
+                    ...(revision !== null ? { revision } : {}),
+                    ...(mimetype ? { mimetype } : {}),
+                    sizeBytes,
+                };
+                renderFileBrowser();
+            } else {
+                void refreshList(false);
+            }
+        },
         onFileChange,
     });
 
@@ -415,11 +428,13 @@ export function mountWorkspaceFilesPanel(panel, {
         const ctx = getContext();
         const seq = ++refreshSeq;
         if (ctx.workspaceId <= 0 || ctx.hasProjectRoot === false) {
+            delete panel.dataset.filesRefreshing;
             projectRootKind = "headless";
             files = [];
             renderFileBrowser();
             return;
         }
+        panel.dataset.filesRefreshing = "true";
         try {
             /** @type {WorkspaceFileEntry[]} */
             const collected = [];
@@ -449,6 +464,14 @@ export function mountWorkspaceFilesPanel(panel, {
             if (seq !== refreshSeq || ctx.signal.aborted) return;
             projectRootKind = resolvedKind;
             files = collected;
+            if (pendingDeletePath !== null) {
+                const match = files.find((f) => f.path === pendingDeletePath);
+                if (match) pendingDeleteRevision = match.revision;
+            }
+            if (pendingMoveFrom !== null) {
+                const match = files.find((f) => f.path === pendingMoveFrom);
+                if (match) pendingMoveRevision = match.revision;
+            }
             renderFileBrowser();
             if (openInitial && pendingInitialFile !== "" && projectRootKind === "project") {
                 const target = pendingInitialFile;
@@ -459,6 +482,10 @@ export function mountWorkspaceFilesPanel(panel, {
             if (seq !== refreshSeq || ctx.signal.aborted) return;
             const { message, recovery } = await describeFailure(error);
             setFeedback(false, message, recovery, "error");
+        } finally {
+            if (seq === refreshSeq) {
+                delete panel.dataset.filesRefreshing;
+            }
         }
     }
 
