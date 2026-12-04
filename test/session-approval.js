@@ -355,7 +355,7 @@ export default async function verifySessionApproval({ t, withDaemon: startDaemon
             const { result } = await fork.send({ action: { kind: "session/fork", name } });
             fork.close();
             assert.equal(result.ok, true, JSON.stringify(result));
-            const child = new SessionAgent({ url: new URL("/acp", base).href, sessionId: `${sessionId.split("#")[0]}#${name}`, headers });
+            const child = new SessionAgent({ url: new URL("/acp", base).href, sessionId: `${sessionId.split("#")[0]}#${name}`, headers, transport: "ws" });
             const reasoning = Promise.withResolvers();
             const controller = new AbortController();
             const running = child.send({

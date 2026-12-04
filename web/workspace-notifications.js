@@ -160,6 +160,8 @@ export function subscribeWorkspaceNotifications({ workspaceId, onNotification, o
 
         /** @type {{ close: () => void } | null} */
         let stream = null;
+        /** @type {(() => void) | null} */
+        let offWindowLoad = null;
         /** @type {ReturnType<typeof setTimeout> | null} */
         let openWatchdogTimer = null;
         let disposed = false;
@@ -173,6 +175,11 @@ export function subscribeWorkspaceNotifications({ workspaceId, onNotification, o
         let leaseTimer = null;
         /** @type {ReturnType<typeof setTimeout> | null} */
         let syncFallbackTimer = null;
+
+        const clearWindowLoad = () => {
+            offWindowLoad?.();
+            offWindowLoad = null;
+        };
 
         const clearOpenWatchdog = () => {
             if (openWatchdogTimer !== null) {
@@ -244,9 +251,20 @@ export function subscribeWorkspaceNotifications({ workspaceId, onNotification, o
         };
 
         const startStream = () => {
+            clearWindowLoad();
             clearOpenWatchdog();
             stream?.close();
+            stream = null;
             if (disposed || hidden) return;
+            if (typeof window === "object" && typeof document === "object" && document.readyState !== "complete") {
+                offWindowLoad = on.target(window, "load", () => {
+                    offWindowLoad = null;
+                    if (!disposed && !hidden && isLeader && stream === null) {
+                        startStream();
+                    }
+                }, { once: true });
+                return;
+            }
             setState("connecting", { broadcast: true });
             const instance = sse(endpoint, {
                 types: NOTIFICATION_EVENT_LIST,
@@ -355,6 +373,7 @@ export function subscribeWorkspaceNotifications({ workspaceId, onNotification, o
         const stepDown = () => {
             const wasLeader = isLeader;
             isLeader = false;
+            clearWindowLoad();
             clearOpenWatchdog();
             stream?.close();
             stream = null;

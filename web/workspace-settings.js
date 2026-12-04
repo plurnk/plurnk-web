@@ -179,6 +179,13 @@ export async function createWorkspaceSettingsController(article, getContext, {
         the(article, "ws-settings-loading", busy || refreshDepth > 0 ? "true" : null);
     }
 
+    /** @param {boolean} [nextBusy] */
+    function syncBusyFieldsets(nextBusy = busy) {
+        for (const fieldset of $$(article, 'fieldset[data-bind~="disabled:ws-settings-busy"], fieldset[data-bind~="disabled:env-busy"]')) {
+            if (fieldset instanceof HTMLFieldSetElement) fieldset.disabled = nextBusy;
+        }
+    }
+
     /**
      * @param {boolean} nextBusy
      * @param {string} [message]
@@ -197,6 +204,7 @@ export async function createWorkspaceSettingsController(article, getContext, {
             "ws-settings-recovery": recovery,
             "env-busy": nextBusy ? "" : null,
         });
+        syncBusyFieldsets(nextBusy);
         const feedbackBox = $(article, "[data-settings-feedback]");
         if (feedbackBox instanceof HTMLElement) {
             feedbackBox.dataset.feedbackLevel = effectiveLevel;
@@ -422,6 +430,7 @@ export async function createWorkspaceSettingsController(article, getContext, {
         if (!busy && !preserveFeedback) {
             setFeedback(false, "", "", "idle");
         }
+        dirtyWhileBusy = false;
         refreshDepth += 1;
         syncLoadingState();
         try {
@@ -478,6 +487,7 @@ export async function createWorkspaceSettingsController(article, getContext, {
                 pendingInitialLoad = false;
                 refreshDepth = Math.max(0, refreshDepth - 1);
             }
+            if (busy) syncBusyFieldsets(true);
             syncLoadingState();
         }
     }
@@ -648,6 +658,7 @@ export async function createWorkspaceSettingsController(article, getContext, {
                         },
                         runMutation,
                         setFeedback,
+                        isBusy: () => busy,
                         refreshList: () => familiesEnvController?.loadFamilySection("schedule") ?? Promise.resolve(),
                     });
                 }
@@ -677,6 +688,11 @@ export async function createWorkspaceSettingsController(article, getContext, {
                 activeFamily: activeSection,
                 onRenderScheduleList: (res) => { schedulePanelController?.renderList(res); },
                 onRefreshSection: () => refreshActiveSection(false),
+                onSectionRefreshStart: (family) => {
+                    if (family === activeSection && family !== "members") {
+                        dirtyWhileBusy = false;
+                    }
+                },
             });
         }
 

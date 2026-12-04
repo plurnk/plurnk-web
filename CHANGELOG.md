@@ -1,5 +1,13 @@
 # @plurnk/plurnk-web
 
+## 6.0.5
+
+> Bare `#N` issue citations reference our development forge rather than GitHub issues; open bug reports and questions on [GitHub issues](https://github.com/plurnk/plurnk-web/issues).
+
+### Patch Changes
+
+- Clear `dirtyWhileBusy` when `refreshActiveSection` or `loadFamilySection` begins fetching, propagate `disabled` busy state across `[data-otm-scope]` row `<fieldset>` controls so in-flight mutations disable concurrent row actions until settled, and defer `/notifications` Watch SSE stream startup until `window` `load` so WebKit/Safari document loading settles cleanly (`#216`).
+
 ## 6.0.4
 
 > Bare `#N` issue citations reference our development forge rather than GitHub issues; open bug reports and questions on [GitHub issues](https://github.com/plurnk/plurnk-web/issues).

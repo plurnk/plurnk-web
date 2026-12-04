@@ -24,6 +24,7 @@ export { extractGuidedFields, parseRuleToTimingState, synthesizeScheduleRule };
  *   invokeForSession: (kind: string, params: Record<string, unknown>, sessionName: string, signal?: AbortSignal) => Promise<unknown>,
  *   runMutation: (work: (signal: AbortSignal) => Promise<string>) => Promise<void>,
  *   setFeedback: (busy: boolean, message?: string, recovery?: string, level?: "idle" | "info" | "success" | "warning" | "error") => void,
+ *   isBusy?: () => boolean,
  *   refreshList?: () => Promise<void>,
  * }} host
  */
@@ -89,7 +90,7 @@ export function mountSchedulePanel(panel, host) {
 
     /** @param {unknown} res */
     const renderList = (res) => {
-        renderScheduleList(panel, tbody, res, scheduleByAlias);
+        renderScheduleList(panel, tbody, res, scheduleByAlias, host.isBusy?.() ?? false);
     };
 
     const reloadScheduleList = async () => {

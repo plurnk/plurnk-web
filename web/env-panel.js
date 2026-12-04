@@ -279,6 +279,9 @@ export function populateEnvPanel(panel, res, listScope, {
     });
 
     the(panel, { "env-count": filtered.length, "env-busy": busy ? "" : null });
+    for (const fieldset of $$(panel, 'fieldset[data-bind~="disabled:env-busy"]')) {
+        if (fieldset instanceof HTMLFieldSetElement) fieldset.disabled = busy;
+    }
     return filtered.length;
 }
 
