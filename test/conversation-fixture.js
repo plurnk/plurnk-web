@@ -388,6 +388,7 @@ export default async function conversationFixture(entryURL = new URL("./conversa
                 }
                 notificationStreams.clear();
                 await module?.close();
+                server.closeAllConnections();
                 await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
             },
         },

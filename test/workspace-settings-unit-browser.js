@@ -5,12 +5,11 @@ import browserDiagnostics from "./browser-diagnostics.js";
 
 // {§web-workspace-settings} Multi-engine verification of workspace and session management across Workspace-only and Session scopes.
 export default async function verifyWorkspaceSettingsUnit(t) {
-    const fixture = await conversationFixture(new URL("./workspace-settings-entry.js", import.meta.url));
-    try {
-        for (const engine of engines) {
-            await t.test(engine.name(), async () => {
-                const browser = await engine.launch();
-                try {
+    for (const engine of engines) {
+        await t.test(engine.name(), async () => {
+            const fixture = await conversationFixture(new URL("./workspace-settings-entry.js", import.meta.url));
+            const browser = await engine.launch();
+            try {
                     const context = await browser.newContext({ viewport: { width: 320, height: 740 } });
                     const checkBrowser = browserDiagnostics(context);
                     const page = await context.newPage();
@@ -2571,10 +2570,8 @@ export default async function verifyWorkspaceSettingsUnit(t) {
                     checkBrowser();
                 } finally {
                     await browser.close();
+                    await fixture.server.close();
                 }
             });
-        }
-    } finally {
-        await fixture.server.close();
     }
 }
