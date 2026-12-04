@@ -86,6 +86,7 @@ function rowActionLabelsForScope(scope) {
  *   readonly invoke: (kind: string, params?: Record<string, unknown>, opts?: { requireSession?: boolean }) => Promise<unknown>,
  *   readonly runMutation: (work: (signal: AbortSignal) => Promise<string>) => Promise<void>,
  *   readonly setFeedback: (busy: boolean, message?: string, recovery?: string, level?: "idle" | "info" | "success" | "warning" | "error") => void,
+ *   readonly isBusy?: () => boolean,
  *   readonly invokeModelSearch: (kind: string, params?: Record<string, unknown>, signal?: AbortSignal) => Promise<unknown>,
  *   readonly initialQuery?: string,
  *   readonly onRefreshModels: () => Promise<void>,
@@ -97,6 +98,7 @@ export function mountModelsSection(article, {
     invoke,
     runMutation,
     setFeedback,
+    isBusy = () => false,
     invokeModelSearch,
     initialQuery = "",
     onRefreshModels,
@@ -127,6 +129,8 @@ export function mountModelsSection(article, {
     let lastSelectedComboboxModel = "";
     let lastSelectedDefaultModel = "";
     let hasPersistedSessionModel = false;
+    let hasHydratedDefaultsForm = false;
+    let hasHydratedSessionForm = false;
     /** @type {ReadonlyMap<string, ConfigEntryView> | null} */
     let currentDefaultsEntries = null;
     /** @type {SettingsScope} */
@@ -238,13 +242,15 @@ export function mountModelsSection(article, {
     /**
      * @param {"service" | "workspace"} scope
      * @param {ReadonlyMap<string, ConfigEntryView> | null} entries
+     * @param {{ readonly preserveActiveEdit?: boolean }} [options]
      */
-    function renderModelsDefaultsForm(scope, entries) {
+    function renderModelsDefaultsForm(scope, entries, { preserveActiveEdit = false } = {}) {
         currentDefaultsEntries = entries;
         const form = $(article, "form[data-models-defaults-form]");
         if (!(form instanceof HTMLFormElement) || !modelsDefaultCombobox || !modelsDefaultChildCombobox) return;
         if (entries === null) {
             form.hidden = true;
+            hasHydratedDefaultsForm = false;
             return;
         }
         const modelEntry = entries.get("PLURNK_MODEL");
@@ -255,10 +261,20 @@ export function mountModelsSection(article, {
         const effortVal = effortEntry?.value ?? "";
         const childVal = childEntry?.value ?? "";
 
-        lastSelectedDefaultModel = modelVal;
-        modelsDefaultCombobox.setValue(modelVal);
-        defaultEffortSync.sync(modelVal, effortVal);
-        modelsDefaultChildCombobox.setValue(childVal);
+        const editingInsideForm = preserveActiveEdit
+            && hasHydratedDefaultsForm
+            && (
+                modelsDefaultCombobox.isOpen()
+                || modelsDefaultChildCombobox.isOpen()
+                || (typeof document !== "undefined" && document.activeElement instanceof Node && form.contains(document.activeElement))
+            );
+        if (!editingInsideForm) {
+            lastSelectedDefaultModel = modelVal;
+            modelsDefaultCombobox.setValue(modelVal);
+            defaultEffortSync.sync(modelVal, effortVal);
+            modelsDefaultChildCombobox.setValue(childVal);
+            hasHydratedDefaultsForm = true;
+        }
 
         const modelInput = $(form, 'input[name="model"]');
         const effortSelect = $(form, 'select[name="effort"]');
@@ -301,12 +317,14 @@ export function mountModelsSection(article, {
      * @param {SettingsScope} activeScope
      * @param {unknown} sessionRes
      * @param {readonly import("./session-models.js").ModelAliasEntry[]} aliases
+     * @param {{ readonly preserveActiveEdit?: boolean }} [options]
      */
-    function renderModelsSessionForm(activeScope, sessionRes, aliases) {
+    function renderModelsSessionForm(activeScope, sessionRes, aliases, { preserveActiveEdit = false } = {}) {
         const form = $(article, "form[data-models-session-form]");
         if (!(form instanceof HTMLFormElement) || !modelsSessionCombobox || !modelsSessionChildCombobox) return;
         if (activeScope !== "session" || getContext().sessionName === null || !isRecord(sessionRes) || !Array.isArray(sessionRes.configOptions)) {
             form.hidden = true;
+            hasHydratedSessionForm = false;
             return;
         }
         const parsed = readSessionConfigOptions(sessionRes.configOptions);
@@ -324,22 +342,36 @@ export function mountModelsSection(article, {
             : Boolean(currentModel);
 
         const resolvedModel = currentModel || (aliases.find((a) => a.active)?.alias ?? aliases[0]?.alias ?? "");
-        lastSelectedComboboxModel = resolvedModel;
-        modelsSessionCombobox.setValue(resolvedModel);
-
         const currentEffort = typeof parsed.thoughtLevel?.currentValue === "string" ? parsed.thoughtLevel.currentValue : "";
-        const resolvedEffort = sessionEffortSync.sync(resolvedModel, currentEffort);
-
         const currentChild = typeof parsed.child?.currentValue === "string" && parsed.child.currentValue
             ? parsed.child.currentValue
             : "inherit";
-        modelsSessionChildCombobox.setValue(currentChild);
 
-        currentSessionModelValues = {
-            model: resolvedModel,
-            effort: resolvedEffort,
-            childModel: currentChild,
-        };
+        const editingInsideForm = preserveActiveEdit
+            && hasHydratedSessionForm
+            && (
+                modelsSessionCombobox.isOpen()
+                || modelsSessionChildCombobox.isOpen()
+                || (typeof document !== "undefined" && document.activeElement instanceof Node && form.contains(document.activeElement))
+            );
+        if (!editingInsideForm) {
+            lastSelectedComboboxModel = resolvedModel;
+            modelsSessionCombobox.setValue(resolvedModel);
+            const resolvedEffort = sessionEffortSync.sync(resolvedModel, currentEffort);
+            modelsSessionChildCombobox.setValue(currentChild);
+            currentSessionModelValues = {
+                model: resolvedModel,
+                effort: resolvedEffort,
+                childModel: currentChild,
+            };
+            hasHydratedSessionForm = true;
+        } else {
+            currentSessionModelValues = {
+                model: resolvedModel,
+                effort: currentEffort || currentSessionModelValues.effort,
+                childModel: currentChild,
+            };
+        }
         form.hidden = false;
     }
 
@@ -536,14 +568,16 @@ export function mountModelsSection(article, {
             } else {
                 providersPanel.renderProvidersList(null, true);
             }
+            const preserveActiveEdit = !isBusy();
             if (activeScope === "service" || activeScope === "workspace") {
                 renderModelsSessionForm(activeScope, null, aliases);
-                renderModelsDefaultsForm(activeScope, configEntries);
+                renderModelsDefaultsForm(activeScope, configEntries, { preserveActiveEdit });
             } else {
                 const defaultsForm = $(article, "form[data-models-defaults-form]");
                 if (defaultsForm instanceof HTMLElement) defaultsForm.hidden = true;
+                hasHydratedDefaultsForm = false;
                 currentDefaultsEntries = null;
-                renderModelsSessionForm("session", sessionRes, aliases);
+                renderModelsSessionForm("session", sessionRes, aliases, { preserveActiveEdit });
             }
 
             if (seq === catalogSeq) {

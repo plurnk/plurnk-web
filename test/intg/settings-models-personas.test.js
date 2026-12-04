@@ -241,7 +241,10 @@ test("{§web-workspace-settings} {§web-session-commands} Models catalog, aliase
 
                         // Fresh session Apply with unmodified model/effort reports unchanged
                         await modelsSessionForm.getByRole("button", { name: "Apply", exact: true }).click();
-                        await page.waitForFunction(() => (document.querySelector("#workspace-settings [data-text='ws-settings-message']")?.textContent ?? "").includes("Session model unchanged."));
+                        await page.waitForFunction(() =>
+                            document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null
+                            && (document.querySelector("#workspace-settings [data-text='ws-settings-message']")?.textContent ?? "").includes("Session model unchanged."),
+                        );
 
                         // Combobox keyboard navigation + searching real catalog past row 100
                         await modelCombo.click();
