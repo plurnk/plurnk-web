@@ -6,7 +6,7 @@
 
 ### Patch Changes
 
-- Preserve in-place BFCache `pagehide`/`pageshow` recovery in `workspace-workbench` so session panes retain unconfirmed departure diagnostics without reloading (`#214`).
+- Preserve in-place BFCache `pagehide`/`pageshow` recovery in `workspace-workbench` and sequence `DELETE /acp` ahead of SSE abort in `session-transport` (`#214`).
 
 ## 6.0.2
 

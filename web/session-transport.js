@@ -1,6 +1,10 @@
+import { on } from "on_the_money";
 import { acpOrigin, acpUrl } from "./endpoints.js";
 import problemFromResponse from "./problem-response.js";
 import { isRecord } from "./session-translator.js";
+
+// Backstop abort when SDK transport teardown bypasses DELETE /acp.
+const SSE_CLOSE_FALLBACK_MS = 1_000;
 
 /**
  * @typedef {{
@@ -47,13 +51,50 @@ export function resolveAcpUrl(url) {
  * @returns {typeof globalThis.fetch}
  */
 export function createAcpFetch(hooks) {
-    return async (input, init) => {
-        if (init?.method === "DELETE") {
-            return new Response(null, { status: 204 });
+    let deleteSent = false;
+    let sseOpened = false;
+    let pageUnloading = false;
+    let hadStreamProblem = false;
+    const sseAbort = new AbortController();
+    const armCloseFallback = () => {
+        if (sseAbort.signal.aborted) return;
+        if (!sseOpened || pageUnloading || deleteSent || hadStreamProblem) {
+            sseAbort.abort();
+            return;
         }
+        const fallback = setTimeout(() => sseAbort.abort(), SSE_CLOSE_FALLBACK_MS);
+        on.target(sseAbort.signal, "abort", () => clearTimeout(fallback), { once: true });
+    };
+    const offPageHide = typeof window !== "undefined"
+        ? on.target(window, "pagehide", () => {
+            pageUnloading = true;
+            sseAbort.abort();
+        }, { once: true })
+        : () => {};
+    on.target(sseAbort.signal, "abort", offPageHide, { once: true });
+    on.target(hooks.connSignal, "abort", armCloseFallback, { once: true });
+
+    return async (input, init) => {
         const mergedHeaders = new Headers(init?.headers);
         for (const [key, value] of Object.entries(hooks.getHeaders())) {
             mergedHeaders.set(key, value);
+        }
+        if (init?.method === "DELETE") {
+            try {
+                if (sseOpened && !deleteSent && !pageUnloading && !hadStreamProblem) {
+                    deleteSent = true;
+                    await hooks.fetchImpl(input, {
+                        ...init,
+                        credentials: "same-origin",
+                        cache: "no-store",
+                        headers: mergedHeaders,
+                    }).catch(() => {});
+                }
+            } finally {
+                sseOpened = false;
+                sseAbort.abort();
+            }
+            return new Response(null, { status: 204 });
         }
         if (Boolean(hooks.getSessionId()) && !hooks.needsConnectionSse() && init?.method === "GET" && !mergedHeaders.has("acp-session-id")) {
             return new Response(new ReadableStream({
@@ -69,20 +110,21 @@ export function createAcpFetch(hooks) {
                 headers: { "Content-Type": "text/event-stream" },
             });
         }
-        const fetchSignal = init?.signal
-            ? AbortSignal.any([init.signal, hooks.connSignal])
-            : hooks.connSignal;
         if (init?.method === "GET") {
+            if (init.signal) {
+                on.target(init.signal, "abort", armCloseFallback, { once: true });
+            }
+            const getSignal = sseAbort.signal;
             // {§web-bff-auth} Preserve same-origin browser cookies on HTTP /acp SSE streams.
             const fetchPromise = hooks.fetchImpl(input, {
                 ...init,
                 credentials: "same-origin",
                 cache: "no-store",
                 headers: mergedHeaders,
-                signal: fetchSignal,
+                signal: getSignal,
             });
             fetchPromise.catch((err) => {
-                if (!hooks.connSignal.aborted && !init.signal?.aborted) {
+                if (!hooks.connSignal.aborted && !init.signal?.aborted && !getSignal.aborted) {
                     hooks.emitLiveOutcome({
                         stopReason: "transport_error",
                         transportError: err instanceof Error ? err : new Error(String(err)),
@@ -91,6 +133,7 @@ export function createAcpFetch(hooks) {
             });
             const initialResponse = await fetchPromise;
             if (!initialResponse.ok) {
+                hadStreamProblem = true;
                 if (hooks.getStreamProblem() === undefined) {
                     const refusalError = await problemFromResponse(initialResponse.clone());
                     hooks.setStreamProblem(refusalError
@@ -112,11 +155,12 @@ export function createAcpFetch(hooks) {
             ) {
                 return initialResponse;
             }
+            sseOpened = true;
             const reader = initialResponse.body.getReader();
             const notifyStreamEnd = () => {
-                if (fetchSignal.aborted) return;
+                if (hooks.connSignal.aborted || init.signal?.aborted || getSignal.aborted) return;
                 void hooks.getNotificationChain().then(() => {
-                    if (fetchSignal.aborted) return;
+                    if (hooks.connSignal.aborted || init.signal?.aborted || getSignal.aborted) return;
                     const streamProblem = hooks.getStreamProblem();
                     if (streamProblem !== undefined) {
                         hooks.emitLiveOutcome({ stopReason: "error", error: streamProblem });
@@ -130,21 +174,26 @@ export function createAcpFetch(hooks) {
                     try {
                         const { done, value } = await reader.read();
                         if (done) {
+                            sseOpened = false;
                             controller.close();
                             notifyStreamEnd();
                             return;
                         }
                         controller.enqueue(value);
                     } catch (err) {
+                        sseOpened = false;
                         notifyStreamEnd();
-                        if (!fetchSignal.aborted) {
+                        if (!hooks.connSignal.aborted && !init.signal?.aborted && !getSignal.aborted) {
                             try { controller.error(err); } catch { /* stream already settled */ }
                         } else {
                             try { controller.close(); } catch { /* stream already settled */ }
                         }
                     }
                 },
-                cancel: (reason) => reader.cancel(reason).catch(() => {}),
+                cancel: (reason) => {
+                    sseOpened = false;
+                    return reader.cancel(reason).catch(() => {});
+                },
             });
             return new Response(wrappedBody, {
                 status: initialResponse.status,
@@ -152,6 +201,9 @@ export function createAcpFetch(hooks) {
                 headers: initialResponse.headers,
             });
         }
+        const fetchSignal = init?.signal
+            ? AbortSignal.any([init.signal, hooks.connSignal])
+            : hooks.connSignal;
         const isPost = init?.method === "POST";
         let response;
         try {
@@ -179,19 +231,22 @@ export function createAcpFetch(hooks) {
                 hooks.onPostEnd();
             }
         }
-        if (!response.ok && hooks.getStreamProblem() === undefined) {
-            const refusalError = await problemFromResponse(response.clone());
-            if (refusalError) {
-                hooks.setStreamProblem({
-                    message: refusalError.message,
-                    status: refusalError.status,
-                    problem: isRecord(refusalError.cause) ? refusalError.cause : undefined,
-                });
-            } else {
-                hooks.setStreamProblem({
-                    message: response.statusText || `HTTP ${response.status}`,
-                    status: response.status,
-                });
+        if (!response.ok) {
+            hadStreamProblem = true;
+            if (hooks.getStreamProblem() === undefined) {
+                const refusalError = await problemFromResponse(response.clone());
+                if (refusalError) {
+                    hooks.setStreamProblem({
+                        message: refusalError.message,
+                        status: refusalError.status,
+                        problem: isRecord(refusalError.cause) ? refusalError.cause : undefined,
+                    });
+                } else {
+                    hooks.setStreamProblem({
+                        message: response.statusText || `HTTP ${response.status}`,
+                        status: response.status,
+                    });
+                }
             }
         }
         return response;
