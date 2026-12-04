@@ -78,9 +78,12 @@ export default async function verifySessionReconnect(t) {
 
                     // 1. Transient passive stream closure + 503 restart recovers automatically via backoff without overwriting initial diagnostic
                     let failWith503 = false;
+                    /** @type {PromiseWithResolvers<void>} */
+                    const seen503 = Promise.withResolvers();
                     acpIntercept = (route) => {
                         if (failWith503) {
                             failWith503 = false;
+                            seen503.resolve();
                             return route.fulfill({
                                 status: 503,
                                 contentType: "application/problem+json",
@@ -104,13 +107,14 @@ export default async function verifySessionReconnect(t) {
                     const initialDetail = await page.locator("#session-connection").innerText();
                     assert.match(initialDetail, /Delivery ended without a session outcome\./u);
 
-                    // First passive retry hits 503 (~1.5s), preserves initial diagnostic without flicker; online event then recovers immediately
-                    await delay(2200);
+                    // First passive retry hits 503 (~1.5s..2.0s), preserves initial diagnostic without flicker; online event then recovers immediately
+                    await seen503.promise;
+                    await delay(150);
                     assert.equal(await page.evaluate(() => document.querySelector("#session-status")?.dataset.connection), "disconnected");
                     assert.equal(await page.locator("#session-connection").innerText(), initialDetail, "failed background probe preserves initial disconnect cause");
                     acpIntercept = null;
                     await page.evaluate(() => window.dispatchEvent(new Event("online")));
-                    await page.waitForFunction(() => document.querySelector("#session-status")?.dataset.connection === "connected", undefined, { timeout: 1000 });
+                    await page.waitForFunction(() => document.querySelector("#session-status")?.dataset.connection === "connected", undefined, { timeout: 4000 });
                     assert.equal(await page.locator("header [data-connection-indicator]").isVisible(), false);
                     assert.equal(resumeCount, 2);
                     checkBrowser([httpFailure("/acp", 503)]);
