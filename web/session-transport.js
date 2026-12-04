@@ -1,10 +1,21 @@
 import { on } from "on_the_money";
+import {
+    ACP_SSE_OPEN_TIMEOUT_MS,
+    ACP_UPLOAD_POST_TIMEOUT_MS,
+    executeAcpDelete,
+    inspectAcpError,
+} from "./acp-http.js";
+import {
+    boundedFetch,
+    readBodyBounded,
+    settleAcceptedResponse,
+} from "./deadline.js";
 import { acpOrigin, acpUrl } from "./endpoints.js";
+import { visitSignal } from "./page-lifetime.js";
 import problemFromResponse from "./problem-response.js";
 import { isRecord } from "./session-translator.js";
 
-// Backstop abort when SDK transport teardown bypasses DELETE /acp.
-const SSE_CLOSE_FALLBACK_MS = 1_000;
+const ACP_ERROR_BODY_TIMEOUT_MS = 5_000;
 
 /**
  * @typedef {{
@@ -39,7 +50,6 @@ export function resolveAcpUrl(url) {
  *   fetchImpl: typeof globalThis.fetch,
  *   getHeaders: () => Record<string, string>,
  *   getSessionId: () => string | null,
- *   needsConnectionSse: () => boolean,
  *   connSignal: AbortSignal,
  *   getNotificationChain: () => Promise<void>,
  *   getStreamProblem: () => SessionErrorPayload | undefined,
@@ -47,120 +57,126 @@ export function resolveAcpUrl(url) {
  *   emitLiveOutcome: (outcome: LiveOutcome) => void,
  *   onPostStart: (promise: Promise<Response>) => void,
  *   onPostEnd: () => void,
+ *   sseOpenTimeoutMs?: number,
+ *   postOpenTimeoutMs?: number,
  * }} hooks
  * @returns {typeof globalThis.fetch}
  */
 export function createAcpFetch(hooks) {
     let deleteSent = false;
-    let sseOpened = false;
-    let pageUnloading = false;
-    let hadStreamProblem = false;
-    const sseAbort = new AbortController();
-    const armCloseFallback = () => {
-        if (sseAbort.signal.aborted) return;
-        if (!sseOpened || pageUnloading || deleteSent || hadStreamProblem) {
-            sseAbort.abort();
-            return;
+    let activeServerConnection = false;
+    const sseOpenTimeoutMs = hooks.sseOpenTimeoutMs ?? ACP_SSE_OPEN_TIMEOUT_MS;
+    const postOpenTimeoutMs = hooks.postOpenTimeoutMs ?? ACP_UPLOAD_POST_TIMEOUT_MS;
+
+    /** @param {Response} response */
+    const recordHttpRefusal = async (response) => {
+        if (hooks.getStreamProblem() !== undefined) return;
+        const refusalError = await problemFromResponse(response.clone());
+        if (refusalError) {
+            hooks.setStreamProblem({
+                message: refusalError.message,
+                status: refusalError.status,
+                problem: isRecord(refusalError.cause) ? refusalError.cause : undefined,
+            });
+        } else {
+            hooks.setStreamProblem({
+                message: response.statusText || `HTTP ${response.status}`,
+                status: response.status,
+            });
         }
-        const fallback = setTimeout(() => sseAbort.abort(), SSE_CLOSE_FALLBACK_MS);
-        on.target(sseAbort.signal, "abort", () => clearTimeout(fallback), { once: true });
     };
-    const offPageHide = typeof window !== "undefined"
-        ? on.target(window, "pagehide", () => {
-            pageUnloading = true;
-            sseAbort.abort();
-        }, { once: true })
-        : () => {};
-    on.target(sseAbort.signal, "abort", offPageHide, { once: true });
-    on.target(hooks.connSignal, "abort", armCloseFallback, { once: true });
 
     return async (input, init) => {
+        const activeVisit = visitSignal();
         const mergedHeaders = new Headers(init?.headers);
         for (const [key, value] of Object.entries(hooks.getHeaders())) {
             mergedHeaders.set(key, value);
         }
+
         if (init?.method === "DELETE") {
+            if (deleteSent || !activeServerConnection) return new Response(null, { status: 204 });
+            deleteSent = true;
+            activeServerConnection = false;
+            return await executeAcpDelete(input, init, {
+                fetchImpl: hooks.fetchImpl,
+                headers: mergedHeaders,
+            });
+        }
+
+        if (init?.method === "GET") {
+            const isSessionStream = mergedHeaders.has("acp-session-id");
+            const isPrimaryStream = hooks.getSessionId() ? isSessionStream : !isSessionStream;
+            let fetched;
             try {
-                if (sseOpened && !deleteSent && !pageUnloading && !hadStreamProblem) {
-                    deleteSent = true;
-                    await hooks.fetchImpl(input, {
+                // {§web-bff-auth} Preserve same-origin browser cookies on HTTP /acp SSE streams.
+                fetched = await boundedFetch(
+                    input,
+                    {
                         ...init,
                         credentials: "same-origin",
                         cache: "no-store",
                         headers: mergedHeaders,
-                    }).catch(() => {});
-                }
-            } finally {
-                sseOpened = false;
-                sseAbort.abort();
-            }
-            return new Response(null, { status: 204 });
-        }
-        if (Boolean(hooks.getSessionId()) && !hooks.needsConnectionSse() && init?.method === "GET" && !mergedHeaders.has("acp-session-id")) {
-            return new Response(new ReadableStream({
-                start(controller) {
-                    if (init.signal) {
-                        init.signal.onabort = () => {
-                            try { controller.close(); } catch { /* ignore */ }
-                        };
-                    }
-                },
-            }), {
-                status: 200,
-                headers: { "Content-Type": "text/event-stream" },
-            });
-        }
-        if (init?.method === "GET") {
-            if (init.signal) {
-                on.target(init.signal, "abort", armCloseFallback, { once: true });
-            }
-            const getSignal = sseAbort.signal;
-            // {§web-bff-auth} Preserve same-origin browser cookies on HTTP /acp SSE streams.
-            const fetchPromise = hooks.fetchImpl(input, {
-                ...init,
-                credentials: "same-origin",
-                cache: "no-store",
-                headers: mergedHeaders,
-                signal: getSignal,
-            });
-            fetchPromise.catch((err) => {
-                if (!hooks.connSignal.aborted && !init.signal?.aborted && !getSignal.aborted) {
+                    },
+                    {
+                        fetchImpl: hooks.fetchImpl,
+                        signals: [hooks.connSignal, activeVisit],
+                        openTimeoutMs: sseOpenTimeoutMs,
+                    },
+                );
+            } catch (err) {
+                if (!hooks.connSignal.aborted && !init.signal?.aborted && !activeVisit.aborted) {
                     hooks.emitLiveOutcome({
                         stopReason: "transport_error",
                         transportError: err instanceof Error ? err : new Error(String(err)),
                     });
                 }
-            });
-            const initialResponse = await fetchPromise;
-            if (!initialResponse.ok) {
-                hadStreamProblem = true;
-                if (hooks.getStreamProblem() === undefined) {
-                    const refusalError = await problemFromResponse(initialResponse.clone());
-                    hooks.setStreamProblem(refusalError
-                        ? {
-                            message: refusalError.message,
-                            status: refusalError.status,
-                            problem: isRecord(refusalError.cause) ? refusalError.cause : undefined,
-                        }
-                        : {
-                            message: initialResponse.statusText || `HTTP ${initialResponse.status}`,
-                            status: initialResponse.status,
-                        });
-                }
-                return initialResponse;
+                throw err;
             }
+
+            const { response: initialResponse, signal: streamSignal, cleanup } = fetched;
+            const offDone = on.target(streamSignal, "abort", cleanup, { once: true });
+            const releaseAll = () => {
+                offDone();
+                cleanup();
+            };
+
+            if (!initialResponse.ok) {
+                activeServerConnection = false;
+                try {
+                    await recordHttpRefusal(initialResponse);
+                    const bodyText = await readBodyBounded(() => initialResponse.text(), {
+                        timeoutMs: ACP_ERROR_BODY_TIMEOUT_MS,
+                        signals: [streamSignal],
+                        onAbort: (reason) => { void initialResponse.body?.cancel(reason).catch(() => {}); },
+                    }).catch(() => "");
+                    return new Response(bodyText, {
+                        status: initialResponse.status,
+                        statusText: initialResponse.statusText,
+                        headers: initialResponse.headers,
+                    });
+                } finally {
+                    releaseAll();
+                }
+            }
+
             if (
                 !initialResponse.headers.get("content-type")?.toLowerCase().includes("text/event-stream")
                 || !initialResponse.body
             ) {
+                releaseAll();
                 return initialResponse;
             }
-            sseOpened = true;
+
+            if (isPrimaryStream) {
+                activeServerConnection = true;
+            }
             const reader = initialResponse.body.getReader();
             const notifyStreamEnd = () => {
-                if (hooks.connSignal.aborted || init.signal?.aborted || getSignal.aborted) return;
+                if (!isPrimaryStream) return;
+                activeServerConnection = false;
+                if (hooks.connSignal.aborted || init.signal?.aborted || activeVisit.aborted) return;
                 void hooks.getNotificationChain().then(() => {
-                    if (hooks.connSignal.aborted || init.signal?.aborted || getSignal.aborted) return;
+                    if (hooks.connSignal.aborted || init.signal?.aborted || activeVisit.aborted) return;
                     const streamProblem = hooks.getStreamProblem();
                     if (streamProblem !== undefined) {
                         hooks.emitLiveOutcome({ stopReason: "error", error: streamProblem });
@@ -169,21 +185,22 @@ export function createAcpFetch(hooks) {
                     }
                 });
             };
+
             const wrappedBody = new ReadableStream({
                 pull: async (controller) => {
                     try {
                         const { done, value } = await reader.read();
                         if (done) {
-                            sseOpened = false;
+                            releaseAll();
                             controller.close();
                             notifyStreamEnd();
                             return;
                         }
                         controller.enqueue(value);
                     } catch (err) {
-                        sseOpened = false;
+                        releaseAll();
                         notifyStreamEnd();
-                        if (!hooks.connSignal.aborted && !init.signal?.aborted && !getSignal.aborted) {
+                        if (!hooks.connSignal.aborted && !init.signal?.aborted && !activeVisit.aborted) {
                             try { controller.error(err); } catch { /* stream already settled */ }
                         } else {
                             try { controller.close(); } catch { /* stream already settled */ }
@@ -191,35 +208,60 @@ export function createAcpFetch(hooks) {
                     }
                 },
                 cancel: (reason) => {
-                    sseOpened = false;
+                    releaseAll();
                     return reader.cancel(reason).catch(() => {});
                 },
             });
+
             return new Response(wrappedBody, {
                 status: initialResponse.status,
                 statusText: initialResponse.statusText,
                 headers: initialResponse.headers,
             });
         }
-        const fetchSignal = init?.signal
-            ? AbortSignal.any([init.signal, hooks.connSignal])
-            : hooks.connSignal;
+
         const isPost = init?.method === "POST";
-        let response;
-        try {
-            const fetchPromise = hooks.fetchImpl(input, {
+        /** @type {Awaited<ReturnType<typeof boundedFetch>> | undefined} */
+        let fetched;
+        const runPost = boundedFetch(
+            input,
+            {
                 ...init,
                 credentials: "same-origin",
                 cache: "no-store",
                 headers: mergedHeaders,
-                signal: fetchSignal,
-            });
-            if (isPost) {
-                hooks.onPostStart(fetchPromise);
+            },
+            {
+                fetchImpl: hooks.fetchImpl,
+                signals: [hooks.connSignal, activeVisit],
+                openTimeoutMs: postOpenTimeoutMs,
+            },
+        );
+        if (isPost) {
+            hooks.onPostStart(runPost.then((res) => res.response));
+        }
+        try {
+            fetched = await runPost;
+            const { response: postResponse, signal: postSignal } = fetched;
+            if (!postResponse.ok) {
+                if (postResponse.status === 401 || postResponse.status === 404 || postResponse.status >= 500) {
+                    activeServerConnection = false;
+                }
+                await recordHttpRefusal(postResponse);
+                const bodyText = await readBodyBounded(() => postResponse.text(), {
+                    timeoutMs: ACP_ERROR_BODY_TIMEOUT_MS,
+                    signals: [postSignal],
+                    onAbort: (reason) => { void postResponse.body?.cancel(reason).catch(() => {}); },
+                }).catch(() => "");
+                return new Response(bodyText, {
+                    status: postResponse.status,
+                    statusText: postResponse.statusText,
+                    headers: postResponse.headers,
+                });
             }
-            response = await fetchPromise;
+            return await settleAcceptedResponse(postResponse);
         } catch (err) {
-            if (!hooks.connSignal.aborted && !init?.signal?.aborted) {
+            if (!hooks.connSignal.aborted && !init?.signal?.aborted && !activeVisit.aborted) {
                 hooks.emitLiveOutcome({
                     stopReason: "transport_error",
                     transportError: err instanceof Error ? err : new Error(String(err)),
@@ -227,29 +269,11 @@ export function createAcpFetch(hooks) {
             }
             throw err;
         } finally {
+            fetched?.cleanup();
             if (isPost) {
                 hooks.onPostEnd();
             }
         }
-        if (!response.ok) {
-            hadStreamProblem = true;
-            if (hooks.getStreamProblem() === undefined) {
-                const refusalError = await problemFromResponse(response.clone());
-                if (refusalError) {
-                    hooks.setStreamProblem({
-                        message: refusalError.message,
-                        status: refusalError.status,
-                        problem: isRecord(refusalError.cause) ? refusalError.cause : undefined,
-                    });
-                } else {
-                    hooks.setStreamProblem({
-                        message: response.statusText || `HTTP ${response.status}`,
-                        status: response.status,
-                    });
-                }
-            }
-        }
-        return response;
     };
 }
 
@@ -289,28 +313,13 @@ export function extractTerminalFailure(metaPlurnk, stopReason) {
  * @returns {{ message: string, status?: number, problem?: Record<string, unknown>, terminal?: unknown }}
  */
 export function extractRpcFailure(error) {
+    const { candidate, status, message } = inspectAcpError(error);
     const data = isRecord(error) && isRecord(error.data) ? error.data : undefined;
-    const bodyData = isRecord(data?.body) ? data.body : undefined;
-    const plurnkData = isRecord(data?.plurnk) ? data.plurnk : (bodyData ?? data);
-    const problem = isRecord(plurnkData?.problem)
-        ? plurnkData.problem
-        : (isRecord(plurnkData) && typeof plurnkData.type === "string" && typeof plurnkData.status === "number"
-            ? plurnkData
-            : undefined);
-    const terminal = plurnkData?.terminal;
-    const status = typeof problem?.status === "number"
-        ? problem.status
-        : typeof data?.status === "number"
-            ? data.status
-            : typeof Reflect.get(Object(error), "status") === "number"
-                ? Reflect.get(Object(error), "status")
-                : undefined;
-    const message = typeof problem?.detail === "string"
-        ? problem.detail
-        : typeof problem?.title === "string"
-            ? problem.title
-            : error instanceof Error
-                ? error.message
-                : String(error);
-    return { message, status, problem, terminal };
+    const plurnkData = isRecord(data?.plurnk) ? data.plurnk : data;
+    return {
+        message,
+        status,
+        problem: candidate,
+        terminal: plurnkData?.terminal,
+    };
 }

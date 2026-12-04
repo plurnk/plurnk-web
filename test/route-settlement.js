@@ -26,7 +26,10 @@ async function fixture(t, createModule, /** @type {any} */ { credentials } = {})
     const close = () => closing ??= module.close();
     t.after(async () => {
         try { await close(); }
-        finally { await new Promise((resolve) => server.close(resolve)); }
+        finally {
+            server.closeAllConnections();
+            await new Promise((resolve) => server.close(resolve));
+        }
         assert.deepEqual(errors, [], "unexpected route errors must reach the host");
     });
     server.listen(0, "127.0.0.1");

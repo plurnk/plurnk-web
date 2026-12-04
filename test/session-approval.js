@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import SessionAgent from "../web/session-agent.js";
 import { httpFailure, networkFailure } from "./browser-diagnostics.js";
+import createDaemonTestAgent from "./daemon-action.js";
 import { inspectResult, observeMessages } from "./result-body.js";
 import { inputPage, onAcpSent, routeAcpWebSocket } from "./session-input.js";
 
@@ -350,8 +351,9 @@ export default async function verifySessionApproval({ t, withDaemon: startDaemon
         await connected(page);
         const sessionId = await page.locator("#session-status").getAttribute("data-session-id");
         for (const name of ["one", "two"]) {
-            const fork = new SessionAgent({ url: new URL("/acp", base).href, sessionId, headers });
+            const fork = createDaemonTestAgent({ url: new URL("/acp", base).href, sessionId, headers });
             const { result } = await fork.send({ action: { kind: "session/fork", name } });
+            fork.close();
             assert.equal(result.ok, true, JSON.stringify(result));
             const child = new SessionAgent({ url: new URL("/acp", base).href, sessionId: `${sessionId.split("#")[0]}#${name}`, headers });
             const reasoning = Promise.withResolvers();

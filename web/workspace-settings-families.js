@@ -1,24 +1,17 @@
 import { $, $$, on, the } from "on_the_money";
-import { EFFORTS, tokenizeSlashArgs } from "@plurnk/plurnk-contracts";
+import { EFFORTS } from "@plurnk/plurnk-contracts";
 import { resolveSettingsScope } from "../src/directory-addresses.js";
 import { attachModelCombobox } from "./combobox.js";
 import { createModelEffortSync } from "./effort-select.js";
 import { daemonPolicy } from "./endpoints.js";
-import { populateEnvPanel } from "./env-panel.js";
+import { mountEnvSectionController } from "./env-panel.js";
 import {
     createModelSearchCache,
-    listConfigEntries,
-    listModelProviders,
     readSessionConfigOptions,
     sessionConfigOption,
-    setServiceConfig,
-    setSessionConfig,
-    setWorkspaceConfig,
-    unsetServiceConfig,
-    unsetSessionConfig,
-    unsetWorkspaceConfig,
 } from "./session-models.js";
 import { isRecord } from "./session-translator.js";
+import { MCP_SAVE_SPEC, mountMcpSettingsController } from "./settings-mcp.js";
 import {
     mountCandidatePager,
     mountCollectionBar,
@@ -30,12 +23,9 @@ import {
 /** @typedef {"mcp" | "skills" | "personas" | "env"} DiscoverableFamily */
 /** @typedef {"service" | "workspace" | "session"} FamilyScope */
 /** @typedef {import("./workspace-records.js").WorkspaceSettingsContext} WorkspaceSettingsContext */
-/** @typedef {import("./env-panel.js").EnvConfigEntry} EnvConfigEntry */
-/** @typedef {ReturnType<typeof import("./session-models.js").createModelSearchCache>} ModelSearchCache */
 
 const FAMILIES = /** @type {const} */ (["mcp", "skills", "schedule", "personas", "members"]);
 const DISCOVERABLE_FAMILIES = /** @type {const} */ (["mcp", "skills", "personas", "env"]);
-const SHELL_VAR_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/u;
 const DEFAULT_FAMILY_SCOPES = /** @type {Readonly<Record<BrowsableFamily, readonly FamilyScope[]>>} */ ({
     mcp: ["service", "workspace"],
     skills: ["service", "workspace"],
@@ -126,47 +116,6 @@ function formatFamilyDetails(family, item) {
 }
 
 /**
- * Parse repeatable `(secretName, secretValue)` rows from a form.
- * @param {HTMLFormElement} form
- * @returns {{ readonly secretNames: readonly string[], readonly secrets: Readonly<Record<string, string>> }}
- */
-function parseMcpSecretRows(form) {
-    const data = new FormData(form);
-    const names = data.getAll("secretName").map((v) => String(v).trim());
-    const values = data.getAll("secretValue").map((v) => String(v));
-    /** @type {string[]} */
-    const secretNames = [];
-    /** @type {Record<string, string>} */
-    const secrets = {};
-    const count = Math.max(names.length, values.length);
-    for (let i = 0; i < count; i += 1) {
-        const name = names[i] ?? "";
-        const value = values[i] ?? "";
-        if (!name && !value) continue;
-        if (value && !name) {
-            throw new Error("Enter a secret key variable name alongside the secret value.");
-        }
-        if (!SHELL_VAR_NAME.test(name)) {
-            throw new Error(`'${name}' is not a valid environment variable name.`);
-        }
-        if (!secretNames.includes(name)) secretNames.push(name);
-        if (value !== "") secrets[name] = value;
-    }
-    return { secretNames, secrets };
-}
-
-/**
- * Reset a `[data-mcp-secret-rows]` container to one blank input row.
- * @param {ParentNode} root
- */
-function resetMcpSecretRows(root) {
-    const rowsBox = $(root, "[data-mcp-secret-rows]");
-    if (!rowsBox) return;
-    rowsBox.replaceChildren();
-    $.clone(rowsBox, "#mcp-secret-input-row");
-}
-
-/**
  * {§web-workspace-settings} Table-driven Functionality save contracts across workspace families.
  * @type {readonly {
  *   readonly family: WorkspaceFamily,
@@ -181,65 +130,7 @@ function resetMcpSecretRows(root) {
  * }[]}
  */
 const FAMILY_SAVE_SPECS = [
-    {
-        family: "mcp",
-        selector: "[data-mcp-save-form]",
-        verb: "replace",
-        /** @param {HTMLFormElement} form */
-        build(form) {
-            const data = new FormData(form);
-            const transport = String(data.get("transport") ?? "stdio");
-            const alias = String(data.get("alias") ?? "").trim();
-            if (!alias) throw new Error("Enter a server alias.");
-            const { secretNames, secrets } = parseMcpSecretRows(form);
-            const hasSecrets = Object.keys(secrets).length > 0 ? secrets : undefined;
-            if (transport === "streamable-http") {
-                const url = String(data.get("url") ?? "").trim();
-                if (!url) throw new Error("Enter an HTTP(S) endpoint URL.");
-                const authMode = String(data.get("authMode") ?? "none");
-                const rawBearerToken = String(data.get("bearerToken") ?? "").trim();
-                const autoToken = secretNames.length === 1 ? `\${${secretNames[0]}}` : "";
-                const bearerToken = rawBearerToken || autoToken;
-                const useBearer = authMode === "bearer" || (authMode === "none" && autoToken.length > 0);
-                return {
-                    label: alias,
-                    secrets: hasSecrets,
-                    payload: {
-                        alias,
-                        type: "streamable-http",
-                        url,
-                        ...(useBearer
-                            ? { authorization: { type: "bearer", token: bearerToken } }
-                            : authMode === "oauth"
-                                ? { authorization: { type: "oauth" } }
-                                : {}),
-                    },
-                };
-            }
-            const command = String(data.get("command") ?? "").trim();
-            if (!command) throw new Error("Enter a server command.");
-            const rawArgs = String(data.get("args") ?? "").trim();
-            const args = rawArgs ? tokenizeSlashArgs(rawArgs) : [];
-            const cwd = String(data.get("cwd") ?? "").trim();
-            return {
-                label: alias,
-                secrets: hasSecrets,
-                payload: {
-                    alias,
-                    type: "stdio",
-                    command,
-                    ...(args.length > 0 ? { args } : {}),
-                    ...(cwd ? { cwd } : {}),
-                },
-            };
-        },
-        clear(form) {
-            for (const input of $$(form, "input")) {
-                if (input instanceof HTMLInputElement) input.value = "";
-            }
-            resetMcpSecretRows(form);
-        },
-    },
+    MCP_SAVE_SPEC,
     {
         family: "skills",
         selector: "[data-skills-save-form]",
@@ -369,37 +260,15 @@ export function mountFamilyAndEnvSections(article, {
     const modelSearchCache = createModelSearchCache(invokeModelSearch);
     /** @type {BrowsableFamily} */
     const boundFamily = activeFamily === "env" || isWorkspaceFamily(activeFamily) ? activeFamily : "env";
-    /** @type {"service" | "workspace"} */
-    let mcpOAuthScope = "workspace";
-    /** @type {{ alias: string, scope: "service" | "workspace" } | null} */
-    let openMcpSecretsTarget = null;
-    /** @type {Map<string, { keys: readonly string[], inheritedKeys: readonly string[] }>} */
-    let mcpSecretsByServer = new Map();
     /** @type {WeakMap<Element, { family: DiscoverableFamily, alias: string, definition: Record<string, unknown> }>} */
     const candidateData = new WeakMap();
-    /** @type {Map<BrowsableFamily, AbortController>} */
+    /** @type {Map<WorkspaceFamily, AbortController>} */
     const listLookups = new Map();
     /** @type {Map<WorkspaceFamily, ReturnType<typeof mountCollectionBar>>} */
     const collectionBars = new Map();
     /** @type {Map<DiscoverableFamily, ReturnType<typeof mountCandidatePager>>} */
     const candidatePagers = new Map();
     let currentSessionPersona = "none";
-    /** @type {unknown} */
-    let lastEnvRes = null;
-    /** @type {ReadonlyMap<string, EnvConfigEntry> | null} */
-    let lastEnvConfigEntries = null;
-    /** @type {ReadonlySet<string>} */
-    let lastEditableConfigKeys = new Set();
-    /** @type {ReadonlySet<string>} */
-    let lastConfigAllowlist = new Set();
-    /** @type {ReadonlySet<string>} */
-    let lastProviderCredentialKeys = new Set();
-    let envFilterQuery = "";
-    let showReadOnlyEnv = false;
-    /** @type {FamilyScope | null} */
-    let loadedReadOnlyScope = null;
-    /** @type {import("./env-panel.js").EnvEditTarget | null} */
-    let editingEnvTarget = null;
 
     /** @param {BrowsableFamily} family @returns {readonly FamilyScope[]} */
     function availableScopesFor(family) {
@@ -428,10 +297,25 @@ export function mountFamilyAndEnvSections(article, {
         return allowed[0] ?? "workspace";
     }
 
-    const mcpSaveForm = $(article, "form[data-mcp-save-form]");
-    if (mcpSaveForm) resetMcpSecretRows(mcpSaveForm);
-    const mcpSecretsSetForm = $(article, "form[data-mcp-secrets-set-form]");
-    if (mcpSecretsSetForm) resetMcpSecretRows(mcpSecretsSetForm);
+    const mcpController = mountMcpSettingsController(article, {
+        getMcpScope: () => (resolvedScopeFor("mcp") === "service" ? "service" : "workspace"),
+        invoke,
+        runMutation,
+        setFeedback,
+        isBusy,
+        reloadMcpSection: () => loadFamilySection("mcp"),
+    });
+
+    const envController = mountEnvSectionController(article, {
+        envPanel,
+        getContext,
+        getScope: () => resolvedScopeFor("env"),
+        invoke,
+        runMutation,
+        setFeedback,
+        isBusy,
+        onRefreshEnv: () => onRefreshSection("env"),
+    });
 
     /** @type {ReturnType<typeof attachModelCombobox> | null} */
     let personaModelCombobox = null;
@@ -565,7 +449,7 @@ export function mountFamilyAndEnvSections(article, {
                 && hasSession
                 && state !== "disabled"
                 && !isSelectedSessionPersona;
-            const secretInfo = family === "mcp" ? mcpSecretsByServer.get(alias) : undefined;
+            const secretInfo = family === "mcp" ? mcpController.getServerSecretInfo(alias) : undefined;
             const localKeyCount = secretInfo?.keys.length ?? 0;
             const inheritedKeyCount = secretInfo?.inheritedKeys.length ?? 0;
             const secretsLabel = localKeyCount > 0
@@ -598,77 +482,9 @@ export function mountFamilyAndEnvSections(article, {
         });
         panel.setAttribute("data-panel-scope", scope);
         the(panel, { "family-count": items.length });
-        if (family === "mcp" && openMcpSecretsTarget !== null) {
-            renderOpenMcpSecretsBox();
+        if (family === "mcp" && mcpController.hasOpenSecretsTarget()) {
+            mcpController.renderOpenSecretsBox();
         }
-    }
-
-    function renderOpenMcpSecretsBox() {
-        const box = $(article, "[data-mcp-secrets-box]");
-        if (!(box instanceof HTMLElement)) return;
-        const currentMcpScope = resolvedScopeFor("mcp") === "service" ? "service" : "workspace";
-        if (openMcpSecretsTarget === null || openMcpSecretsTarget.scope !== currentMcpScope) {
-            openMcpSecretsTarget = null;
-            box.hidden = true;
-            return;
-        }
-        const { alias, scope } = openMcpSecretsTarget;
-        const info = mcpSecretsByServer.get(alias) ?? { keys: [], inheritedKeys: [] };
-        box.hidden = false;
-        box.dataset.mcpSecretsEmpty = info.keys.length === 0 ? "true" : "false";
-        the(box, {
-            "mcp-secrets-alias": alias,
-            "mcp-secrets-scope": scope === "service" ? "🐹 Service" : "🗂️ Workspace",
-        });
-        const inheritedNote = $(box, "[data-mcp-secrets-inherited]");
-        if (inheritedNote instanceof HTMLElement) {
-            if (scope === "workspace" && info.inheritedKeys.length > 0) {
-                inheritedNote.hidden = false;
-                the(box, "mcp-secrets-inherited", `Inherited from Service: ${info.inheritedKeys.join(", ")} (save a key with the same name below to override in this workspace).`);
-            } else {
-                inheritedNote.hidden = true;
-                the(box, "mcp-secrets-inherited", "");
-            }
-        }
-        const keysList = $(box, "[data-mcp-configured-keys]");
-        if (keysList) {
-            $.cloneEach(keysList, "#mcp-configured-key-row", info.keys, (li, keyName) => {
-                the(li, {
-                    "secret-key-alias": alias,
-                    "secret-key-name": keyName,
-                });
-            });
-        }
-    }
-
-    /**
-     * @param {"service" | "workspace"} scope
-     * @param {AbortSignal} signal
-     */
-    async function loadMcpSecretsMap(scope, signal) {
-        /** @type {Map<string, { keys: readonly string[], inheritedKeys: readonly string[] }>} */
-        const next = new Map();
-        try {
-            const raw = await invoke(`${scope}.mcp.secrets.list`, {}, { signal });
-            if (isRecord(raw) && isRecord(raw.byServer)) {
-                for (const [alias, entry] of Object.entries(raw.byServer)) {
-                    if (Array.isArray(entry)) {
-                        const keys = entry.filter((k) => typeof k === "string");
-                        next.set(alias, { keys, inheritedKeys: [] });
-                    } else if (isRecord(entry)) {
-                        const keys = Array.isArray(entry.keys) ? entry.keys.filter((k) => typeof k === "string") : [];
-                        const inheritedKeys = Array.isArray(entry.inheritedKeys) ? entry.inheritedKeys.filter((k) => typeof k === "string") : [];
-                        next.set(alias, { keys, inheritedKeys });
-                    }
-                }
-            }
-        } catch (error) {
-            const status = Reflect.get(Object(error), "status");
-            if (status !== 404 && status !== 400 && status !== 501) {
-                throw error;
-            }
-        }
-        mcpSecretsByServer = next;
     }
 
     /**
@@ -750,7 +566,7 @@ export function mountFamilyAndEnvSections(article, {
                     family === "personas" && scope === "session" && ctx.sessionName !== null
                         ? invoke("session/options", {}, { requireSession: true, signal: req.signal })
                         : Promise.resolve(null),
-                    family === "mcp" ? loadMcpSecretsMap(mcpScope, req.signal) : Promise.resolve(),
+                    family === "mcp" ? mcpController.loadSecretsMap(mcpScope, req.signal) : Promise.resolve(),
                 ]);
                 if (req.signal.aborted || ctx.signal.aborted) return;
                 const applied = bar ? bar.applyResult(res) : { clamped: false };
@@ -767,211 +583,11 @@ export function mountFamilyAndEnvSections(article, {
         }
     }
 
-    /** @param {boolean} [focusEditor] */
-    function rerenderEnvPanel(focusEditor = false) {
-        if (!envPanel) return;
-        const scope = resolvedScopeFor("env");
-        populateEnvPanel(envPanel, lastEnvRes, scope, {
-            configEntries: lastEnvConfigEntries,
-            filterQuery: envFilterQuery,
-            showReadOnly: showReadOnlyEnv,
-            editingTarget: editingEnvTarget,
-        });
-        if (focusEditor && editingEnvTarget !== null) {
-            for (const rowEl of $$(envPanel, 'li[data-env-editing="true"]')) {
-                if (!(rowEl instanceof HTMLElement)) continue;
-                const control = rowEl.dataset.envInputMode === "enum"
-                    ? $(rowEl, "select[data-env-inline-select]")
-                    : $(rowEl, "input[data-env-inline-input]");
-                if (control instanceof HTMLElement) control.focus();
-                break;
-            }
-        }
-    }
-
-    /**
-     * Paginate `${scope}.env.list` across all pages so large environments never truncate at page 1.
-     * @param {FamilyScope} scope
-     * @param {AbortSignal} signal
-     */
-    async function fetchAllEnvDefinitions(scope, signal) {
-        /** @type {unknown[]} */
-        const definitions = [];
-        let offset = 0;
-        /** @type {Record<string, unknown> | null} */
-        let firstPage = null;
-        for (let page = 0; page < 25; page += 1) {
-            const raw = await invoke(
-                `${scope}.env.list`,
-                { limit: 100, ...(offset > 0 ? { offset } : {}) },
-                { requireSession: scope === "session", signal },
-            );
-            if (!isRecord(raw)) return raw;
-            if (firstPage === null) firstPage = raw;
-            if (Array.isArray(raw.definitions)) {
-                definitions.push(...raw.definitions);
-            }
-            const nextOffset = typeof raw.nextOffset === "number" && raw.nextOffset > offset ? raw.nextOffset : undefined;
-            if (nextOffset === undefined) break;
-            offset = nextOffset;
-        }
-        return firstPage ? { ...firstPage, definitions } : { definitions };
-    }
-
-    async function loadEnvSection() {
-        const scope = resolvedScopeFor("env");
-        const ctx = getContext();
-        const includeReadOnly = showReadOnlyEnv;
-        listLookups.get("env")?.abort();
-        const req = new AbortController();
-        listLookups.set("env", req);
-        try {
-            /** @type {import("./session-models.js").Action} */
-            const callCfg = (kind, params = {}, sig = req.signal) =>
-                invoke(kind, params, { signal: sig });
-            /** @type {import("./session-models.js").Action} */
-            const callSessionCfg = (kind, params = {}, sig = req.signal) =>
-                invoke(kind, params, { requireSession: true, signal: sig });
-
-            const [res, svcCfg, wsCfg, sessCfg, providers] = await Promise.all([
-                fetchAllEnvDefinitions(scope, req.signal),
-                scope === "service" || includeReadOnly
-                    ? listConfigEntries(callCfg, "service", req.signal)
-                    : Promise.resolve(null),
-                (scope === "workspace" || (scope === "session" && includeReadOnly)) && ctx.workspaceId > 0
-                    ? listConfigEntries(callCfg, "workspace", req.signal)
-                    : Promise.resolve(null),
-                scope === "session" && ctx.sessionName !== null && ctx.workspaceId > 0
-                    ? listConfigEntries(callSessionCfg, "session", req.signal)
-                    : Promise.resolve(null),
-                scope === "service"
-                    ? listModelProviders(callCfg, req.signal)
-                    : Promise.resolve(null),
-            ]);
-            if (req.signal.aborted || ctx.signal.aborted) return;
-
-            /** @type {Map<string, EnvConfigEntry> | null} */
-            let mergedCfg = null;
-            /** @type {Set<string>} */
-            const editableKeys = new Set();
-            const activeCfg = scope === "session" ? sessCfg : scope === "workspace" ? wsCfg : svcCfg;
-            /** @type {Set<string>} */
-            const allowlist = new Set(activeCfg?.allowlist ?? []);
-
-            if (scope === "service") {
-                if (svcCfg !== null) {
-                    mergedCfg = new Map();
-                    for (const [key, entry] of svcCfg) {
-                        mergedCfg.set(key, entry.editable ? entry : { ...entry, readOnlyReason: "locked" });
-                        if (entry.editable) editableKeys.add(key);
-                    }
-                }
-            } else if (scope === "workspace") {
-                if (svcCfg !== null || wsCfg !== null) {
-                    mergedCfg = new Map();
-                    for (const [key, entry] of svcCfg ?? []) {
-                        mergedCfg.set(key, {
-                            ...entry,
-                            editable: false,
-                            readOnlyReason: entry.editable ? "service-only" : "locked",
-                        });
-                    }
-                    for (const [key, entry] of wsCfg ?? []) {
-                        mergedCfg.set(key, entry.editable ? entry : { ...entry, readOnlyReason: "locked" });
-                        if (entry.editable) editableKeys.add(key);
-                    }
-                }
-            } else if (svcCfg !== null || wsCfg !== null || sessCfg !== null) {
-                mergedCfg = new Map();
-                for (const [key, entry] of svcCfg ?? []) {
-                    mergedCfg.set(key, {
-                        ...entry,
-                        editable: false,
-                        readOnlyReason: entry.editable ? "service-only" : "locked",
-                    });
-                }
-                for (const [key, entry] of wsCfg ?? []) {
-                    mergedCfg.set(key, {
-                        ...entry,
-                        editable: false,
-                        readOnlyReason: entry.editable ? "workspace-only" : "locked",
-                    });
-                }
-                for (const [key, entry] of sessCfg ?? []) {
-                    mergedCfg.set(key, entry.editable ? entry : { ...entry, readOnlyReason: "locked" });
-                    if (entry.editable) editableKeys.add(key);
-                }
-            }
-
-            /** @type {Set<string>} */
-            const credKeys = new Set();
-            if (Array.isArray(providers)) {
-                for (const provider of providers) {
-                    for (const ck of provider.credentialKeys) {
-                        if (ck.editable) credKeys.add(ck.key);
-                    }
-                    if (provider.baseUrlKey?.editable) credKeys.add(provider.baseUrlKey.key);
-                }
-            }
-
-            lastEnvRes = res;
-            lastEnvConfigEntries = mergedCfg;
-            lastEditableConfigKeys = editableKeys;
-            lastConfigAllowlist = allowlist;
-            lastProviderCredentialKeys = credKeys;
-            loadedReadOnlyScope = includeReadOnly || scope === "service" ? scope : null;
-            rerenderEnvPanel(false);
-            const envSectionEl = $(article, '[data-settings-panel="env"]');
-            if (envSectionEl instanceof HTMLElement) envSectionEl.dataset.panelScope = scope;
-        } catch (error) {
-            if (req.signal.aborted && !ctx.signal.aborted) return;
-            throw error;
-        }
-    }
-
-    on(article, "change", '[data-mcp-save-form] select[name="transport"]', (_event, select) => {
-        const form = select.closest("form[data-mcp-save-form]");
-        if (form instanceof HTMLFormElement && select instanceof HTMLSelectElement) {
-            form.dataset.mcpTransport = select.value;
-        }
-    });
-    on(article, "change", '[data-mcp-save-form] select[name="authMode"]', (_event, select) => {
-        const form = select.closest("form[data-mcp-save-form]");
-        if (form instanceof HTMLFormElement && select instanceof HTMLSelectElement) {
-            form.dataset.mcpAuth = select.value;
-        }
-    });
     on(article, "change", '[data-personas-save-form] select[name="personaMode"]', (_event, select) => {
         const form = select.closest("form[data-personas-save-form]");
         if (form instanceof HTMLFormElement && select instanceof HTMLSelectElement) {
             form.dataset.personaMode = select.value;
         }
-    });
-    on(article, "click", "[data-mcp-add-secret-row]", (_event, btn) => {
-        const form = btn.closest("form");
-        const rowsBox = form ? $(form, "[data-mcp-secret-rows]") : null;
-        if (!rowsBox) return;
-        const row = $.clone(rowsBox, "#mcp-secret-input-row");
-        const nameInput = row ? $(row, 'input[name="secretName"]') : null;
-        if (nameInput instanceof HTMLInputElement) nameInput.focus();
-    });
-
-    on(article, "click", "[data-mcp-remove-secret-row]", (_event, btn) => {
-        const row = btn.closest("[data-mcp-secret-row]");
-        const rowsBox = row?.parentElement;
-        if (!row || !rowsBox) return;
-        if (rowsBox.querySelectorAll("[data-mcp-secret-row]").length > 1) {
-            row.remove();
-            return;
-        }
-        for (const input of $$(row, "input")) {
-            if (input instanceof HTMLInputElement) input.value = "";
-        }
-    });
-
-    on(article, "click", "[data-mcp-secrets-close]", () => {
-        openMcpSecretsTarget = null;
-        renderOpenMcpSecretsBox();
     });
 
     on(article, "submit", "[data-family-row-form]", (event, form) => {
@@ -987,15 +603,7 @@ export function mountFamilyAndEnvSections(article, {
         const alias = String(new FormData(form).get("alias") ?? "").trim();
         if (!alias || !["enable", "disable", "remove", "oauth", "secrets", "select"].includes(operation)) return;
         if (operation === "secrets" && family === "mcp") {
-            const mcpScope = scope === "service" ? "service" : "workspace";
-            if (openMcpSecretsTarget?.alias === alias && openMcpSecretsTarget.scope === mcpScope) {
-                openMcpSecretsTarget = null;
-            } else {
-                openMcpSecretsTarget = { alias, scope: mcpScope };
-                const setForm = $(article, "form[data-mcp-secrets-set-form]");
-                if (setForm) resetMcpSecretRows(setForm);
-            }
-            renderOpenMcpSecretsBox();
+            mcpController.toggleSecretsDrawer(alias);
             return;
         }
         void runMutation(async () => {
@@ -1010,95 +618,16 @@ export function mountFamilyAndEnvSections(article, {
             }
             if (operation === "oauth" && family === "mcp") {
                 const oauthScope = scope === "service" ? "service" : "workspace";
-                mcpOAuthScope = oauthScope;
-                let redirectUrl = "http://127.0.0.1/callback";
-                const listed = await invoke(`${oauthScope}.mcp.list`, {});
-                if (isRecord(listed) && Array.isArray(listed.definitions)) {
-                    const found = listed.definitions.find((entry) => isRecord(entry) && entry.alias === alias);
-                    const def = isRecord(found) && isRecord(found.definition) ? found.definition : null;
-                    const auth = def?.type === "streamable-http" && isRecord(def.authorization) ? def.authorization : null;
-                    if (auth?.type === "oauth" && typeof auth.redirectUrl === "string" && auth.redirectUrl.length > 0) {
-                        redirectUrl = auth.redirectUrl;
-                    }
-                }
-                const beginRes = await invoke(`${oauthScope}.mcp.oauth.begin`, { alias, redirectUrl });
-                const oauthBox = $(article, "[data-mcp-oauth-box]");
-                if (isRecord(beginRes) && isRecord(beginRes.authorization) && typeof beginRes.authorization.url === "string") {
-                    const url = beginRes.authorization.url;
-                    if (oauthBox instanceof HTMLElement && /^https?:\/\//iu.test(url)) {
-                        the(oauthBox, { "mcp-oauth-url": url, "mcp-oauth-alias": alias });
-                        oauthBox.hidden = false;
-                    }
-                    return `${alias}: open authorization link and submit the callback URL.`;
-                }
-                await loadFamilySection("mcp");
-                return `${alias}  active`;
+                return await mcpController.beginOAuth(alias, oauthScope);
             }
             await invoke(`${scope}.${family}.${operation}`, family === "members" ? { file: alias } : { alias });
-            if (operation === "remove" && family === "mcp" && openMcpSecretsTarget?.alias === alias) {
-                openMcpSecretsTarget = null;
+            if (operation === "remove" && family === "mcp") {
+                mcpController.clearSecretsTargetIfMatching(alias);
             }
             await loadFamilySection(family);
             const isRetry = submitter?.hasAttribute("data-family-retry") === true;
             const verbLabel = operation === "remove" ? "removed" : isRetry ? "retried" : `${operation}d`;
             return `${alias}  ${verbLabel}`;
-        });
-    });
-
-    on(article, "submit", "[data-mcp-secrets-set-form]", (event, form) => {
-        event.preventDefault();
-        if (!(form instanceof HTMLFormElement) || isBusy() || openMcpSecretsTarget === null) return;
-        const { alias, scope } = openMcpSecretsTarget;
-        let parsed;
-        try {
-            parsed = parseMcpSecretRows(form);
-        } catch (error) {
-            setFeedback(false, error instanceof Error ? error.message : String(error), "", "error");
-            return;
-        }
-        const keys = Object.keys(parsed.secrets);
-        if (keys.length === 0) {
-            setFeedback(false, "Enter at least one secret key name and value.", "", "error");
-            return;
-        }
-        void runMutation(async () => {
-            await invoke(`${scope}.mcp.secrets.set`, { alias, secrets: parsed.secrets });
-            resetMcpSecretRows(form);
-            await loadFamilySection("mcp");
-            return `Saved ${keys.join(", ")} for ${alias}.`;
-        });
-    });
-
-    on(article, "submit", "[data-mcp-secret-unset-form]", (event, form) => {
-        event.preventDefault();
-        if (!(form instanceof HTMLFormElement) || isBusy() || openMcpSecretsTarget === null) return;
-        const data = new FormData(form);
-        const alias = String(data.get("alias") ?? "").trim();
-        const key = String(data.get("key") ?? "").trim();
-        const { scope } = openMcpSecretsTarget;
-        if (!alias || !key) return;
-        void runMutation(async () => {
-            await invoke(`${scope}.mcp.secrets.unset`, { alias, keys: [key] });
-            await loadFamilySection("mcp");
-            return `Removed ${key} from ${alias}.`;
-        });
-    });
-
-    on(article, "submit", "[data-mcp-oauth-complete-form]", (event, form) => {
-        event.preventDefault();
-        if (!(form instanceof HTMLFormElement)) return;
-        const data = new FormData(form);
-        const alias = String(data.get("alias") ?? "").trim();
-        const callbackUrl = String(data.get("callbackUrl") ?? "").trim();
-        if (!alias || !callbackUrl) return;
-        void runMutation(async () => {
-            await invoke(`${mcpOAuthScope}.mcp.oauth.complete`, { alias, callbackUrl });
-            await loadFamilySection("mcp");
-            const oauthBox = $(article, "[data-mcp-oauth-box]");
-            if (oauthBox instanceof HTMLElement) oauthBox.hidden = true;
-            const cbInput = $(form, 'input[name="callbackUrl"]');
-            if (cbInput instanceof HTMLInputElement) cbInput.value = "";
-            return `${alias}  active`;
         });
     });
 
@@ -1131,19 +660,7 @@ export function mountFamilyAndEnvSections(article, {
         const meta = candidateData.get(form);
         if (!meta) return;
         if (meta.family === "env") {
-            const envForm = $(article, "form[data-env-set-form]");
-            const aliasInput = envForm ? $(envForm, 'input[name="alias"]') : null;
-            const valueInput = envForm ? $(envForm, 'input[name="value"]') : null;
-            if (aliasInput instanceof HTMLInputElement) {
-                aliasInput.value = meta.alias;
-                aliasInput.setCustomValidity("");
-            }
-            if (valueInput instanceof HTMLInputElement) {
-                const defaultVal = typeof meta.definition.value === "string" ? meta.definition.value : "";
-                valueInput.value = defaultVal;
-                valueInput.focus();
-            }
-            setFeedback(false, `Filled ${meta.alias}; enter a value and click Set.`, "", "info");
+            envController.fillCandidate(meta.alias, meta.definition);
             return;
         }
         const targetFamily = meta.family;
@@ -1190,178 +707,6 @@ export function mountFamilyAndEnvSections(article, {
         });
     }
 
-    on(article, "input", "input[data-env-filter]", (_event, input) => {
-        if (!(input instanceof HTMLInputElement)) return;
-        envFilterQuery = input.value;
-        rerenderEnvPanel(false);
-    });
-
-    on(article, "change", "input[data-env-show-readonly]", (_event, checkbox) => {
-        if (!(checkbox instanceof HTMLInputElement)) return;
-        showReadOnlyEnv = checkbox.checked;
-        const scope = resolvedScopeFor("env");
-        if (showReadOnlyEnv && scope !== "service" && loadedReadOnlyScope !== scope) {
-            void onRefreshSection("env");
-            return;
-        }
-        rerenderEnvPanel(false);
-    });
-
-    on(article, "click", "[data-env-inline-cancel]", () => {
-        editingEnvTarget = null;
-        rerenderEnvPanel(false);
-    });
-
-    on(article, "submit", "[data-env-row-form]", (event, form) => {
-        event.preventDefault();
-        if (!(form instanceof HTMLFormElement) || !envPanel) return;
-        const submitter = event instanceof SubmitEvent && event.submitter instanceof HTMLButtonElement ? event.submitter : null;
-        const operation = submitter?.value ?? "";
-        const data = new FormData(form);
-        const alias = String(data.get("alias") ?? "").trim();
-        const kind = data.get("kind") === "config" ? "config" : "subprocess";
-        if (!alias) return;
-
-        if (operation === "override" || operation === "edit") {
-            editingEnvTarget = { alias, kind };
-            rerenderEnvPanel(true);
-            return;
-        }
-
-        const listScope = resolvedScopeFor("env");
-        if (operation === "reset" && kind === "config") {
-            void runMutation(async () => {
-                const callTarget = (/** @type {string} */ action, /** @type {Record<string, unknown>} */ params = {}) =>
-                    invoke(action, params, { requireSession: listScope === "session" });
-                const unsetFn = listScope === "session"
-                    ? unsetSessionConfig
-                    : listScope === "workspace"
-                        ? unsetWorkspaceConfig
-                        : unsetServiceConfig;
-                await unsetFn(callTarget, alias);
-                if (editingEnvTarget?.alias === alias && editingEnvTarget.kind === "config") {
-                    editingEnvTarget = null;
-                }
-                await loadEnvSection();
-                return `${alias}  reset`;
-            });
-            return;
-        }
-
-        if (operation !== "enable" && operation !== "disable" && operation !== "remove") return;
-        void runMutation(async () => {
-            await invoke(`${listScope}.env.${operation}`, { alias }, {
-                requireSession: listScope === "session",
-            });
-            if (editingEnvTarget?.alias === alias && editingEnvTarget.kind === "subprocess") {
-                editingEnvTarget = null;
-            }
-            await loadEnvSection();
-            const verbLabel = operation === "remove" ? "unset" : `${operation}d`;
-            return `${alias}  ${verbLabel}`;
-        });
-    });
-
-    on(article, "submit", "[data-env-inline-form]", (event, form) => {
-        event.preventDefault();
-        if (!(form instanceof HTMLFormElement) || !envPanel || isBusy()) return;
-        const rowEl = form.closest("[data-env-alias]");
-        const data = new FormData(form);
-        const alias = String(data.get("alias") ?? "").trim();
-        const kind = data.get("kind") === "config" ? "config" : "subprocess";
-        if (!alias) return;
-        const isEnum = rowEl instanceof HTMLElement && rowEl.dataset.envInputMode === "enum";
-        const value = isEnum
-            ? String(data.get("enumValue") ?? "").trim()
-            : String(data.get("value") ?? "");
-        const targetScope = resolvedScopeFor("env");
-        void runMutation(async () => {
-            if (kind === "config") {
-                const callTarget = (/** @type {string} */ action, /** @type {Record<string, unknown>} */ params = {}) =>
-                    invoke(action, params, { requireSession: targetScope === "session" });
-                const setFn = targetScope === "session"
-                    ? setSessionConfig
-                    : targetScope === "workspace"
-                        ? setWorkspaceConfig
-                        : setServiceConfig;
-                await setFn(callTarget, alias, value.trim());
-                editingEnvTarget = null;
-                await loadEnvSection();
-                const isSecret = lastEnvConfigEntries?.get(alias)?.secret === true;
-                return isSecret ? `${alias}  saved` : `${alias}: ${value.trim()}.`;
-            }
-            await invoke(`${targetScope}.env.replace`, { alias, value }, {
-                requireSession: targetScope === "session",
-            });
-            editingEnvTarget = null;
-            await loadEnvSection();
-            return `${alias}  active`;
-        });
-    });
-
-    on(article, "submit", "[data-env-set-form]", (event, form) => {
-        event.preventDefault();
-        if (!(form instanceof HTMLFormElement) || !envPanel) return;
-        const aliasInput = $(form, 'input[name="alias"]');
-        const valueInput = $(form, 'input[name="value"]');
-        if (!(aliasInput instanceof HTMLInputElement) || !(valueInput instanceof HTMLInputElement)) return;
-        const alias = aliasInput.value.trim();
-        if (!alias) {
-            aliasInput.setCustomValidity("Enter a variable name.");
-            aliasInput.reportValidity();
-            return;
-        }
-        const value = valueInput.value;
-        const targetScope = resolvedScopeFor("env");
-        const isConfigWrite = alias.startsWith("PLURNK_")
-            || alias.startsWith("OTEL_")
-            || lastConfigAllowlist.has(alias)
-            || lastEditableConfigKeys.has(alias)
-            || (targetScope === "service" && lastProviderCredentialKeys.has(alias));
-        void runMutation(async () => {
-            if (isConfigWrite) {
-                const callTarget = (/** @type {string} */ action, /** @type {Record<string, unknown>} */ params = {}) =>
-                    invoke(action, params, { requireSession: targetScope === "session" });
-                const setFn = targetScope === "session"
-                    ? setSessionConfig
-                    : targetScope === "workspace"
-                        ? setWorkspaceConfig
-                        : setServiceConfig;
-                await setFn(callTarget, alias, value.trim());
-            } else {
-                await invoke(`${targetScope}.env.replace`, { alias, value }, {
-                    requireSession: targetScope === "session",
-                });
-            }
-            await loadEnvSection();
-            aliasInput.value = "";
-            valueInput.value = "";
-            valueInput.type = "password";
-            collapseEnclosingDisclosure(form);
-            return `${alias}  active`;
-        });
-    });
-
-    on(article, "input", '[data-env-set-form] input[name="alias"]', (_event, target) => {
-        if (!(target instanceof HTMLInputElement)) return;
-        target.setCustomValidity("");
-        const form = target.closest("form[data-env-set-form]");
-        const valueInput = form ? $(form, 'input[name="value"]') : null;
-        if (valueInput instanceof HTMLInputElement) {
-            const trimmed = target.value.trim();
-            const knownEntry = lastEnvConfigEntries?.get(trimmed);
-            const nonSecret = knownEntry !== undefined
-                ? !knownEntry.secret
-                : ((trimmed.startsWith("PLURNK_") || trimmed.startsWith("OTEL_"))
-                    && !trimmed.includes("_SECRET")
-                    && !trimmed.includes("_TOKEN")
-                    && !trimmed.endsWith("_KEY")
-                    && !trimmed.endsWith("_BEARER")
-                    && !trimmed.includes("HEADERS"));
-            valueInput.type = nonSecret ? "text" : "password";
-        }
-    });
-
     on(article, "submit", "[data-session-persona-form]", (event, form) => {
         event.preventDefault();
         if (!(form instanceof HTMLFormElement) || isBusy()) return;
@@ -1390,7 +735,6 @@ export function mountFamilyAndEnvSections(article, {
         const skillsLocalUsable = projectRootMode !== "none" && !(skillsScope !== "service" && projectRootMode === "confined" && hasProjectRoot === false);
         const personasLocalUsable = projectRootMode !== "none" && !(personasScope !== "service" && projectRootMode === "confined" && hasProjectRoot === false);
 
-        // 1. MCP transport allowlist & publicOnly posture (workspaceTransports governs workspace scope only)
         const mcpDisclosure = $(article, 'details[data-family-disclosure="mcp"]');
         const mcpForm = $(article, "form[data-mcp-save-form]");
         const transportSelect = mcpForm ? $(mcpForm, 'select[name="transport"]') : null;
@@ -1427,7 +771,6 @@ export function mountFamilyAndEnvSections(article, {
                 : "";
         }
 
-        // 2. Skills source allowlist, publicOnly posture, and projectRoot local containment
         const admittedSources = skillsScope !== "service" && policy?.skills
             ? policy.skills.workspaceSources
             : /** @type {const} */ (["mcp", "git", "local"]);
@@ -1497,7 +840,6 @@ export function mountFamilyAndEnvSections(article, {
             }
         }
 
-        // 3. Personas local file-path mode driven by projectRoot confinement
         const personaForm = $(article, "form[data-personas-save-form]");
         const personaModeSelect = personaForm ? $(personaForm, 'select[name="personaMode"]') : null;
         const personaSourceOpt = personaModeSelect ? $(personaModeSelect, 'option[value="source"]') : null;
@@ -1544,8 +886,10 @@ export function mountFamilyAndEnvSections(article, {
         currentScope: () => resolvedScopeFor(boundFamily),
         renderFamilyList,
         loadFamilySection,
-        loadEnvSection,
+        loadEnvSection: envController.loadEnvSection,
         dispose() {
+            mcpController.dispose();
+            envController.dispose();
             personaEffortSync.dispose();
             personaModelCombobox?.dispose();
             membersPreview?.dispose();

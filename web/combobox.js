@@ -1,5 +1,6 @@
 import { $, on } from "on_the_money";
 import { combobox } from "on_the_money/combobox";
+import { createDeadline } from "./deadline.js";
 
 const MODEL_SEARCH_DEBOUNCE_MS = 100;
 let comboboxCounter = 0;
@@ -342,12 +343,12 @@ export function attachModelCombobox(container, {
                 abortLookup();
                 const controller = new AbortController();
                 activeLookup = controller;
-                const lookupSignal = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;
+                const deadline = createDeadline([signal, controller.signal]);
                 try {
                     const result = await cache.search(query, {
                         includeInherit,
                         limit: 50,
-                        signal: lookupSignal,
+                        signal: deadline.signal,
                     });
                     if (controller.signal.aborted || !instance?.isOpen()) return;
                     const hint = result.items.length === 0
@@ -356,9 +357,11 @@ export function attachModelCombobox(container, {
                             ? `Showing matches from ${result.total} configured models — type to narrow.`
                             : undefined);
                     render(result.items, hint);
-                } catch {
-                    if (controller.signal.aborted) return;
+                } catch (error) {
+                    if (controller.signal.aborted || deadline.signal.aborted || !instance?.isOpen()) return;
+                    render(cached, error instanceof Error && error.message ? error.message : "Could not load models.");
                 } finally {
+                    deadline.cleanup();
                     if (activeLookup === controller) activeLookup = null;
                 }
             };

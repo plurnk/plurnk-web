@@ -5,6 +5,7 @@ import { engines } from "./engines.js";
 import Documents from "../src/documents.js";
 import { directoryPath } from "../src/directory-addresses.js";
 import { privateHeaders } from "../src/http.js";
+import { createAcpServerFixture } from "./acp-server-fixture.js";
 import browserDiagnostics from "./browser-diagnostics.js";
 
 export default async function verifySessionCards(t) {
@@ -27,20 +28,103 @@ export default async function verifySessionCards(t) {
     const notificationRequests = [];
     /** @type {Set<import("node:http").ServerResponse>} */
     const sseStreams = new Set();
-    /** @type {Map<string, { res: import("node:http").ServerResponse | null, queue: string[] }>} */
-    const acpSse = new Map();
-    let connSeq = 0;
 
-    const getAcpStream = (key) => {
-        let entry = acpSse.get(key);
-        if (!entry) {
-            entry = { res: null, queue: [] };
-            acpSse.set(key, entry);
+    const acpFixture = createAcpServerFixture({
+        privateHeaders,
+        onHttpRequest: (request) => {
+            if (expectedAuth !== null) {
+                assert.equal(request.headers.authorization, expectedAuth);
+            }
+        },
+    });
+    acpFixture.onAcp((input) => {
+        acpMethods.push(input.method === "_plurnk/action" ? input.params.kind : input.method);
+        let rpcResult = {};
+        if (input.method === "session/list") {
+            const archivedMode = input.params?.archived ?? "exclude";
+            const wsById = new Map(currentWorkspaces.map((ws) => [ws.id, ws]));
+            const sessById = new Map(currentSessions.map((s) => [s.id, s]));
+            const filtered = currentSessions.filter((s) => {
+                if (s.origin !== "model") return false;
+                const ws = wsById.get(s.workspaceId ?? 7);
+                const isArch = Boolean(s.archivedAt || ws?.archivedAt);
+                if (archivedMode === "only") return isArch;
+                if (archivedMode === "exclude") return !isArch;
+                return true;
+            });
+            const unarchivedWorkspaces = currentWorkspaces
+                .filter((ws) => !ws.archivedAt)
+                .map(({ id, name, projectRoot, projectLabel }) => ({ id, name, projectRoot, projectLabel }));
+            rpcResult = {
+                sessions: filtered.map((s) => {
+                    const wsId = s.workspaceId ?? 7;
+                    const ws = wsById.get(wsId);
+                    const parentSessionId = s.parentSessionId ?? null;
+                    const parentRow = parentSessionId !== null ? sessById.get(parentSessionId) : undefined;
+                    const opening = s.opening ?? loopProvider?.(`${wsId}#${s.name}`)?.[0]?.opening;
+                    return {
+                        sessionId: `${wsId}#${s.name}`,
+                        cwd: ws?.projectRoot ?? "/",
+                        title: s.title ?? `${ws?.name ?? "work"}#${s.name}`,
+                        archived: Boolean(s.archivedAt || ws?.archivedAt),
+                        _meta: {
+                            plurnk: {
+                                id: s.id,
+                                workspaceId: wsId,
+                                workspaceName: ws?.name ?? "work",
+                                projectRoot: ws?.projectRoot ?? null,
+                                projectLabel: ws?.projectLabel ?? null,
+                                name: s.name,
+                                parentSessionId,
+                                parentName: parentSessionId === null ? null : (parentRow?.name ?? "_plurnk"),
+                                parentOrigin: parentSessionId === null ? null : (parentRow?.origin ?? "_plurnk"),
+                                kind: s.kind ?? "root",
+                                lifecycle: s.lifecycle ?? "idle",
+                                gates: s.gates ?? 0,
+                                ...(s.title ? { title: s.title } : {}),
+                                ...(opening ? { opening } : {}),
+                                reply: s.reply ?? null,
+                            },
+                        },
+                    };
+                }),
+                _meta: {
+                    plurnk: {
+                        scope: null,
+                        workspaces: unarchivedWorkspaces,
+                        proposals: [],
+                        interactions: [],
+                        omitted: 0,
+                    },
+                },
+            };
+        } else if (input.method === "session/unarchive") {
+            const targetName = String(input.params?.sessionId ?? "").split("#")[1] ?? "";
+            currentSessions = currentSessions.map((s) => s.name === targetName ? { ...s, archivedAt: null } : s);
+            rpcResult = {};
+        } else if (input.method === "_plurnk/action") {
+            const { kind, params } = input.params;
+            if (kind === "workspace.list") {
+                rpcResult = { workspaces: currentWorkspaces };
+            } else if (kind === "workspace.sessions") {
+                const wsId = params?.workspaceId ?? input.params.workspaceId;
+                rpcResult = {
+                    sessions: currentSessions.filter((s) => (s.workspaceId ?? 7) === wsId),
+                };
+            } else if (kind === "session.loops") {
+                rpcResult = {
+                    items: loopProvider ? loopProvider(String(input.params.sessionId ?? "")) : [],
+                };
+            } else if (kind === "workspace.archive") {
+                const wsId = params?.workspaceId ?? input.params.workspaceId;
+                currentWorkspaces = currentWorkspaces.map((ws) => ws.id === wsId ? { ...ws, archivedAt: params?.archived ? "2026-11-22T00:00:00Z" : null } : ws);
+                rpcResult = {};
+            }
         }
-        return entry;
-    };
+        return { result: rpcResult };
+    });
 
-    const server = createServer(async (request, response) => {
+    const server = createServer((request, response) => {
         const url = new URL(request.url, "http://fixture.invalid");
         const path = url.pathname;
         if ((path === "/notifications" || path.startsWith("/notifications/")) && request.method === "GET") {
@@ -60,160 +144,7 @@ export default async function verifySessionCards(t) {
             return;
         }
         if (path === "/acp") {
-            if (expectedAuth !== null) {
-                assert.equal(request.headers.authorization, expectedAuth);
-            }
-            if (request.method === "GET") {
-                const connId = String(request.headers["acp-connection-id"] ?? "");
-                const sessionId = String(request.headers["acp-session-id"] ?? "");
-                const entry = getAcpStream(`${connId}:${sessionId}`);
-                response.writeHead(200, {
-                    ...privateHeaders,
-                    "content-type": "text/event-stream",
-                    "cache-control": "no-cache",
-                    connection: "keep-alive",
-                });
-                response.flushHeaders();
-                response.write(":\n\n");
-                entry.res = response;
-                for (const frame of entry.queue.splice(0)) response.write(frame);
-                request.on("close", () => {
-                    if (entry.res === response) entry.res = null;
-                });
-                return;
-            }
-            if (request.method === "DELETE") {
-                const connId = String(request.headers["acp-connection-id"] ?? "");
-                for (const [key, entry] of acpSse) {
-                    if (key.startsWith(`${connId}:`)) {
-                        acpSse.delete(key);
-                        if (entry.res && !entry.res.writableEnded) entry.res.end();
-                    }
-                }
-                response.writeHead(202, privateHeaders);
-                response.end();
-                return;
-            }
-            const chunks = [];
-            for await (const chunk of request) chunks.push(chunk);
-            const input = JSON.parse(Buffer.concat(chunks).toString("utf8"));
-            if (input.method === "initialize") {
-                const connId = `cards-conn-${++connSeq}`;
-                response.writeHead(200, {
-                    ...privateHeaders,
-                    "content-type": "application/json",
-                    "acp-connection-id": connId,
-                });
-                response.end(JSON.stringify({
-                    jsonrpc: "2.0",
-                    id: input.id,
-                    result: {
-                        protocolVersion: 2,
-                        capabilities: {},
-                        info: { name: "@plurnk/plurnk-service", version: "1.0.0" },
-                    },
-                }));
-                return;
-            }
-
-            acpMethods.push(input.method === "_plurnk/action" ? input.params.kind : input.method);
-            const connId = String(request.headers["acp-connection-id"] ?? "");
-            const headerSess = String(request.headers["acp-session-id"] ?? "");
-            const sessionId = headerSess || String(input.params?.sessionId ?? "");
-            const candidateKey = `${connId}:${sessionId}`;
-            const sessKey = headerSess === "" && acpSse.has(`${connId}:`) && !acpSse.has(candidateKey)
-                ? `${connId}:`
-                : candidateKey;
-            response.writeHead(202, privateHeaders);
-            response.end();
-
-            let rpcResult = {};
-            if (input.method === "session/list") {
-                const archivedMode = input.params?.archived ?? "exclude";
-                const wsById = new Map(currentWorkspaces.map((ws) => [ws.id, ws]));
-                const sessById = new Map(currentSessions.map((s) => [s.id, s]));
-                const filtered = currentSessions.filter((s) => {
-                    if (s.origin !== "model") return false;
-                    const ws = wsById.get(s.workspaceId ?? 7);
-                    const isArch = Boolean(s.archivedAt || ws?.archivedAt);
-                    if (archivedMode === "only") return isArch;
-                    if (archivedMode === "exclude") return !isArch;
-                    return true;
-                });
-                const unarchivedWorkspaces = currentWorkspaces
-                    .filter((ws) => !ws.archivedAt)
-                    .map(({ id, name, projectRoot, projectLabel }) => ({ id, name, projectRoot, projectLabel }));
-                rpcResult = {
-                    sessions: filtered.map((s) => {
-                        const wsId = s.workspaceId ?? 7;
-                        const ws = wsById.get(wsId);
-                        const parentSessionId = s.parentSessionId ?? null;
-                        const parentRow = parentSessionId !== null ? sessById.get(parentSessionId) : undefined;
-                        const opening = s.opening ?? loopProvider?.(`${wsId}#${s.name}`)?.[0]?.opening;
-                        return {
-                            sessionId: `${wsId}#${s.name}`,
-                            cwd: ws?.projectRoot ?? "/",
-                            title: s.title ?? `${ws?.name ?? "work"}#${s.name}`,
-                            archived: Boolean(s.archivedAt || ws?.archivedAt),
-                            _meta: {
-                                plurnk: {
-                                    id: s.id,
-                                    workspaceId: wsId,
-                                    workspaceName: ws?.name ?? "work",
-                                    projectRoot: ws?.projectRoot ?? null,
-                                    projectLabel: ws?.projectLabel ?? null,
-                                    name: s.name,
-                                    parentSessionId,
-                                    parentName: parentSessionId === null ? null : (parentRow?.name ?? "_plurnk"),
-                                    parentOrigin: parentSessionId === null ? null : (parentRow?.origin ?? "_plurnk"),
-                                    kind: s.kind ?? "root",
-                                    lifecycle: s.lifecycle ?? "idle",
-                                    gates: s.gates ?? 0,
-                                    ...(s.title ? { title: s.title } : {}),
-                                    ...(opening ? { opening } : {}),
-                                    reply: s.reply ?? null,
-                                },
-                            },
-                        };
-                    }),
-                    _meta: {
-                        plurnk: {
-                            scope: null,
-                            workspaces: unarchivedWorkspaces,
-                            proposals: [],
-                            interactions: [],
-                            omitted: 0,
-                        },
-                    },
-                };
-            } else if (input.method === "session/unarchive") {
-                const targetName = String(input.params?.sessionId ?? "").split("#")[1] ?? "";
-                currentSessions = currentSessions.map((s) => s.name === targetName ? { ...s, archivedAt: null } : s);
-                rpcResult = {};
-            } else if (input.method === "_plurnk/action") {
-                const { kind, params } = input.params;
-                if (kind === "workspace.list") {
-                    rpcResult = { workspaces: currentWorkspaces };
-                } else if (kind === "workspace.sessions") {
-                    const wsId = params?.workspaceId ?? input.params.workspaceId;
-                    rpcResult = {
-                        sessions: currentSessions.filter((s) => (s.workspaceId ?? 7) === wsId),
-                    };
-                } else if (kind === "session.loops") {
-                    rpcResult = {
-                        items: loopProvider ? loopProvider(String(input.params.sessionId ?? "")) : [],
-                    };
-                } else if (kind === "workspace.archive") {
-                    const wsId = params?.workspaceId ?? input.params.workspaceId;
-                    currentWorkspaces = currentWorkspaces.map((ws) => ws.id === wsId ? { ...ws, archivedAt: params?.archived ? "2026-11-22T00:00:00Z" : null } : ws);
-                    rpcResult = {};
-                }
-            }
-
-            const stream = getAcpStream(sessKey);
-            const data = `data: ${JSON.stringify({ jsonrpc: "2.0", id: input.id, result: rpcResult })}\n\n`;
-            if (stream.res && !stream.res.writableEnded) stream.res.write(data);
-            else stream.queue.push(data);
+            acpFixture.handleHttp(request, response);
             return;
         }
         if (path === "/settings/search" || path === "/settings/search/" || path === "/settings/search/index.html") {
@@ -245,7 +176,17 @@ export default async function verifySessionCards(t) {
     });
 
     await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
-    t.after(() => new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve())));
+    t.after(async () => {
+        for (const stream of sseStreams) {
+            if (!stream.writableEnded) stream.end();
+        }
+        sseStreams.clear();
+        await acpFixture.close();
+        await new Promise((resolve, reject) => {
+            server.closeAllConnections();
+            server.close((error) => error ? reject(error) : resolve());
+        });
+    });
     const base = `http://127.0.0.1:${server.address().port}`;
 
     const baseSessions = [

@@ -1,10 +1,33 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { access, constants as fsConstants, mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { stripVTControlCharacters } from "node:util";
 import pty from "node-pty";
 import headless from "@xterm/headless";
+
+const repoRoot = fileURLToPath(new URL("../", import.meta.url));
+
+/**
+ * @param {string | undefined} consumer
+ */
+async function resolveClientCommand(consumer) {
+    if (consumer) {
+        return {
+            bin: join(consumer, "node_modules", ".bin", "plurnk"),
+            cwd: consumer,
+        };
+    }
+    const explicitClient = process.env.PLURNK_CLIENT_CHECKOUT;
+    const clientRoot = explicitClient ? resolve(repoRoot, explicitClient) : resolve(repoRoot, "../plurnk");
+    const bin = await realpath(join(clientRoot, "bin", "plurnk.js"));
+    await access(bin, fsConstants.R_OK);
+    return {
+        bin,
+        cwd: dirname(dirname(bin)),
+    };
+}
 
 // {§web-package} Drive the installed client through a real terminal, not its private transport.
 export default async function startTerminal({ consumer, base, workspace, yolo }) {
@@ -14,9 +37,10 @@ export default async function startTerminal({ consumer, base, workspace, yolo })
     const rows = 36;
     let term;
     try {
-        term = pty.spawn(process.execPath, [join(consumer, "node_modules", ".bin", "plurnk"),
+        const clientTarget = await resolveClientCommand(consumer);
+        term = pty.spawn(process.execPath, [clientTarget.bin,
             "--workspace", workspace, "--session", "session1", "--project-root", ""], {
-            name: "xterm-256color", cols, rows, cwd: consumer,
+            name: "xterm-256color", cols, rows, cwd: clientTarget.cwd,
             env: {
                 PATH: process.env.PATH,
                 HOME: home,
@@ -81,12 +105,20 @@ export default async function startTerminal({ consumer, base, workspace, yolo })
         waitForScreen: (matches) => waitFor(matches, visible),
         async close() {
             if (!exit) term.kill();
-            const timer = setTimeout(() => term.kill("SIGKILL"), 5000);
+            const sigkillTimer = setTimeout(() => {
+                if (!exit) term.kill("SIGKILL");
+            }, 3_000);
+            const giveUpTimer = setTimeout(() => {
+                exited.resolve({ exitCode: -1 });
+            }, 6_000);
+            sigkillTimer.unref?.();
+            giveUpTimer.unref?.();
             try {
                 await exited.promise;
                 assert.equal(waiters.size, 0, "no terminal wait outlives its test");
             } finally {
-                clearTimeout(timer);
+                clearTimeout(sigkillTimer);
+                clearTimeout(giveUpTimer);
                 screen.dispose();
                 await rm(home, { recursive: true, force: true });
             }

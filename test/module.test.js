@@ -109,6 +109,7 @@ test("{§web-configuration} {§web-browser-security} PLURNK_ACP_URL stamps boot 
     const server = createServer(handler);
     t.after(async () => {
         await mod.close();
+        server.closeAllConnections();
         await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
     });
     server.listen(0, "127.0.0.1");
@@ -183,6 +184,7 @@ test("{§web-assets} {§web-directory-documents} exact public resources, pure st
     const server = createServer(handler);
     t.after(async () => {
         await mod.close();
+        server.closeAllConnections();
         await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
     });
     server.listen(0, "127.0.0.1");
@@ -284,6 +286,7 @@ test("{§web-index-documents} production resolves only admitted directory indexe
     const server = createServer(handler);
     t.after(async () => {
         await instance.close();
+        server.closeAllConnections();
         await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
     });
     server.listen(0, "127.0.0.1");
@@ -306,6 +309,7 @@ test("{§web-asset-encoding} static negotiation preserves exact bytes and HTTP s
     const server = createServer(handler);
     t.after(async () => {
         await mod.close();
+        server.closeAllConnections();
         await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
     });
     server.listen(0, "127.0.0.1");
@@ -427,6 +431,7 @@ test("{§web-brand} {§web-configuration} brand knobs fail hard on missing/inval
     const server = createServer(handler);
     t.after(async () => {
         await mod.close();
+        server.closeAllConnections();
         await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
     });
     server.listen(0, "127.0.0.1");
@@ -473,6 +478,7 @@ test("{§web-brand} {§web-configuration} brand knobs fail hard on missing/inval
     const server2 = createServer(handler2);
     t.after(async () => {
         await mod2.close();
+        server2.closeAllConnections();
         await new Promise((resolve, reject) => server2.close((error) => error ? reject(error) : resolve()));
     });
     server2.listen(0, "127.0.0.1");
@@ -615,6 +621,7 @@ test("{§web-settings-extensions} {§web-configuration} {§web-assets} PLURNK_WE
     const server = createServer(handler);
     t.after(async () => {
         await mod.close();
+        server.closeAllConnections();
         await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
     });
     server.listen(0, "127.0.0.1");
@@ -706,6 +713,7 @@ test("{§web-bff-auth} {§web-configuration} {§web-browser-security} PLURNK_WEB
     const server = createServer(handler);
     t.after(async () => {
         await mod.close();
+        server.closeAllConnections();
         await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
     });
     server.listen(0, "127.0.0.1");
@@ -767,6 +775,7 @@ test("{§web-browser-security} resolveIssuerOrigin honors loopback X-Forwarded-H
     const server = createServer(handler);
     t.after(async () => {
         await mod.close();
+        server.closeAllConnections();
         await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
     });
     server.listen(0, "127.0.0.1");

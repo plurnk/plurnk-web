@@ -1,0 +1,361 @@
+import assert from "node:assert/strict";
+import { createServer } from "node:http";
+import { test } from "node:test";
+import daemonRead from "../web/daemon-read.js";
+import managementAction, { isIdempotentReadAction } from "../web/management-action.js";
+import { refreshOidcGrant, writeOidcGrant, clearOidcState } from "../web/oidc.js";
+import SessionAgent from "../web/session-agent.js";
+import { SessionGateBook } from "../web/session-gates.js";
+import { createAcpServerFixture } from "./acp-server-fixture.js";
+
+/**
+ * Install minimal `location` + `document` globals pointing `acpOrigin()` to `origin`.
+ * @param {import("node:test").TestContext} t
+ * @param {string} origin
+ */
+function withDaemonOrigin(t, origin) {
+    const prevDoc = Object.getOwnPropertyDescriptor(globalThis, "document");
+    const prevLoc = Object.getOwnPropertyDescriptor(globalThis, "location");
+    Object.defineProperty(globalThis, "document", {
+        configurable: true,
+        writable: true,
+        value: {
+            documentElement: {
+                dataset: {},
+                hasAttribute: () => false,
+                getAttribute: () => null,
+            },
+        },
+    });
+    Object.defineProperty(globalThis, "location", {
+        configurable: true,
+        writable: true,
+        value: {
+            origin,
+            pathname: "/",
+            search: "",
+            hash: "",
+            href: `${origin}/`,
+        },
+    });
+    t.after(() => {
+        if (prevDoc) Object.defineProperty(globalThis, "document", prevDoc);
+        else Reflect.deleteProperty(globalThis, "document");
+        if (prevLoc) Object.defineProperty(globalThis, "location", prevLoc);
+        else Reflect.deleteProperty(globalThis, "location");
+    });
+}
+
+test("{§web-workspace-settings} {§web-session-commands} managementAction multiplexes over official AcpServer, sends DELETE /acp, routes targetSessionId, isolates caller aborts, and retries only idempotent read timeouts", { timeout: 20_000 }, async (t) => {
+    const acp = createAcpServerFixture();
+    let deleteCount = 0;
+    let initCount = 0;
+    /** @type {string[]} */
+    const seenMethods = [];
+
+    const server = createServer((req, res) => {
+        if (req.url === "/acp") {
+            if (req.method === "DELETE") deleteCount += 1;
+            acp.handleHttp(req, res);
+            return;
+        }
+        if (req.url === "/acp/7/9/entry?target=ok") {
+            res.writeHead(200, { "content-type": "text/plain" });
+            res.end("entry-ok");
+            return;
+        }
+        res.writeHead(404).end();
+    });
+    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const port = /** @type {import("node:net").AddressInfo} */ (server.address()).port;
+    const origin = `http://127.0.0.1:${port}`;
+    withDaemonOrigin(t, origin);
+    t.after(async () => {
+        await acp.close();
+        server.closeAllConnections();
+        await new Promise((resolve) => server.close(() => resolve(undefined)));
+    });
+
+    let stallNextWorkspaceList = false;
+    let mutationCalls = 0;
+
+    acp.onAcp(async (msg) => {
+        seenMethods.push(`${msg.method}:${msg.params?.kind ?? ""}`);
+        if (msg.method === "session/options") {
+            return {
+                result: {
+                    configOptions: [],
+                    _meta: { plurnk: { receivedSessionId: msg.params?.sessionId ?? null } },
+                },
+            };
+        }
+        if (msg.method === "_plurnk/action" && msg.params?.kind === "workspace.list") {
+            if (stallNextWorkspaceList) {
+                stallNextWorkspaceList = false;
+                await new Promise((r) => {
+                    const timer = setTimeout(r, 400);
+                    void timer;
+                });
+            }
+            return { result: { workspaces: [{ id: 7, name: "alpha", projectRoot: null, archivedAt: null }] } };
+        }
+        if (msg.method === "_plurnk/action" && msg.params?.kind === "workspace.create") {
+            mutationCalls += 1;
+            await new Promise((r) => {
+                const timer = setTimeout(r, 400);
+                void timer;
+            });
+            return { result: { workspaceId: 99 } };
+        }
+        if (msg.method === "_plurnk/action" && msg.params?.kind === "slow.search.list") {
+            await new Promise((r) => {
+                const timer = setTimeout(r, 80);
+                void timer;
+            });
+            return { result: { items: ["ok"] } };
+        }
+        if (msg.method === "_plurnk/action" && msg.params?.kind === "refused.action") {
+            return {
+                error: {
+                    code: -32000,
+                    message: "Conflict",
+                    data: {
+                        type: "https://problems.plurnk.xyz/workspace/conflict",
+                        title: "Workspace conflict",
+                        status: 409,
+                        detail: "Workspace already exists.",
+                        recovery: "Choose another name.",
+                    },
+                },
+            };
+        }
+        return { result: { ok: true } };
+    });
+
+    // Track initialize POST count on server
+    server.on("request", (req) => {
+        if (req.method === "POST" && req.url === "/acp" && !req.headers["acp-connection-id"]) {
+            initCount += 1;
+        }
+    });
+
+    const sig = new AbortController().signal;
+
+    // 1. Concurrent daemon + session/options calls multiplex over 1 initialize and send 1 DELETE /acp when idle.
+    const [wsOut, optOut] = await Promise.all([
+        managementAction("workspace.list", {}, "", sig),
+        managementAction("session/options", { sessionId: "7#user" }, "", sig, { workspaceId: 7 }),
+    ]);
+    assert.equal(/** @type {any} */ (wsOut).workspaces[0].name, "alpha");
+    assert.equal(/** @type {any} */ (optOut)._meta?.plurnk?.receivedSessionId, "7#user", "targetSessionId is forwarded on session/options even when wireSessionId is empty");
+    assert.equal(initCount, 1, "concurrent calls share one ACP HTTP pool");
+    // Allow DELETE /acp async teardown to settle.
+    await new Promise((r) => {
+        const timer = setTimeout(r, 30);
+        void timer;
+    });
+    assert.equal(deleteCount, 1, "pool sends DELETE /acp when inFlight returns to 0");
+
+    // 2. Caller AbortSignal cancellation on one caller does NOT poison the shared pool for a concurrent caller.
+    const abortable = new AbortController();
+    const pCancelled = managementAction("slow.search.list", {}, "", abortable.signal);
+    const pHealthy = managementAction("slow.search.list", {}, "", sig);
+    const cancelTimer = setTimeout(() => abortable.abort(), 15);
+    void cancelTimer;
+    await assert.rejects(pCancelled, (err) => err instanceof DOMException && err.name === "AbortError");
+    const healthyOut = await pHealthy;
+    assert.deepEqual(healthyOut, { items: ["ok"] });
+    await new Promise((r) => {
+        const timer = setTimeout(r, 30);
+        void timer;
+    });
+
+    // 3. session/cancel sends DELETE /acp so daemon ConnectionRegistry never leaks.
+    const deletesBeforeCancel = deleteCount;
+    await managementAction("session/cancel", {}, "7#user", sig);
+    await new Promise((r) => {
+        const timer = setTimeout(r, 30);
+        void timer;
+    });
+    assert.equal(deleteCount, deletesBeforeCancel + 1, "session/cancel cleans up its ACP connection via DELETE /acp");
+
+    // 4. Domain ProblemDetails refusal unwraps cleanly without retrying.
+    const beforeRefusedCount = seenMethods.length;
+    await assert.rejects(
+        managementAction("refused.action", {}, "", sig),
+        (err) => err instanceof Error && err.message === "Workspace already exists." && Reflect.get(err, "status") === 409,
+    );
+    assert.equal(seenMethods.length, beforeRefusedCount + 1, "409 refusal is never retried");
+
+    // 5. Idempotent read action retries once on RPC timeout; mutating action NEVER retries on RPC timeout.
+    assert.equal(isIdempotentReadAction("workspace.list"), true);
+    assert.equal(isIdempotentReadAction("workspace.create"), false);
+    stallNextWorkspaceList = true;
+    const recoveredWs = await managementAction("workspace.list", {}, "", sig, { rpcTimeoutMs: 60 });
+    assert.equal(/** @type {any} */ (recoveredWs).workspaces[0].name, "alpha");
+
+    mutationCalls = 0;
+    await assert.rejects(
+        managementAction("workspace.create", { name: "beta" }, "", sig, { rpcTimeoutMs: 60 }),
+        (err) => err instanceof DOMException && err.name === "TimeoutError",
+    );
+    assert.equal(mutationCalls, 1, "mutating action is never retried after RPC timeout");
+
+    // 6. daemonRead enforces same-origin perimeter and reads successfully.
+    const readRes = await daemonRead("/acp/7/9/entry?target=ok", sig);
+    assert.equal(await readRes.text(), "entry-ok");
+    await assert.rejects(
+        daemonRead("http://evil.example/secret", sig),
+        /must be on this daemon's origin/u,
+    );
+});
+
+test("{§web-session-observer} SessionAgent bounds wedged handshakes, delivers sessionless notifications over HTTP, and flushes SessionGateBook coalesce waiters on reset", { timeout: 15_000 }, async (t) => {
+    // 1. SessionGateBook.reset() flushes all pending settledWaiters instead of hanging forever.
+    const book = new SessionGateBook();
+    let waiterFlushed = false;
+    book.settledWaiters.add(() => { waiterFlushed = true; });
+    book.reset();
+    assert.equal(waiterFlushed, true);
+
+    // 2. SessionAgent bounds wedged initialize handshakes with connectTimeoutMs.
+    const hungAgent = new SessionAgent({
+        url: "http://127.0.0.1:4321/acp",
+        sessionId: "7#session1",
+        transport: "http",
+        connectTimeoutMs: 40,
+        fetch: () => new Promise(() => {}),
+    });
+    await assert.rejects(
+        hungAgent.resume(),
+        (err) => err instanceof DOMException && err.name === "TimeoutError",
+    );
+
+    // 3. SessionAgent over HTTP receives sessionless elicitation/complete over Connection SSE on official AcpServer.
+    const acp = createAcpServerFixture();
+    const server = createServer((req, res) => acp.handleHttp(req, res));
+    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const port = /** @type {import("node:net").AddressInfo} */ (server.address()).port;
+    const origin = `http://127.0.0.1:${port}`;
+    withDaemonOrigin(t, origin);
+    t.after(async () => {
+        await acp.close();
+        server.closeAllConnections();
+        await new Promise((resolve) => server.close(() => resolve(undefined)));
+    });
+
+    acp.onAcp((msg) => {
+        if (msg.method === "session/resume") {
+            const pushTimer = setTimeout(() => {
+                acp.pushFrame({
+                    jsonrpc: "2.0",
+                    id: "elic-1",
+                    method: "elicitation/create",
+                    params: {
+                        scope: "session",
+                        sessionId: "7#session1",
+                        toolCallId: "interaction-1",
+                        elicitationId: "elic-id-1",
+                        mode: "url",
+                        url: "https://auth.example/authorize",
+                        message: "Authorize MCP server",
+                    },
+                });
+            }, 10);
+            void pushTimer;
+            return {
+                updates: [{ sessionUpdate: "replay_complete" }],
+                result: { configOptions: [], availableCommands: [] },
+            };
+        }
+        return { result: {} };
+    });
+
+    const liveAgent = new SessionAgent({
+        url: `${origin}/acp`,
+        sessionId: "7#session1",
+        transport: "http",
+    });
+    t.after(() => liveAgent.close());
+
+    const interruptOut = await liveAgent.resume();
+    assert.equal(interruptOut.stopReason, "interrupt");
+    assert.equal(liveAgent.pendingGates.length, 1);
+
+    // Push sessionless elicitation/complete (no params.sessionId -> routed via Connection SSE!).
+    const completePromise = liveAgent.resume({ gates: [liveAgent.pendingGates[0].id] });
+    const clearTimer = setTimeout(() => {
+        acp.pushFrame({
+            jsonrpc: "2.0",
+            method: "elicitation/complete",
+            params: { elicitationId: "elic-id-1" },
+        });
+    }, 15);
+    void clearTimer;
+    const settledAfterComplete = await completePromise;
+    assert.equal(settledAfterComplete.stopReason, "end_turn");
+    assert.equal(liveAgent.pendingGates.length, 0, "sessionless elicitation/complete over Connection SSE clears pending gate");
+});
+
+test("{§web-oidc} refreshOidcGrant decouples individual caller AbortSignal cancellation from shared single-flight refresh and bounds hung IdP sockets", { timeout: 10_000 }, async (t) => {
+    const store = new Map();
+    const prevLocal = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+    Object.defineProperty(globalThis, "localStorage", {
+        configurable: true,
+        writable: true,
+        value: {
+            get length() { return store.size; },
+            clear() { store.clear(); },
+            getItem: (k) => store.get(String(k)) ?? null,
+            setItem: (k, v) => { store.set(String(k), String(v)); },
+            removeItem: (k) => { store.delete(String(k)); },
+            key: (i) => [...store.keys()][i] ?? null,
+        },
+    });
+    withDaemonOrigin(t, "http://127.0.0.1:4500");
+    t.after(() => {
+        clearOidcState();
+        if (prevLocal) Object.defineProperty(globalThis, "localStorage", prevLocal);
+        else Reflect.deleteProperty(globalThis, "localStorage");
+    });
+
+    const initialGrant = {
+        acpOrigin: "http://127.0.0.1:4500",
+        issuer: "http://127.0.0.1:4600",
+        clientId: "plurnk-web",
+        tokenEndpoint: "http://127.0.0.1:4600/token",
+        accessToken: "expired-token",
+        refreshToken: "refresh-tok-1",
+        expiresAt: Date.now() - 5_000,
+    };
+    writeOidcGrant(initialGrant);
+
+    const callerA = new AbortController();
+    const callerB = new AbortController();
+    const slowFetch = /** @type {typeof globalThis.fetch} */ (async () => {
+        await new Promise((r) => {
+            const timer = setTimeout(r, 40);
+            void timer;
+        });
+        return Response.json({
+            access_token: "fresh-token",
+            refresh_token: "refresh-tok-2",
+            expires_in: 300,
+            token_type: "Bearer",
+        });
+    });
+
+    const pA = refreshOidcGrant(initialGrant, callerA.signal, slowFetch);
+    const pB = refreshOidcGrant(initialGrant, callerB.signal, slowFetch);
+    callerA.abort();
+
+    const [resA, resB] = await Promise.all([pA, pB]);
+    assert.equal(resA, null, "aborted caller A resolves null immediately");
+    assert.equal(resB?.accessToken, "fresh-token", "sibling caller B completes single-flight refresh uninterrupted");
+
+    // Hung IdP socket resolves null cleanly within timeoutMs instead of hanging forever.
+    const hungGrant = { ...initialGrant, refreshToken: "refresh-hung" };
+    writeOidcGrant(hungGrant);
+    const hungRes = await refreshOidcGrant(hungGrant, undefined, () => new Promise(() => {}), 35);
+    assert.equal(hungRes, null);
+});

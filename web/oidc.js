@@ -1,11 +1,14 @@
 import { $, on } from "on_the_money";
+import { boundedFetch, createDeadline, raceAbort, readBodyBounded } from "./deadline.js";
 import { acpOrigin, authLoginUrl, authLogoutMethod, authLogoutUrl } from "./endpoints.js";
+import { isPageUnloading, onPageResume, onPageSuspend, visitSignal } from "./page-lifetime.js";
 
 export const OIDC_GRANT_KEY = "plurnk_oidc_grant";
 export const OIDC_PKCE_KEY = "plurnk_oidc_pkce";
 export const OIDC_REFRESH_LOCK_PREFIX = "plurnk:oauth:refresh:";
 
 const EXPIRY_MARGIN_MS = 1_000;
+const OIDC_HTTP_TIMEOUT_MS = 10_000;
 const PKCE_RANDOM_BYTES = 32;
 const DEFAULT_CLIENT_ID = "plurnk-web";
 const DEFAULT_SCOPES = ["openid", "profile", "email"];
@@ -48,16 +51,29 @@ let redirectInFlight = null;
 
 /** @type {BroadcastChannel | null} */
 let grantChannel = null;
+/** @type {(() => void) | null} */
+let offGrantChannelMessage = null;
+
+function closeGrantChannel() {
+    offGrantChannelMessage?.();
+    offGrantChannelMessage = null;
+    try {
+        grantChannel?.close();
+    } catch {
+        /* ignore */
+    }
+    grantChannel = null;
+}
 
 function ensureGrantChannel() {
     if (grantChannel !== null) return grantChannel;
-    if (typeof window === "undefined" || typeof BroadcastChannel !== "function") return null;
+    if (typeof window === "undefined" || typeof BroadcastChannel !== "function" || isPageUnloading()) return null;
     try {
         const channel = new BroadcastChannel(OIDC_GRANT_KEY);
         if ("unref" in channel && typeof channel.unref === "function") {
             channel.unref();
         }
-        on.target(channel, "message", () => {
+        offGrantChannelMessage = on.target(channel, "message", () => {
             notifyGrantChanged(false);
         });
         grantChannel = channel;
@@ -86,6 +102,13 @@ if (typeof window !== "undefined") {
         if (event instanceof StorageEvent && (event.key === null || event.key === OIDC_GRANT_KEY)) {
             notifyGrantChanged(false);
         }
+    });
+    onPageSuspend(() => {
+        closeGrantChannel();
+    });
+    onPageResume(() => {
+        ensureGrantChannel();
+        notifyGrantChanged(false);
     });
     ensureGrantChannel();
 }
@@ -337,13 +360,13 @@ export function withAccessTokenQuery(urlString, accessToken = readOidcGrant()?.a
 }
 
 /**
- * @returns {{ request: <T>(name: string, callback: () => Promise<T>) => Promise<T> } | null}
+ * @returns {{ request: <T>(name: string, optionsOrCallback: { signal?: AbortSignal } | (() => Promise<T>), maybeCallback?: () => Promise<T>) => Promise<T> } | null}
  */
 function resolveRefreshLocks() {
     try {
         const locks = globalThis.navigator?.locks;
         return isRecord(locks) && typeof locks.request === "function"
-            ? /** @type {{ request: <T>(name: string, callback: () => Promise<T>) => Promise<T> }} */ (locks)
+            ? /** @type {any} */ (locks)
             : null;
     } catch {
         return null;
@@ -352,87 +375,113 @@ function resolveRefreshLocks() {
 
 /**
  * {§web-oidc} Exchange a `refresh_token` at `grant.tokenEndpoint` (single-flight per origin + Web Locks cross-tab coordination).
+ * Decouples individual caller `signal` cancellation from the shared single-flight refresh while bounding both lock wait and HTTP I/O.
  * @param {OidcGrant | null} [grant]
  * @param {AbortSignal} [signal]
  * @param {typeof globalThis.fetch} [fetchImpl]
+ * @param {number} [timeoutMs]
  * @returns {Promise<OidcGrant | null>}
  */
-export function refreshOidcGrant(grant = readOidcGrant(), signal, fetchImpl = globalThis.fetch) {
-    if (!grant) return Promise.resolve(null);
+export function refreshOidcGrant(grant = readOidcGrant(), signal, fetchImpl = globalThis.fetch, timeoutMs = OIDC_HTTP_TIMEOUT_MS) {
+    if (signal?.aborted || !grant) return Promise.resolve(null);
     const refreshToken = grant.refreshToken;
     if (typeof refreshToken !== "string" || refreshToken === "") return Promise.resolve(null);
     const staleAccessToken = grant.accessToken;
     const origin = grant.acpOrigin;
     const flightKey = `${origin}:${refreshToken}`;
-    const existing = refreshInFlight.get(flightKey);
-    if (existing) return existing;
+    let flight = refreshInFlight.get(flightKey);
 
-    const executeRefresh = async () => {
-        const latest = readOidcGrant(origin);
-        if (latest !== null) {
-            const rotated = latest.accessToken !== staleAccessToken || latest.refreshToken !== refreshToken;
-            const valid = latest.expiresAt === undefined || Date.now() + EXPIRY_MARGIN_MS < latest.expiresAt;
-            if (rotated && valid) return latest;
-        }
-        if (latest === null && safeStorageGet("localStorage", OIDC_GRANT_KEY) === null) {
-            return null;
-        }
-        const activeGrant = latest ?? grant;
-        const activeRefresh = activeGrant.refreshToken;
-        if (typeof activeRefresh !== "string" || activeRefresh === "") return null;
-
-        try {
-            const body = new URLSearchParams({
-                grant_type: "refresh_token",
-                client_id: activeGrant.clientId,
-                refresh_token: activeRefresh,
-            });
-            const res = await fetchImpl(activeGrant.tokenEndpoint, {
-                method: "POST",
-                headers: { "content-type": "application/x-www-form-urlencoded" },
-                body: body.toString(),
-                cache: "no-store",
-                signal,
-            });
-            if (!res.ok) {
-                if (res.status === 400 || res.status === 401) clearOidcState();
+    if (!flight) {
+        const flightDeadline = createDeadline([visitSignal()], timeoutMs);
+        const executeRefresh = async () => {
+            if (flightDeadline.signal.aborted) return null;
+            const latest = readOidcGrant(origin);
+            if (latest !== null) {
+                const rotated = latest.accessToken !== staleAccessToken || latest.refreshToken !== refreshToken;
+                const valid = latest.expiresAt === undefined || Date.now() + EXPIRY_MARGIN_MS < latest.expiresAt;
+                if (rotated && valid) return latest;
+            }
+            if (latest === null && safeStorageGet("localStorage", OIDC_GRANT_KEY) === null) {
                 return null;
             }
-            const payload = await res.json();
-            if (!isRecord(payload)) return null;
-            const accessToken = selectOidcBearerToken(payload);
-            if (accessToken === null) return null;
-            const expiresAt = computeExpiresAt(payload);
-            const nextRefreshToken = typeof payload.refresh_token === "string" && payload.refresh_token.trim() !== ""
-                ? payload.refresh_token.trim()
-                : activeRefresh;
-            /** @type {OidcGrant} */
-            const updated = {
-                acpOrigin: activeGrant.acpOrigin,
-                issuer: activeGrant.issuer,
-                clientId: activeGrant.clientId,
-                tokenEndpoint: activeGrant.tokenEndpoint,
-                accessToken,
-                ...(nextRefreshToken ? { refreshToken: nextRefreshToken } : {}),
-                ...(expiresAt !== undefined ? { expiresAt } : {}),
-            };
-            writeOidcGrant(updated);
-            return updated;
-        } catch {
-            return null;
-        }
-    };
+            const activeGrant = latest ?? grant;
+            const activeRefresh = activeGrant.refreshToken;
+            if (typeof activeRefresh !== "string" || activeRefresh === "") return null;
 
-    const locks = resolveRefreshLocks();
-    const flight = (locks !== null
-        ? locks.request(`${OIDC_REFRESH_LOCK_PREFIX}${origin}`, executeRefresh)
-        : executeRefresh()
-    ).finally(() => {
-        refreshInFlight.delete(flightKey);
-    });
+            /** @type {Awaited<ReturnType<typeof boundedFetch>> | undefined} */
+            let fetched;
+            try {
+                const body = new URLSearchParams({
+                    grant_type: "refresh_token",
+                    client_id: activeGrant.clientId,
+                    refresh_token: activeRefresh,
+                });
+                fetched = await boundedFetch(
+                    activeGrant.tokenEndpoint,
+                    {
+                        method: "POST",
+                        headers: { "content-type": "application/x-www-form-urlencoded" },
+                        body: body.toString(),
+                        cache: "no-store",
+                    },
+                    { fetchImpl, signals: [flightDeadline.signal], openTimeoutMs: timeoutMs },
+                );
+                const { response } = fetched;
+                if (!response.ok) {
+                    if (response.status === 400 || response.status === 401) clearOidcState();
+                    void response.body?.cancel().catch(() => {});
+                    return null;
+                }
+                const payload = await readBodyBounded(() => response.json(), {
+                    timeoutMs,
+                    signals: [flightDeadline.signal],
+                    onAbort: (reason) => { void response.body?.cancel(reason).catch(() => {}); },
+                });
+                if (!isRecord(payload)) return null;
+                const accessToken = selectOidcBearerToken(payload);
+                if (accessToken === null) return null;
+                const expiresAt = computeExpiresAt(payload);
+                const nextRefreshToken = typeof payload.refresh_token === "string" && payload.refresh_token.trim() !== ""
+                    ? payload.refresh_token.trim()
+                    : activeRefresh;
+                /** @type {OidcGrant} */
+                const updated = {
+                    acpOrigin: activeGrant.acpOrigin,
+                    issuer: activeGrant.issuer,
+                    clientId: activeGrant.clientId,
+                    tokenEndpoint: activeGrant.tokenEndpoint,
+                    accessToken,
+                    ...(nextRefreshToken ? { refreshToken: nextRefreshToken } : {}),
+                    ...(expiresAt !== undefined ? { expiresAt } : {}),
+                };
+                writeOidcGrant(updated);
+                return updated;
+            } catch {
+                return null;
+            } finally {
+                fetched?.cleanup();
+            }
+        };
 
-    refreshInFlight.set(flightKey, flight);
-    return flight;
+        const locks = resolveRefreshLocks();
+        const lockName = `${OIDC_REFRESH_LOCK_PREFIX}${origin}`;
+        const runLocked = () => {
+            if (locks === null) return executeRefresh();
+            if (locks.request.length === 2) {
+                return raceAbort(locks.request(lockName, executeRefresh), flightDeadline.signal);
+            }
+            return locks.request(lockName, { signal: flightDeadline.signal }, executeRefresh);
+        };
+        flight = runLocked()
+            .catch(() => null)
+            .finally(() => {
+                flightDeadline.cleanup();
+                refreshInFlight.delete(flightKey);
+            });
+        refreshInFlight.set(flightKey, flight);
+    }
+
+    return raceAbort(flight, signal).catch(() => null);
 }
 
 /**
@@ -480,6 +529,7 @@ function isValidHttpEndpointUrl(raw) {
  *   redirectOnDiscovery?: boolean,
  *   fetchImpl?: typeof globalThis.fetch,
  *   navigate?: (url: string) => void,
+ *   timeoutMs?: number,
  * }} [options]
  * @returns {Promise<
  *   | { readonly status: "refreshed", readonly accessToken: string }
@@ -495,7 +545,12 @@ export async function recoverFromUnauthorized(options = {}) {
         redirectOnDiscovery = true,
         fetchImpl = globalThis.fetch,
         navigate = (url) => { globalThis.location.assign(url); },
+        timeoutMs = OIDC_HTTP_TIMEOUT_MS,
     } = options;
+
+    if (signal?.aborted) {
+        return { status: "unavailable" };
+    }
 
     const bffLogin = authLoginUrl();
     if (bffLogin !== null) {
@@ -510,9 +565,12 @@ export async function recoverFromUnauthorized(options = {}) {
 
     const current = readOidcGrant();
     if (current !== null && typeof current.refreshToken === "string" && current.refreshToken !== "") {
-        const refreshed = await refreshOidcGrant(current, signal, fetchImpl);
+        const refreshed = await refreshOidcGrant(current, signal, fetchImpl, timeoutMs);
         if (refreshed !== null) {
             return { status: "refreshed", accessToken: refreshed.accessToken };
+        }
+        if (signal?.aborted) {
+            return { status: "unavailable" };
         }
     }
 
@@ -520,102 +578,111 @@ export async function recoverFromUnauthorized(options = {}) {
     if (!redirectOnDiscovery) {
         return { status: "signed-out" };
     }
-    if (redirectInFlight !== null) {
-        return await redirectInFlight;
+    if (redirectInFlight === null) {
+        const origin = acpOrigin();
+        const discoveryDeadline = createDeadline([visitSignal()], timeoutMs);
+        /** @param {string} url */
+        const fetchDiscoveryJson = async (url) => {
+            const fetched = await boundedFetch(
+                url,
+                { cache: "no-store" },
+                { fetchImpl, signals: [discoveryDeadline.signal], openTimeoutMs: timeoutMs },
+            );
+            try {
+                if (!fetched.response.ok) {
+                    void fetched.response.body?.cancel().catch(() => {});
+                    return null;
+                }
+                return await readBodyBounded(() => fetched.response.json(), {
+                    timeoutMs,
+                    signals: [discoveryDeadline.signal],
+                    onAbort: (reason) => { void fetched.response.body?.cancel(reason).catch(() => {}); },
+                });
+            } finally {
+                fetched.cleanup();
+            }
+        };
+
+        redirectInFlight = (async () => {
+            try {
+                const prm = await fetchDiscoveryJson(`${origin}/.well-known/oauth-protected-resource`);
+                if (!isRecord(prm) || !Array.isArray(prm.authorization_servers) || typeof prm.authorization_servers[0] !== "string") {
+                    return { status: /** @type {const} */ ("unavailable") };
+                }
+                const issuer = prm.authorization_servers[0].trim();
+                if (issuer === "" || !isValidHttpEndpointUrl(issuer)) {
+                    return { status: /** @type {const} */ ("unavailable") };
+                }
+                const issuerBase = issuer.replace(/\/+$/u, "");
+
+                let meta = await fetchDiscoveryJson(`${issuerBase}/.well-known/openid-configuration`);
+                if (meta === null) {
+                    meta = await fetchDiscoveryJson(`${issuerBase}/.well-known/oauth-authorization-server`);
+                }
+                if (
+                    !isRecord(meta)
+                    || typeof meta.issuer !== "string" || meta.issuer.trim().replace(/\/+$/u, "") !== issuerBase
+                    || typeof meta.authorization_endpoint !== "string" || !isValidHttpEndpointUrl(meta.authorization_endpoint.trim())
+                    || typeof meta.token_endpoint !== "string" || !isValidHttpEndpointUrl(meta.token_endpoint.trim())
+                ) {
+                    return { status: /** @type {const} */ ("unavailable") };
+                }
+
+                const clientId = typeof prm.client_id === "string" && prm.client_id.trim() !== ""
+                    ? prm.client_id.trim()
+                    : DEFAULT_CLIENT_ID;
+                const webOrigin = currentWebOrigin();
+                const redirectUri = typeof prm.redirect_uri === "string" && prm.redirect_uri.trim() !== ""
+                    ? prm.redirect_uri.trim()
+                    : new URL("/auth/callback", webOrigin).href;
+                if (!isValidHttpEndpointUrl(redirectUri) || new URL(redirectUri).origin !== webOrigin) {
+                    return { status: /** @type {const} */ ("unavailable") };
+                }
+                const scopes = Array.isArray(prm.scopes_supported)
+                    && prm.scopes_supported.length > 0
+                    && prm.scopes_supported.every((s) => typeof s === "string" && s.trim() !== "")
+                    ? prm.scopes_supported.map((s) => s.trim())
+                    : DEFAULT_SCOPES;
+
+                const state = randomBase64Url();
+                const verifier = randomBase64Url();
+                const challenge = await computePkceChallenge(verifier);
+
+                /** @type {OidcPkceTransaction} */
+                const tx = {
+                    state,
+                    verifier,
+                    returnTo: normalizeReturnTo(returnTo),
+                    acpOrigin: origin,
+                    issuer,
+                    clientId,
+                    tokenEndpoint: meta.token_endpoint.trim(),
+                    redirectUri,
+                    createdAt: Date.now(),
+                };
+                safeStorageSet("sessionStorage", OIDC_PKCE_KEY, JSON.stringify(tx));
+
+                const authUrl = new URL(meta.authorization_endpoint.trim());
+                authUrl.searchParams.set("response_type", "code");
+                authUrl.searchParams.set("client_id", clientId);
+                authUrl.searchParams.set("redirect_uri", redirectUri);
+                authUrl.searchParams.set("code_challenge", challenge);
+                authUrl.searchParams.set("code_challenge_method", "S256");
+                authUrl.searchParams.set("state", state);
+                authUrl.searchParams.set("scope", scopes.join(" "));
+
+                navigate(authUrl.href);
+                return { status: /** @type {const} */ ("redirecting"), authorizationUrl: authUrl.href };
+            } catch {
+                return { status: /** @type {const} */ ("unavailable") };
+            } finally {
+                discoveryDeadline.cleanup();
+                redirectInFlight = null;
+            }
+        })();
     }
 
-    const origin = acpOrigin();
-    redirectInFlight = (async () => {
-        try {
-            const prmRes = await fetchImpl(`${origin}/.well-known/oauth-protected-resource`, {
-                cache: "no-store",
-                signal,
-            });
-            if (!prmRes.ok) return { status: /** @type {const} */ ("unavailable") };
-            const prm = await prmRes.json();
-            if (!isRecord(prm) || !Array.isArray(prm.authorization_servers) || typeof prm.authorization_servers[0] !== "string") {
-                return { status: /** @type {const} */ ("unavailable") };
-            }
-            const issuer = prm.authorization_servers[0].trim();
-            if (issuer === "" || !isValidHttpEndpointUrl(issuer)) {
-                return { status: /** @type {const} */ ("unavailable") };
-            }
-            const issuerBase = issuer.replace(/\/+$/u, "");
-
-            let metaRes = await fetchImpl(`${issuerBase}/.well-known/openid-configuration`, {
-                cache: "no-store",
-                signal,
-            });
-            if (!metaRes.ok) {
-                metaRes = await fetchImpl(`${issuerBase}/.well-known/oauth-authorization-server`, {
-                    cache: "no-store",
-                    signal,
-                });
-            }
-            if (!metaRes.ok) return { status: /** @type {const} */ ("unavailable") };
-            const meta = await metaRes.json();
-            if (
-                !isRecord(meta)
-                || typeof meta.issuer !== "string" || meta.issuer.trim().replace(/\/+$/u, "") !== issuerBase
-                || typeof meta.authorization_endpoint !== "string" || !isValidHttpEndpointUrl(meta.authorization_endpoint.trim())
-                || typeof meta.token_endpoint !== "string" || !isValidHttpEndpointUrl(meta.token_endpoint.trim())
-            ) {
-                return { status: /** @type {const} */ ("unavailable") };
-            }
-
-            const clientId = typeof prm.client_id === "string" && prm.client_id.trim() !== ""
-                ? prm.client_id.trim()
-                : DEFAULT_CLIENT_ID;
-            const webOrigin = currentWebOrigin();
-            const redirectUri = typeof prm.redirect_uri === "string" && prm.redirect_uri.trim() !== ""
-                ? prm.redirect_uri.trim()
-                : new URL("/auth/callback", webOrigin).href;
-            if (!isValidHttpEndpointUrl(redirectUri) || new URL(redirectUri).origin !== webOrigin) {
-                return { status: /** @type {const} */ ("unavailable") };
-            }
-            const scopes = Array.isArray(prm.scopes_supported)
-                && prm.scopes_supported.length > 0
-                && prm.scopes_supported.every((s) => typeof s === "string" && s.trim() !== "")
-                ? prm.scopes_supported.map((s) => s.trim())
-                : DEFAULT_SCOPES;
-
-            const state = randomBase64Url();
-            const verifier = randomBase64Url();
-            const challenge = await computePkceChallenge(verifier);
-
-            /** @type {OidcPkceTransaction} */
-            const tx = {
-                state,
-                verifier,
-                returnTo: normalizeReturnTo(returnTo),
-                acpOrigin: origin,
-                issuer,
-                clientId,
-                tokenEndpoint: meta.token_endpoint.trim(),
-                redirectUri,
-                createdAt: Date.now(),
-            };
-            safeStorageSet("sessionStorage", OIDC_PKCE_KEY, JSON.stringify(tx));
-
-            const authUrl = new URL(meta.authorization_endpoint.trim());
-            authUrl.searchParams.set("response_type", "code");
-            authUrl.searchParams.set("client_id", clientId);
-            authUrl.searchParams.set("redirect_uri", redirectUri);
-            authUrl.searchParams.set("code_challenge", challenge);
-            authUrl.searchParams.set("code_challenge_method", "S256");
-            authUrl.searchParams.set("state", state);
-            authUrl.searchParams.set("scope", scopes.join(" "));
-
-            navigate(authUrl.href);
-            return { status: /** @type {const} */ ("redirecting"), authorizationUrl: authUrl.href };
-        } catch {
-            return { status: /** @type {const} */ ("unavailable") };
-        } finally {
-            redirectInFlight = null;
-        }
-    })();
-
-    return await redirectInFlight;
+    return await raceAbort(redirectInFlight, signal).catch(() => ({ status: /** @type {const} */ ("unavailable") }));
 }
 
 /**
@@ -626,6 +693,7 @@ export async function recoverFromUnauthorized(options = {}) {
  *   search?: string,
  *   fetchImpl?: typeof globalThis.fetch,
  *   replace?: (url: string) => void,
+ *   timeoutMs?: number,
  * }} [options]
  * @returns {Promise<{ readonly ok: true, readonly returnTo: string } | { readonly ok: false, readonly message: string }>}
  */
@@ -634,6 +702,7 @@ export async function completeOidcCallback(options = {}) {
         search = globalThis.location?.search ?? "",
         fetchImpl = globalThis.fetch,
         replace = (url) => { globalThis.location.replace(url); },
+        timeoutMs = OIDC_HTTP_TIMEOUT_MS,
     } = options;
 
     const rawTx = safeStorageGet("sessionStorage", OIDC_PKCE_KEY);
@@ -688,6 +757,8 @@ export async function completeOidcCallback(options = {}) {
         return { ok: false, message: "Sign-in state did not match this browser tab. Start sign-in again from Home." };
     }
 
+    /** @type {Awaited<ReturnType<typeof boundedFetch>> | undefined} */
+    let fetched;
     try {
         const body = new URLSearchParams({
             grant_type: "authorization_code",
@@ -696,16 +767,26 @@ export async function completeOidcCallback(options = {}) {
             redirect_uri: tx.redirectUri,
             code_verifier: tx.verifier,
         });
-        const res = await fetchImpl(tx.tokenEndpoint, {
-            method: "POST",
-            headers: { "content-type": "application/x-www-form-urlencoded" },
-            body: body.toString(),
-            cache: "no-store",
-        });
-        if (!res.ok) {
-            return { ok: false, message: `Token exchange failed (${res.status}).` };
+        fetched = await boundedFetch(
+            tx.tokenEndpoint,
+            {
+                method: "POST",
+                headers: { "content-type": "application/x-www-form-urlencoded" },
+                body: body.toString(),
+                cache: "no-store",
+            },
+            { fetchImpl, signals: [visitSignal()], openTimeoutMs: timeoutMs },
+        );
+        const { response, signal: activeSignal } = fetched;
+        if (!response.ok) {
+            void response.body?.cancel().catch(() => {});
+            return { ok: false, message: `Token exchange failed (${response.status}).` };
         }
-        const payload = await res.json();
+        const payload = await readBodyBounded(() => response.json(), {
+            timeoutMs,
+            signals: [activeSignal],
+            onAbort: (reason) => { void response.body?.cancel(reason).catch(() => {}); },
+        });
         if (!isRecord(payload)) {
             return { ok: false, message: "The identity provider returned an invalid token response." };
         }
@@ -731,6 +812,8 @@ export async function completeOidcCallback(options = {}) {
         return { ok: true, returnTo: destination };
     } catch {
         return { ok: false, message: "Could not reach the identity provider token endpoint." };
+    } finally {
+        fetched?.cleanup();
     }
 }
 

@@ -1,0 +1,562 @@
+// {§web-workspace-files} Collaborative UTF-8/Markdown file editor, live preview, and 3-way merge controller.
+
+import { $, $$, on, the } from "on_the_money";
+import describeFailure from "./failure.js";
+import {
+    isMarkdownFile,
+    isProseFile,
+    lineColumnToOffset,
+    mergeThreeWay,
+    offsetToLineColumn,
+} from "./file-merge.js";
+import { isRecord } from "./workspace-records.js";
+
+/** @typedef {import("./workspace-records.js").WorkspaceSettingsContext} WorkspaceSettingsContext */
+
+/**
+ * @typedef {{ readonly hash: string | null, readonly fingerprint: string }} FileRevision
+ * @typedef {{
+ *   readonly theirsText: string,
+ *   readonly theirsRevision: FileRevision,
+ *   readonly source: string,
+ *   readonly conflictCount: number,
+ *   readonly markedText: string,
+ *   readonly diffText: string,
+ * }} EditorConflict
+ */
+
+const PREVIEW_DEBOUNCE_MS = 120;
+
+/** @param {FileRevision} a @param {FileRevision} b @returns {boolean} */
+export function revisionsEqual(a, b) {
+    return a.hash !== null && b.hash !== null
+        ? a.hash === b.hash
+        : a.fingerprint === b.fingerprint;
+}
+
+/** @param {unknown} raw @returns {FileRevision | null} */
+export function parseRevision(raw) {
+    if (!isRecord(raw) || typeof raw.fingerprint !== "string") return null;
+    const hash = typeof raw.hash === "string" ? raw.hash : null;
+    return { hash, fingerprint: raw.fingerprint };
+}
+
+/** @param {string} source @returns {string} */
+export function formatSourceLabel(source) {
+    if (source === "model") return "the model";
+    if (source === "external") return "an external edit";
+    return "another collaborator";
+}
+
+/** @param {unknown} error @returns {{ readonly status: number, readonly currentRevision: FileRevision | null } | null} */
+function extractRevisionConflict(error) {
+    if (typeof error !== "object" || error === null) return null;
+    const rec = /** @type {Record<string, unknown>} */ (error);
+    const cause = error instanceof Error && isRecord(error.cause) ? error.cause : null;
+    const data = isRecord(rec.data) ? rec.data : rec;
+    const problem = cause ?? (isRecord(data.problem) ? data.problem : data);
+    const status = typeof problem.status === "number"
+        ? problem.status
+        : typeof rec.status === "number"
+            ? rec.status
+            : 0;
+    if (status !== 412) return null;
+    return { status: 412, currentRevision: parseRevision(problem.currentRevision) };
+}
+
+/**
+ * Mount the collaborative file editor surface inside `[data-settings-panel="members"]`.
+ *
+ * @param {HTMLElement} panel
+ * @param {{
+ *   readonly getContext: () => WorkspaceSettingsContext,
+ *   readonly invoke: (kind: string, params?: Record<string, unknown>, opts?: { requireSession?: boolean, signal?: AbortSignal }) => Promise<unknown>,
+ *   readonly setFeedback: (busy: boolean, message?: string, recovery?: string, level?: "idle" | "info" | "success" | "warning" | "error") => void,
+ *   readonly buildDownloadHref: (path: string, token?: string | null) => string,
+ *   readonly syncViewMode: () => void,
+ *   readonly hideInlineDialogs: () => void,
+ *   readonly refreshList: (openInitial?: boolean) => Promise<void>,
+ *   readonly onFileChange?: (path: string | null) => void,
+ * }} deps
+ */
+export function mountWorkspaceFileEditor(panel, {
+    getContext,
+    invoke,
+    setFeedback,
+    buildDownloadHref,
+    syncViewMode,
+    hideInlineDialogs,
+    refreshList,
+    onFileChange,
+}) {
+    /** @type {string | null} */
+    let openPath = null;
+    let openMimetype = "text/plain";
+    let openWritable = true;
+    let baseText = "";
+    /** @type {FileRevision | null} */
+    let baseRevision = null;
+    let draftText = "";
+    /** @type {EditorConflict | null} */
+    let conflict = null;
+    /** @type {"edit" | "split" | "preview"} */
+    let editorMode = "split";
+    let saving = false;
+    let syncInFlight = false;
+    let pendingSyncSource = "";
+
+    /** @type {ReturnType<typeof setTimeout> | null} */
+    let previewTimer = null;
+    /** @type {Promise<typeof import("./markdown.js")["default"]> | null} */
+    let markdownLoader = null;
+    let previewSeq = 0;
+    let openSeq = 0;
+
+    const getMarkdown = () => {
+        markdownLoader ??= import("./markdown.js").then((mod) => mod.default);
+        return markdownLoader;
+    };
+
+    const editorSurface = $(panel, "[data-file-editor-surface]");
+    const editorTextarea = $(panel, "textarea[data-file-editor]");
+    const editorPreview = $(panel, "[data-file-preview]");
+    const editorSaveBtn = $(panel, "button[data-file-save]");
+    const editorRevertBtn = $(panel, "button[data-file-revert]");
+    const editorDownloadLink = $(panel, "a[data-file-editor-download]");
+    const editorDirtyBadge = $(panel, "[data-file-dirty-badge]");
+    const conflictBanner = $(panel, "[data-file-conflict-banner]");
+    const conflictDiffPre = $(panel, "[data-file-conflict-diff]");
+    const modeControls = $(panel, "[data-editor-mode-controls]");
+
+    const isDirty = () => openPath !== null && draftText !== baseText;
+
+    function confirmDiscardIfDirty() {
+        if (!isDirty()) return true;
+        if (typeof window !== "undefined" && typeof window.confirm === "function") {
+            return window.confirm(`Discard unsaved changes to ${openPath}?`);
+        }
+        return false;
+    }
+
+    /** @param {string} message */
+    function setSyncStatus(message) {
+        the(panel, "editor-sync-status", message);
+    }
+
+    function syncConflictBanner() {
+        if (!(conflictBanner instanceof HTMLElement)) return;
+        if (conflict === null) {
+            conflictBanner.hidden = true;
+            if (conflictDiffPre instanceof HTMLElement) {
+                conflictDiffPre.hidden = true;
+                conflictDiffPre.textContent = "";
+            }
+            return;
+        }
+        conflictBanner.hidden = false;
+        const plural = conflict.conflictCount === 1 ? "conflict" : "conflicts";
+        the(conflictBanner, "editor-conflict-message",
+            `Updated by ${formatSourceLabel(conflict.source)} with ${conflict.conflictCount} overlapping ${plural}. Choose how to reconcile without losing your draft.`,
+        );
+    }
+
+    function syncEditorControls() {
+        if (openPath === null) return;
+        const markdownCapable = isMarkdownFile(openPath, openMimetype);
+        const prose = isProseFile(openPath, openMimetype);
+        const dirty = isDirty();
+        the(panel, {
+            "editor-path": openPath,
+            "editor-dirty": dirty ? "Unsaved changes" : "",
+        });
+        if (editorDirtyBadge instanceof HTMLElement) {
+            editorDirtyBadge.hidden = !dirty;
+        }
+        if (editorTextarea instanceof HTMLTextAreaElement) {
+            editorTextarea.readOnly = !openWritable;
+            editorTextarea.spellcheck = prose;
+        }
+        if (editorSaveBtn instanceof HTMLButtonElement) {
+            editorSaveBtn.disabled = saving || !openWritable || (!dirty && baseRevision !== null);
+        }
+        if (editorRevertBtn instanceof HTMLButtonElement) {
+            editorRevertBtn.disabled = saving || !openWritable || !dirty;
+        }
+        if (editorDownloadLink instanceof HTMLAnchorElement) {
+            editorDownloadLink.dataset.downloadPath = openPath;
+            editorDownloadLink.href = buildDownloadHref(openPath);
+            editorDownloadLink.download = openPath.split("/").pop() || "file";
+        }
+        if (modeControls instanceof HTMLElement) {
+            modeControls.hidden = !markdownCapable;
+        }
+        if (editorSurface instanceof HTMLElement) {
+            editorSurface.dataset.editorKind = markdownCapable ? "markdown" : prose ? "prose" : "code";
+            editorSurface.dataset.editorMode = markdownCapable ? editorMode : "edit";
+        }
+        for (const btn of $$(panel, "button[data-editor-mode-btn]")) {
+            if (!(btn instanceof HTMLButtonElement)) continue;
+            const target = btn.dataset.editorModeBtn;
+            btn.setAttribute("aria-pressed", target === editorMode ? "true" : "false");
+        }
+        syncConflictBanner();
+    }
+
+    function scheduleMarkdownPreview() {
+        if (previewTimer !== null) {
+            clearTimeout(previewTimer);
+            previewTimer = null;
+        }
+        if (openPath === null || !isMarkdownFile(openPath, openMimetype)) return;
+        if (editorMode === "edit") return;
+        previewTimer = setTimeout(() => {
+            previewTimer = null;
+            void renderMarkdownPreview();
+        }, PREVIEW_DEBOUNCE_MS);
+    }
+
+    async function renderMarkdownPreview() {
+        if (openPath === null || !(editorPreview instanceof HTMLElement) || !isMarkdownFile(openPath, openMimetype)) {
+            return;
+        }
+        const seq = ++previewSeq;
+        const source = draftText;
+        const scope = `file-preview-${openPath.replace(/[^a-z0-9_-]+/giu, "-")}`;
+        try {
+            const renderMarkdown = await getMarkdown();
+            if (seq !== previewSeq || openPath === null || getContext().signal.aborted) return;
+            const fragment = renderMarkdown(source, scope);
+            editorPreview.replaceChildren(fragment);
+        } catch (error) {
+            if (seq !== previewSeq) return;
+            editorPreview.textContent = error instanceof Error ? error.message : String(error);
+        }
+    }
+
+    /**
+     * @param {string} path
+     * @param {{ readonly force?: boolean }} [opts]
+     */
+    async function openFile(path, { force = false } = {}) {
+        const cleanPath = path.trim().replace(/^\/+/u, "");
+        if (!cleanPath) return;
+        if (openPath === cleanPath && !force) {
+            if (editorTextarea instanceof HTMLTextAreaElement) editorTextarea.focus();
+            return;
+        }
+        if (openPath !== null && openPath !== cleanPath && isDirty() && !force) {
+            setSyncStatus("Discard or save unsaved changes before opening another file, or click Revert first.");
+            return;
+        }
+        hideInlineDialogs();
+        const seq = ++openSeq;
+        try {
+            const raw = await invoke("workspace.files.read", { path: cleanPath });
+            if (seq !== openSeq || getContext().signal.aborted) return;
+            if (!isRecord(raw) || typeof raw.content !== "string") {
+                throw new Error("Unexpected response from workspace.files.read.");
+            }
+            const rev = parseRevision(raw.revision);
+            openPath = typeof raw.path === "string" ? raw.path : cleanPath;
+            openMimetype = typeof raw.mimetype === "string" ? raw.mimetype : "text/plain";
+            openWritable = raw.writable !== false;
+            baseText = raw.content;
+            baseRevision = rev;
+            draftText = raw.content;
+            conflict = null;
+            editorMode = isMarkdownFile(openPath, openMimetype) ? "split" : "edit";
+            if (editorTextarea instanceof HTMLTextAreaElement) {
+                editorTextarea.value = draftText;
+            }
+            setSyncStatus("");
+            syncViewMode();
+            syncEditorControls();
+            onFileChange?.(openPath);
+            if (isMarkdownFile(openPath, openMimetype)) {
+                void renderMarkdownPreview();
+            }
+            if (editorTextarea instanceof HTMLTextAreaElement) {
+                editorTextarea.focus();
+            }
+        } catch (error) {
+            if (seq !== openSeq || getContext().signal.aborted) return;
+            const { message, recovery } = await describeFailure(error);
+            setFeedback(false, message, recovery, "error");
+        }
+    }
+
+    /** @param {{ readonly force?: boolean }} [opts] */
+    function closeEditor({ force = false } = {}) {
+        if (!force && isDirty()) {
+            setSyncStatus("Discard or save unsaved changes before closing, or click Revert first.");
+            return false;
+        }
+        openSeq += 1;
+        openPath = null;
+        baseText = "";
+        baseRevision = null;
+        draftText = "";
+        conflict = null;
+        setSyncStatus("");
+        syncViewMode();
+        onFileChange?.(null);
+        void refreshList(false);
+        return true;
+    }
+
+    /**
+     * Reconcile the open editor against the latest saved revision on the daemon using `node-diff3`.
+     * @param {string} source
+     */
+    async function reconcileOpenFile(source) {
+        if (openPath === null) return;
+        if (saving || syncInFlight) {
+            pendingSyncSource = source;
+            return;
+        }
+        syncInFlight = true;
+        const targetPath = openPath;
+        try {
+            const raw = await invoke("workspace.files.read", { path: targetPath });
+            if (getContext().signal.aborted || openPath !== targetPath || saving) {
+                if (saving) pendingSyncSource = source;
+                return;
+            }
+            if (!isRecord(raw) || typeof raw.content !== "string") return;
+            const latestRevision = parseRevision(raw.revision);
+            const latestText = raw.content;
+            if (latestRevision === null) return;
+
+            if (baseRevision !== null && revisionsEqual(latestRevision, baseRevision)) {
+                return;
+            }
+
+            if (draftText === baseText) {
+                const prevPos = editorTextarea instanceof HTMLTextAreaElement
+                    ? offsetToLineColumn(draftText, editorTextarea.selectionStart)
+                    : { line: 0, column: 0 };
+                baseText = latestText;
+                baseRevision = latestRevision;
+                draftText = latestText;
+                conflict = null;
+                if (editorTextarea instanceof HTMLTextAreaElement) {
+                    const prevScroll = editorTextarea.scrollTop;
+                    editorTextarea.value = latestText;
+                    const nextOff = lineColumnToOffset(latestText, prevPos.line, prevPos.column);
+                    editorTextarea.setSelectionRange(nextOff, nextOff);
+                    editorTextarea.scrollTop = prevScroll;
+                }
+                setSyncStatus(`Updated by ${formatSourceLabel(source)}.`);
+                syncEditorControls();
+                scheduleMarkdownPreview();
+                return;
+            }
+
+            const merged = mergeThreeWay(baseText, draftText, latestText);
+            if (merged.kind === "clean") {
+                const prevPos = editorTextarea instanceof HTMLTextAreaElement
+                    ? offsetToLineColumn(draftText, editorTextarea.selectionStart)
+                    : { line: 0, column: 0 };
+                const mappedLine = merged.mapCursorLine(prevPos.line);
+                baseText = latestText;
+                baseRevision = latestRevision;
+                draftText = merged.text;
+                conflict = null;
+                if (editorTextarea instanceof HTMLTextAreaElement) {
+                    const prevScroll = editorTextarea.scrollTop;
+                    editorTextarea.value = merged.text;
+                    const nextOff = lineColumnToOffset(merged.text, mappedLine, prevPos.column);
+                    editorTextarea.setSelectionRange(nextOff, nextOff);
+                    editorTextarea.scrollTop = prevScroll;
+                }
+                setSyncStatus(`Merged updates from ${formatSourceLabel(source)} — review and Save.`);
+                syncEditorControls();
+                scheduleMarkdownPreview();
+            } else {
+                conflict = {
+                    theirsText: latestText,
+                    theirsRevision: latestRevision,
+                    source,
+                    conflictCount: merged.conflictCount,
+                    markedText: merged.markedText,
+                    diffText: merged.diffText,
+                };
+                setSyncStatus(`Conflict with changes from ${formatSourceLabel(source)} — resolve above before saving.`);
+                syncEditorControls();
+            }
+        } catch (error) {
+            if (openPath !== targetPath || getContext().signal.aborted) return;
+            const status = Reflect.get(Object(error), "status");
+            const causeStatus = error instanceof Error && isRecord(error.cause) ? error.cause.status : undefined;
+            const dataStatus = isRecord(error) && isRecord(error.data) ? error.data.status : undefined;
+            const problemStatus = typeof causeStatus === "number"
+                ? causeStatus
+                : typeof dataStatus === "number"
+                    ? dataStatus
+                    : typeof status === "number"
+                        ? status
+                        : 0;
+            if (problemStatus === 404) {
+                baseRevision = null;
+                setSyncStatus(`File was removed or untracked by ${formatSourceLabel(source)}. Save to recreate it.`);
+                syncEditorControls();
+                return;
+            }
+            const { message, recovery } = await describeFailure(error);
+            setSyncStatus(message);
+            setFeedback(false, message, recovery, "error");
+        } finally {
+            syncInFlight = false;
+            if (pendingSyncSource !== "") {
+                const nextSource = pendingSyncSource;
+                pendingSyncSource = "";
+                void reconcileOpenFile(nextSource);
+            }
+        }
+    }
+
+    /** @param {{ readonly overrideExpectedRevision?: FileRevision | null }} [opts] */
+    async function saveOpenFile({ overrideExpectedRevision } = {}) {
+        if (openPath === null || saving || !openWritable) return;
+        saving = true;
+        syncEditorControls();
+        const targetPath = openPath;
+        const savedText = draftText;
+        const expectedRevision = overrideExpectedRevision !== undefined ? overrideExpectedRevision : baseRevision;
+        try {
+            const raw = await invoke("workspace.files.write", {
+                path: targetPath,
+                content: savedText,
+                ...(expectedRevision !== null ? { expectedRevision } : {}),
+            });
+            if (getContext().signal.aborted || openPath !== targetPath) return;
+            if (isRecord(raw)) {
+                const nextRev = parseRevision(raw.revision);
+                if (nextRev !== null) baseRevision = nextRev;
+                if (typeof raw.mimetype === "string") openMimetype = raw.mimetype;
+            }
+            baseText = savedText;
+            conflict = null;
+            setSyncStatus(draftText === savedText ? "Saved." : "Saved previous draft — new edits unsaved.");
+            setFeedback(false, `Saved ${targetPath}.`, "", "success");
+            syncEditorControls();
+            void refreshList(false);
+        } catch (error) {
+            const revConflict = extractRevisionConflict(error);
+            if (revConflict !== null) {
+                saving = false;
+                pendingSyncSource = "";
+                syncEditorControls();
+                await reconcileOpenFile("client");
+                return;
+            }
+            const { message, recovery } = await describeFailure(error);
+            setFeedback(false, message, recovery, "error");
+        } finally {
+            saving = false;
+            syncEditorControls();
+            if (pendingSyncSource !== "") {
+                const nextSource = pendingSyncSource;
+                pendingSyncSource = "";
+                void reconcileOpenFile(nextSource);
+            }
+        }
+    }
+
+    const offs = [
+        on(panel, "click", "[data-file-back]", () => {
+            closeEditor();
+        }),
+        on(panel, "input", "textarea[data-file-editor]", (_event, el) => {
+            if (!(el instanceof HTMLTextAreaElement)) return;
+            draftText = el.value;
+            syncEditorControls();
+            scheduleMarkdownPreview();
+        }),
+        on(panel, "keydown", "textarea[data-file-editor]", (event) => {
+            if (!(event instanceof KeyboardEvent)) return;
+            if ((event.metaKey !== event.ctrlKey) && !event.altKey && event.key.toLowerCase() === "s") {
+                event.preventDefault();
+                void saveOpenFile();
+            }
+        }),
+        on(panel, "click", "[data-file-save]", () => {
+            void saveOpenFile();
+        }),
+        on(panel, "click", "[data-file-revert]", () => {
+            if (openPath === null) return;
+            draftText = baseText;
+            conflict = null;
+            if (editorTextarea instanceof HTMLTextAreaElement) {
+                editorTextarea.value = draftText;
+            }
+            setSyncStatus("Reverted unsaved changes.");
+            syncEditorControls();
+            scheduleMarkdownPreview();
+        }),
+        on(panel, "click", "[data-editor-mode-btn]", (_event, btn) => {
+            if (!(btn instanceof HTMLButtonElement)) return;
+            const next = btn.dataset.editorModeBtn;
+            if (next === "edit" || next === "split" || next === "preview") {
+                editorMode = next;
+                syncEditorControls();
+                if (next !== "edit") void renderMarkdownPreview();
+            }
+        }),
+        on(panel, "click", "[data-conflict-action]", (_event, btn) => {
+            if (!(btn instanceof HTMLButtonElement) || conflict === null) return;
+            const action = btn.dataset.conflictAction;
+            const current = conflict;
+            if (action === "markers") {
+                draftText = current.markedText;
+                baseText = current.theirsText;
+                baseRevision = current.theirsRevision;
+                conflict = null;
+                if (editorTextarea instanceof HTMLTextAreaElement) {
+                    editorTextarea.value = draftText;
+                    editorTextarea.focus();
+                }
+                setSyncStatus("Inserted conflict markers — resolve in-place and Save.");
+                syncEditorControls();
+                scheduleMarkdownPreview();
+            } else if (action === "diff") {
+                if (conflictDiffPre instanceof HTMLElement) {
+                    const show = conflictDiffPre.hidden;
+                    conflictDiffPre.textContent = current.diffText;
+                    conflictDiffPre.hidden = !show;
+                }
+            } else if (action === "keep-mine") {
+                conflict = null;
+                syncEditorControls();
+                void saveOpenFile({ overrideExpectedRevision: current.theirsRevision });
+            } else if (action === "load-latest") {
+                baseText = current.theirsText;
+                baseRevision = current.theirsRevision;
+                draftText = current.theirsText;
+                conflict = null;
+                if (editorTextarea instanceof HTMLTextAreaElement) {
+                    editorTextarea.value = draftText;
+                }
+                setSyncStatus("Loaded latest revision.");
+                syncEditorControls();
+                scheduleMarkdownPreview();
+            }
+        }),
+    ];
+
+    return {
+        getOpenPath: () => openPath,
+        isDirty,
+        confirmDiscardIfDirty,
+        openFile,
+        closeEditor,
+        reconcileOpenFile,
+        dispose() {
+            if (previewTimer !== null) {
+                clearTimeout(previewTimer);
+                previewTimer = null;
+            }
+            for (const off of offs) off();
+        },
+    };
+}

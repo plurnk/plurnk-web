@@ -225,6 +225,14 @@ export function applyWorkbenchNotification(raw, ctx) {
                 });
                 changed = true;
             }
+            for (const [existingId, existing] of sessionsById) {
+                if (!wsSessionIds.has(existingId) && !existing.archived) {
+                    gatesBySession.delete(existingId);
+                    ctx.onSessionArchived?.(existingId, existing);
+                    sessionsById.set(existingId, { ...existing, archived: true, gates: 0 });
+                    changed = true;
+                }
+            }
             if (changed) {
                 ctx.onReconcileTabs();
                 ctx.onSyncHeaderPlace();

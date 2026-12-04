@@ -6,7 +6,9 @@ import describeFailure from "./failure.js";
 import managementAction from "./management-action.js";
 import math from "./math.js";
 import mermaid from "./mermaid.js";
+import { createDeadline } from "./deadline.js";
 import { hasActiveOidcGrant, onOidcGrantChange, recoverFromUnauthorized } from "./oidc.js";
+import { onPageResume, onPageSuspend } from "./page-lifetime.js";
 import { createPassiveReconnect, isRetryableObservationFailure } from "./passive-reconnect.js";
 import readBody from "./read-body.js";
 import readHistory from "./read-history.js";
@@ -76,7 +78,14 @@ export default function observeSession(element, { main: suppliedMain = $("#main"
     const transcript = sessionHistory(
         history,
         (address) => readBody(address, resources.signal),
-        (address, signal) => readHistory(address, AbortSignal.any([signal, resources.signal])),
+        async (address, signal) => {
+            const deadline = createDeadline([signal, resources.signal]);
+            try {
+                return await readHistory(address, deadline.signal);
+            } finally {
+                deadline.cleanup();
+            }
+        },
         { scroller: main, onLoad: () => slate.release() },
     );
     const diagnosticList = $(main, "#session-diagnostics");
@@ -110,9 +119,13 @@ export default function observeSession(element, { main: suppliedMain = $("#main"
     /** @param {string} kind @param {Record<string, unknown>} [params] @param {AbortSignal} [signal] */
     const action = (kind, params = {}, signal = resources.signal) =>
         managementAction(kind, params, sessionId, signal, { redirectOn401: false });
-    const modelSearchCache = createModelSearchCache((kind, params = {}, signal) => {
-        const combined = signal ? AbortSignal.any([resources.signal, signal]) : resources.signal;
-        return action(kind, params, combined);
+    const modelSearchCache = createModelSearchCache(async (kind, params = {}, signal) => {
+        const deadline = createDeadline([resources.signal, signal]);
+        try {
+            return await action(kind, params, deadline.signal);
+        } finally {
+            deadline.cleanup();
+        }
     });
 
     const toggleYolo = async () => {
@@ -308,7 +321,7 @@ export default function observeSession(element, { main: suppliedMain = $("#main"
                 agent.url = acpUrl();
                 // This run ends with the page's observation or with its first intake failure.
                 const run = new AbortController();
-                signal.onabort = () => run.abort(signal.reason);
+                const offRunAbort = on.target(signal, "abort", () => run.abort(signal.reason), { once: true });
                 agent.abortController = run;
                 /** @type {{ error: unknown } | undefined} */
                 let intakeFailure;
@@ -409,6 +422,8 @@ export default function observeSession(element, { main: suppliedMain = $("#main"
                     }
                 } catch (error) {
                     if (intakeFailure === undefined) throw error;
+                } finally {
+                    offRunAbort();
                 }
                 if (intakeFailure !== undefined) {
                     agent.close();
@@ -568,6 +583,7 @@ export default function observeSession(element, { main: suppliedMain = $("#main"
     });
 
     let savedScrollTop = main.scrollTop;
+    let needsResumeOnActivate = false;
 
     const offGrantChange = onOidcGrantChange(() => {
         if (disposed || inFlightAuthRecovery) return;
@@ -582,7 +598,7 @@ export default function observeSession(element, { main: suppliedMain = $("#main"
             availability();
         }
     });
-    const offPageHide = on.target(window, "pagehide", () => {
+    const offPageHide = onPageSuspend(() => {
         if (disposed) return;
         reconnect.reset();
         slate.pause();
@@ -593,16 +609,19 @@ export default function observeSession(element, { main: suppliedMain = $("#main"
         delivery?.controller.abort();
         connection("closed", "Not connected.");
     });
-    const offPageShow = on.target(window, "pageshow", (event) => {
+    const offPageShow = onPageResume(() => {
         if (disposed) return;
-        if (event instanceof PageTransitionEvent && event.persisted) {
-            resources = new AbortController();
-            if (!pending) {
-                composer.restoreSavedDraft();
-            }
+        resources = new AbortController();
+        if (!pending) {
+            composer.restoreSavedDraft();
+        }
+        if (paneActive) {
+            needsResumeOnActivate = false;
             transcript.resume();
             if (main.isConnected) slate.resume();
             connect();
+        } else {
+            needsResumeOnActivate = true;
         }
     });
     connect();
@@ -623,7 +642,10 @@ export default function observeSession(element, { main: suppliedMain = $("#main"
             paneActive = true;
             element.hidden = false;
             presentState.syncHeader();
-            if (status && ["connected", "interrupted"].includes(the(element, "connection") ?? "")) {
+            if (needsResumeOnActivate) {
+                needsResumeOnActivate = false;
+                connect();
+            } else if (status && ["connected", "interrupted"].includes(the(element, "connection") ?? "")) {
                 the(element, clocks(status, Date.now()));
             }
             transcript.resume();

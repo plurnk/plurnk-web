@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { createServer } from "node:http";
 import test from "node:test";
 import HistoryPages from "../web/history-pages.js";
 import SessionAgent, { buildPromptBlocks } from "../web/session-agent.js";
 import { SessionTranslator } from "../web/session-translator.js";
+import { createAcpServerFixture } from "./acp-server-fixture.js";
 
 const message = (id, content = id) => ({ id, role: /** @type {const} */ ("user"), content });
 const snapshot = (messages, older) => ({ messages, older });
@@ -140,145 +142,34 @@ test("{§web-session-conversation} {§web-session-history} ambient call tracking
  *   onRequest: (input: Record<string, unknown>) => Promise<{ updates?: readonly Record<string, unknown>[], result?: Record<string, unknown>, closeStream?: boolean }> | { updates?: readonly Record<string, unknown>[], result?: Record<string, unknown>, closeStream?: boolean },
  * }} options
  */
-function createMockAcpTransport({ capabilities = {}, onRequest }) {
-    const encoder = new TextEncoder();
-    /** @type {Record<string, unknown>[]} */
-    const requests = [];
-    let connSeq = 0;
-    /** @type {Map<string, { controller: ReadableStreamDefaultController<Uint8Array> | null, queue: string[], closed: boolean }>} */
-    const streams = new Map();
-    /** @param {string} key */
-    const getStream = (key) => {
-        let entry = streams.get(key);
-        if (!entry) {
-            entry = { controller: null, queue: [], closed: false };
-            streams.set(key, entry);
-        }
-        return entry;
-    };
-    /** @param {string} key @param {string} frame */
-    const writeSse = (key, frame) => {
-        const entry = getStream(key);
-        if (entry.closed) return;
-        if (entry.controller) entry.controller.enqueue(encoder.encode(frame));
-        else entry.queue.push(frame);
-    };
-    /** @param {string} key */
-    const closeSse = (key) => {
-        const entry = getStream(key);
-        if (entry.closed) return;
-        entry.closed = true;
-        try { entry.controller?.close(); } catch { /* already closed */ }
-    };
-    /** @type {typeof globalThis.fetch} */
-    const mockFetch = async (_input, init = {}) => {
-        const method = (init.method ?? "GET").toUpperCase();
-        const headers = new Headers(init.headers);
-        const connId = headers.get("acp-connection-id") ?? "";
-        const headerSessionId = headers.get("acp-session-id") ?? "";
-        if (method === "GET") {
-            const key = `${connId}:${headerSessionId}`;
-            const entry = getStream(key);
-            const body = new ReadableStream({
-                start(controller) {
-                    entry.controller = controller;
-                    controller.enqueue(encoder.encode(":\n\n"));
-                    for (const queued of entry.queue.splice(0)) {
-                        controller.enqueue(encoder.encode(queued));
-                    }
-                    if (entry.closed) controller.close();
-                },
-                cancel() {
-                    if (entry.controller) entry.controller = null;
-                },
-            });
-            return new Response(body, {
-                status: 200,
-                headers: { "content-type": "text/event-stream" },
-            });
-        }
-        if (method === "DELETE") {
-            for (const key of streams.keys()) {
-                if (key.startsWith(`${connId}:`)) closeSse(key);
-            }
-            return new Response(null, { status: 202 });
-        }
-        const rawBody = typeof init.body === "string"
-            ? init.body
-            : init.body instanceof Uint8Array
-                ? new TextDecoder().decode(init.body)
-                : "";
-        const rpc = /** @type {Record<string, unknown>} */ (JSON.parse(rawBody));
-        requests.push(rpc);
-        if (rpc.method === "initialize") {
-            const assignedConn = `conn-${++connSeq}`;
-            return new Response(JSON.stringify({
-                jsonrpc: "2.0",
-                id: rpc.id,
-                result: {
-                    protocolVersion: 2,
-                    capabilities,
-                    info: { name: "@plurnk/plurnk-service", version: "6.0.0" },
-                },
-            }), {
-                status: 200,
-                headers: {
-                    "content-type": "application/json",
-                    "acp-connection-id": assignedConn,
-                },
-            });
-        }
-        const params = typeof rpc.params === "object" && rpc.params !== null
-            ? /** @type {Record<string, unknown>} */ (rpc.params)
-            : {};
-        const sessionId = headerSessionId || (typeof params.sessionId === "string" ? params.sessionId : "");
-        const key = `${connId}:${sessionId}`;
-        queueMicrotask(async () => {
-            const outcome = await onRequest(rpc);
-            for (const update of outcome.updates ?? []) {
-                writeSse(key, `data: ${JSON.stringify({
-                    jsonrpc: "2.0",
-                    method: "session/update",
-                    params: { sessionId, update },
-                })}\n\n`);
-            }
-            writeSse(key, `data: ${JSON.stringify({
-                jsonrpc: "2.0",
-                id: rpc.id,
-                result: outcome.result ?? {},
-            })}\n\n`);
-            if (outcome.closeStream) closeSse(key);
-        });
-        return new Response(null, { status: 202 });
-    };
+async function startAcpTestServer({ capabilities = {}, onRequest }) {
+    const fixture = createAcpServerFixture({ capabilities, serviceVersion: "6.0.0" });
+    fixture.onAcp((rpc) => onRequest(rpc));
+    const server = createServer((req, res) => fixture.handleHttp(req, res));
+    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const port = /** @type {import("node:net").AddressInfo} */ (server.address()).port;
     return {
-        fetch: mockFetch,
-        requests,
-        push(sessionId, update) {
-            for (const key of streams.keys()) {
-                if (key.endsWith(`:${sessionId}`)) {
-                    writeSse(key, `data: ${JSON.stringify({
-                        jsonrpc: "2.0",
-                        method: "session/update",
-                        params: { sessionId, update },
-                    })}\n\n`);
-                }
-            }
-        },
-        closeAll() {
-            for (const key of streams.keys()) closeSse(key);
+        url: `http://127.0.0.1:${port}/acp`,
+        requests: fixture.requests,
+        assertNoUnhandledError: fixture.assertNoUnhandledError,
+        close: async () => {
+            await fixture.close();
+            await new Promise((resolve) => {
+                server.closeAllConnections();
+                server.close(() => resolve(undefined));
+            });
         },
     };
 }
 
-test("{§web-session-observer} {§web-session-reasoning} replay_complete transitions resume from historical replay to live thought and error Problem intake", async () => {
+test("{§web-session-observer} {§web-session-reasoning} replay_complete transitions resume from historical replay to live thought and error Problem intake", async (t) => {
     const catalogProblem = {
         type: "https://plurnk.dev/problems/providers/catalog-unavailable",
         title: "Provider catalog unavailable",
         status: 503,
         detail: "Provider catalog probe failed.",
     };
-    const transport = createMockAcpTransport({
+    const transport = await startAcpTestServer({
         onRequest: (rpc) => {
             if (rpc.method === "session/resume") {
                 return {
@@ -341,13 +232,13 @@ test("{§web-session-observer} {§web-session-reasoning} replay_complete transit
             return { result: {} };
         },
     });
+    t.after(() => transport.close());
     const observedThoughtUpdates = [];
     const liveThoughtChunks = [];
     const errors = [];
     const agent = new SessionAgent({
-        url: "http://127.0.0.1:1066/acp",
+        url: transport.url,
         sessionId: "7#session1",
-        fetch: transport.fetch,
     });
     const outcome = await agent.resume({}, {
         onSessionUpdate({ update }) {
@@ -370,9 +261,10 @@ test("{§web-session-observer} {§web-session-reasoning} replay_complete transit
     assert.equal(errors.length, 1);
     assert.equal(errors[0].message, catalogProblem.detail, "post-replay error Problem notice is recorded and surfaced");
     agent.close();
+    transport.assertNoUnhandledError();
 
     // Fallback when a fixture omits replay_complete: settlement clears replay mode and historical error notice does not become a stream error.
-    const fallbackTransport = createMockAcpTransport({
+    const fallbackTransport = await startAcpTestServer({
         onRequest: () => ({
             updates: [
                 {
@@ -410,11 +302,11 @@ test("{§web-session-observer} {§web-session-reasoning} replay_complete transit
             closeStream: true,
         }),
     });
+    t.after(() => fallbackTransport.close());
     const fallbackErrors = [];
     const fallbackAgent = new SessionAgent({
-        url: "http://127.0.0.1:1066/acp",
+        url: fallbackTransport.url,
         sessionId: "7#session1",
-        fetch: fallbackTransport.fetch,
     });
     const fallbackOutcome = await fallbackAgent.resume({}, {
         onError(err) { fallbackErrors.push(err); },
@@ -423,9 +315,10 @@ test("{§web-session-observer} {§web-session-reasoning} replay_complete transit
     assert.deepEqual(fallbackErrors, []);
     assert.equal(fallbackAgent.messages.length, 1);
     fallbackAgent.close();
+    fallbackTransport.assertNoUnhandledError();
 });
 
-test("{§web-session-observer} {§web-session-input} {§web-session-conversation} ACP 2.7.0 skill capability, inline $skill prompt blocks, and skill chunk projection", async () => {
+test("{§web-session-observer} {§web-session-input} {§web-session-conversation} ACP 2.7.0 skill capability, inline $skill prompt blocks, and skill chunk projection", async (t) => {
     const availableCommands = [
         { type: "skill", name: "triage", description: "Triage build failures" },
         { type: "skill", name: "release.audit", description: "Audit release" },
@@ -469,7 +362,7 @@ test("{§web-session-observer} {§web-session-input} {§web-session-conversation
     assert.equal(projected[0].content, "Run $triage now");
 
     for (const inlineSupported of [true, false]) {
-        const transport = createMockAcpTransport({
+        const transport = await startAcpTestServer({
             capabilities: inlineSupported
                 ? { session: { prompt: { skill: { inline: {} } } } }
                 : { session: { prompt: {} } },
@@ -491,11 +384,11 @@ test("{§web-session-observer} {§web-session-input} {§web-session-conversation
                 return { result: {} };
             },
         });
+        t.after(() => transport.close());
         const agent = new SessionAgent({
-            url: "http://127.0.0.1:1066/acp",
+            url: transport.url,
             sessionId: "7#session1",
             state: { plurnk: { availableCommands } },
-            fetch: transport.fetch,
         });
         await agent.send({
             message: { id: "prompt-1", role: "user", content: "Apply $triage please" },
@@ -521,6 +414,7 @@ test("{§web-session-observer} {§web-session-input} {§web-session-conversation
                 : [{ type: "text", text: "Apply $triage please" }],
         );
         agent.close();
+        transport.assertNoUnhandledError();
     }
 });
 

@@ -1,7 +1,12 @@
 import { $, $$, on, the } from "on_the_money";
 import accessHeaders from "./access-headers.js";
+import { boundedFetch, readBodyBounded } from "./deadline.js";
 import { mermaidUrl } from "./endpoints.js";
 import { recoverFromUnauthorized } from "./oidc.js";
+import { isPageDeparture, visitSignal } from "./page-lifetime.js";
+
+const MERMAID_OPEN_TIMEOUT_MS = 20_000;
+const MERMAID_BODY_TIMEOUT_MS = 15_000;
 
 // {§web-diagram-content} One compilation at a time from this page: bodies full of diagrams wait their turn rather than
 // exceed the service's admission.
@@ -13,36 +18,64 @@ class Busy extends Error {}
 /** @param {string} source @returns {Promise<string>} */
 function compile(source) {
     const result = turn.then(async () => {
+        const activeVisit = visitSignal();
+        activeVisit.throwIfAborted();
         const endpoint = mermaidUrl();
         const postOnce = async () => {
-            const auth = await accessHeaders();
-            return await fetch(endpoint, {
-                method: "POST",
-                credentials: "same-origin",
-                mode: "same-origin",
-                headers: { ...auth, "content-type": "application/json", accept: "image/svg+xml" },
-                body: JSON.stringify({ source }),
-            });
+            const auth = await accessHeaders(activeVisit);
+            activeVisit.throwIfAborted();
+            return await boundedFetch(
+                endpoint,
+                {
+                    method: "POST",
+                    credentials: "same-origin",
+                    mode: "same-origin",
+                    headers: { ...auth, "content-type": "application/json", accept: "image/svg+xml" },
+                    body: JSON.stringify({ source }),
+                },
+                { signals: [activeVisit], openTimeoutMs: MERMAID_OPEN_TIMEOUT_MS },
+            );
         };
-        let response;
+        /** @type {Awaited<ReturnType<typeof boundedFetch>> | undefined} */
+        let fetched;
         try {
-            response = await postOnce();
-            if (response.status === 401) {
-                const recovery = await recoverFromUnauthorized({ redirectOnDiscovery: false });
+            fetched = await postOnce();
+            if (fetched.response.status === 401) {
+                const recovery = await recoverFromUnauthorized({ signal: activeVisit, redirectOnDiscovery: false });
                 if (recovery.status === "refreshed") {
-                    response = await postOnce();
+                    fetched.cleanup();
+                    void fetched.response.body?.cancel().catch(() => {});
+                    fetched = await postOnce();
                 }
             }
         } catch (cause) {
+            fetched?.cleanup();
+            if (isPageDeparture(cause)) throw cause;
             throw new Busy("The diagram request did not complete.", { cause });
         }
-        if (!response.ok) {
-            const problem = await response.json();
-            const message = problem.detail ?? problem.title ?? `Diagram request failed (${response.status}).`;
-            throw [408, 429, 503].includes(response.status) ? new Busy(message) : new Error(message);
+        try {
+            const { response, signal } = fetched;
+            if (!response.ok) {
+                const problem = await readBodyBounded(() => response.json(), {
+                    timeoutMs: MERMAID_BODY_TIMEOUT_MS,
+                    signals: [signal],
+                }).catch(() => null);
+                const message = (typeof problem === "object" && problem !== null
+                    ? (Reflect.get(problem, "detail") ?? Reflect.get(problem, "title"))
+                    : null) ?? `Diagram request failed (${response.status}).`;
+                throw [408, 429, 503].includes(response.status) ? new Busy(String(message)) : new Error(String(message));
+            }
+            if (response.headers.get("content-type") !== "image/svg+xml") {
+                throw new Error("Diagram service did not return an SVG image.");
+            }
+            return await readBodyBounded(() => response.text(), {
+                timeoutMs: MERMAID_BODY_TIMEOUT_MS,
+                signals: [signal],
+                onAbort: (reason) => { void response.body?.cancel(reason).catch(() => {}); },
+            });
+        } finally {
+            fetched.cleanup();
         }
-        if (response.headers.get("content-type") !== "image/svg+xml") throw new Error("Diagram service did not return an SVG image.");
-        return response.text();
     });
     turn = result.then(() => undefined, () => undefined);
     return result;
@@ -62,6 +95,7 @@ async function render(outlet) {
     let svg;
     try { svg = await compile(code.textContent ?? ""); }
     catch (error) {
+        if (isPageDeparture(error)) return;
         if (outlet.isConnected) failed(outlet, error);
         return;
     }

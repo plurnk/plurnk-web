@@ -46,7 +46,7 @@
         "@plurnk/plurnk-meta": "^4.1.1",
         "negotiator": "1.1.0",
         "ondine": "0.0.2",
-        "piscina": "5.3.2"
+        "piscina": "5.4.0"
     },
     "peerDependencies": {
         "@plurnk/plurnk-acp": "^5.0.0 || ^6.0.0",
@@ -85,9 +85,11 @@
         "dev": "node scripts/assets.mjs && vite",
         "build": "node scripts/build.mjs",
         "preview": "vite preview",
-        "test:lint": "plurnk-spec-check && tsc && tsc -p tsconfig.browser.json && tsc -p tsconfig.test.json && eslint . && otm-lint --check web && stylelint 'web/styles/*.css'",
-        "test:unit": "node --env-file=.env.defaults --test --test-concurrency=6 test/module.test.js test/route-settlement.test.js test/diagrams.test.js test/build.test.js test/development.test.js test/authoring.test.js test/directory-addresses.test.js test/oidc.test.js test/documents.test.js test/session-status.test.js test/watch-store.test.js test/file-merge.test.js test/collaborative-files.test.js test/schedule-panel.test.js test/reading-slate.test.js test/history-pages.test.js test/conversation.test.js test/package.test.js",
-        "test:installation": "node --test test/installation.test.js",
+        "test:lint": "plurnk-spec-check && node scripts/check-dead-code.mjs && tsc && tsc -p tsconfig.browser.json && tsc -p tsconfig.test.json && eslint . && otm-lint --check web && stylelint 'web/styles/*.css'",
+        "test:unit": "node --env-file=.env.defaults --test --test-concurrency=6 --test-timeout=120000 --test-force-exit test/deadline.test.js test/acp-transport.test.js test/session-command-parser.test.js test/module.test.js test/route-settlement.test.js test/diagrams.test.js test/build.test.js test/development.test.js test/authoring.test.js test/directory-addresses.test.js test/oidc.test.js test/documents.test.js test/session-status.test.js test/watch-store.test.js test/file-merge.test.js test/schedule-panel.test.js test/reading-slate.test.js test/history-pages.test.js test/conversation.test.js test/conversation-renderers.test.js test/conversation-gates.test.js test/conversation-observer.test.js test/package.test.js",
+        "pretest:intg": "npm run build",
+        "test:intg": "node --conditions=plurnk-dev --env-file=.env.defaults --test --test-concurrency=4 --test-timeout=300000 --test-force-exit test/intg/*.test.js",
+        "test:installation": "node --test --test-timeout=300000 --test-force-exit test/installation.test.js",
         "test:candidate": "node scripts/test-candidate.mjs",
         "test": "npm run build && npm run test:lint && npm run test:unit",
         "deps:drift": "node scripts/deps-drift.mjs",

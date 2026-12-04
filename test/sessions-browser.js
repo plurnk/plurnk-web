@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
-import { mkdir, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { createServer } from "node:http";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { chromium } from "playwright";
 import { WEB_VERSION } from "../src/documents.js";
-import SessionAgent from "../web/session-agent.js";
 import browserDiagnostics, { httpFailure, networkFailure } from "./browser-diagnostics.js";
+import createDaemonTestAgent from "./daemon-action.js";
 import { launchBrowser } from "./engines.js";
 import startMockOidcIdp from "./mock-oidc-idp.js";
 import startModel from "./model-fixture.js";
@@ -19,7 +20,7 @@ import verifySessionDirectory from "./session-directory-browser.js";
  * @param {Record<string, string>} [headers]
  */
 function createAgent(base, sessionId = "", headers = {}) {
-    return new SessionAgent({
+    return createDaemonTestAgent({
         url: new URL("/acp", base).href,
         ...(sessionId ? { sessionId } : {}),
         headers,
@@ -70,7 +71,9 @@ async function readAcpCensus(base, headers = {}) {
 }
 
 export default async function verifySessions({ t, consumer, withDaemon, webPackage }) {
-    const projectRoot = join(consumer, "directory-project");
+    const projectRoot = consumer
+        ? join(consumer, "directory-project")
+        : await mkdtemp(join(tmpdir(), "plurnk-web-directory-project-"));
     await mkdir(projectRoot, { recursive: true });
     t.after(() => rm(projectRoot, { recursive: true, force: true }));
 

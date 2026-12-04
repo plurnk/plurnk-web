@@ -1,81 +1,13 @@
 import assert from "node:assert/strict";
-import { after } from "node:test";
 import { chromium } from "playwright";
-import SessionAgent from "../web/session-agent.js";
+import createDaemonTestAgent from "./daemon-action.js";
+import { acquireSharedDaemon, closeSharedDaemons } from "./daemon-fixture.js";
 import disconnectProxy from "./disconnect-proxy.js";
 import { launchBrowser } from "./engines.js";
-import startModel from "./model-fixture.js";
 import browserDiagnostics, { httpFailure, networkFailure } from "./browser-diagnostics.js";
 import { PNG_1X1_BASE64 } from "./inline-images-browser.js";
-import startMockOidcIdp from "./mock-oidc-idp.js";
 
-/**
- * @typedef {object} SharedDaemonEntry
- * @property {Awaited<ReturnType<typeof startModel>>} model
- * @property {Awaited<ReturnType<typeof startMockOidcIdp>> | null} idp
- * @property {string} base
- * @property {Record<string, string>} headers
- * @property {() => Promise<void>} close
- */
-
-/** @type {Map<string, Promise<SharedDaemonEntry>>} */
-const sharedDaemons = new Map();
-
-/**
- * Reuse one warm daemon + model fixture per `(authenticated, env)` configuration across isolated workspace tests.
- * @param {(overrides: Record<string, string>, verify: (base: string) => Promise<void>) => Promise<void>} withDaemon
- * @param {boolean} authenticated
- * @param {Record<string, string>} [env]
- */
-export async function acquireSharedDaemon(withDaemon, authenticated, env = {}) {
-    const key = JSON.stringify({
-        authenticated,
-        env: Object.entries(env).sort(([a], [b]) => a.localeCompare(b)),
-    });
-    let pending = sharedDaemons.get(key);
-    if (!pending) {
-        pending = (async () => {
-            const model = await startModel();
-            const idp = authenticated ? await startMockOidcIdp({ autoApprove: true }) : null;
-            const ready = Promise.withResolvers();
-            const release = Promise.withResolvers();
-            const done = withDaemon(
-                { ...model.env, ...(idp ? idp.env : {}), ...env },
-                async (base) => {
-                    ready.resolve(base);
-                    await release.promise;
-                },
-            );
-            done.catch((error) => ready.reject(error));
-            const base = await ready.promise;
-            /** @type {Record<string, string>} */
-            const headers = {};
-            if (idp) {
-                headers.Authorization = `Bearer ${idp.mintToken()}`;
-            }
-            return {
-                model,
-                idp,
-                base,
-                headers,
-                async close() {
-                    release.resolve();
-                    await Promise.allSettled([done, model.close(), ...(idp ? [idp.close()] : [])]);
-                },
-            };
-        })();
-        sharedDaemons.set(key, pending);
-    }
-    return pending;
-}
-
-export async function closeSharedDaemons() {
-    const entries = [...sharedDaemons.values()];
-    sharedDaemons.clear();
-    await Promise.allSettled(entries.map(async (entry) => (await entry).close()));
-}
-
-after(closeSharedDaemons);
+export { acquireSharedDaemon, closeSharedDaemons };
 
 const acpListeners = new WeakMap();
 const routedPages = new WeakSet();
@@ -177,7 +109,7 @@ export async function inputPage(withDaemon, verify, { authenticated = false, hos
         model.reset(modelOptions);
         const headers = { ...shared.headers };
         const workspace = `input-${engine.name()}-${crypto.randomUUID()}`;
-        const setup = new SessionAgent({ url: new URL("/acp", base).href, sessionId: "session1", headers });
+        const setup = createDaemonTestAgent({ url: new URL("/acp", base).href, sessionId: "session1", headers });
         const initialized = await setup.send({
             workspace,
             action: selector === null

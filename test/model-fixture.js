@@ -26,6 +26,9 @@ const toWireToolCalls = (calls) => calls.map((call, index) => ({
 
 export default async function startModel({ approvalCommand: initialApprovalCommand = "printf approved" } = {}) {
     let approvalCommand = initialApprovalCommand;
+    /** @type {{ path: string, content: string } | null} */
+    let collabWrite = null;
+    let collabLinkHref = "?pane=members&file=docs%2Fbylaws.md#session1";
     const requests = [];
     const errors = [];
     const pending = new Map();
@@ -57,7 +60,7 @@ export default async function startModel({ approvalCommand: initialApprovalComma
             assert.equal(body.model, "browser-fixture");
             assert.equal(body.stream, true);
             const packet = JSON.stringify(body.messages);
-            const lifecycle = Array.from(packet.matchAll(/Lifecycle fixture: ([a-z-]+)/gu)).at(-1)?.[1]
+            const lifecycle = Array.from(packet.matchAll(/Lifecycle fixture: ([a-z0-9-]+)/gu)).at(-1)?.[1]
                 ?? (packet.includes("Worker fixture: held-worker.") ? "held-worker"
                     : packet.includes("pixel-only.png>") ? "image-only"
                     : undefined);
@@ -151,6 +154,13 @@ export default async function startModel({ approvalCommand: initialApprovalComma
                             { server: "plurnk", tool: "note", arguments: { text: contentAttack }, aside: "fact" },
                             { server: "plurnk", tool: "done", arguments: { text: contentAttack } },
                         ]
+                        : lifecycle.startsWith("collab-write-") && visit === 1 && collabWrite !== null
+                        ? [
+                            { server: "plurnk", tool: "read", arguments: { path: collabWrite.path } },
+                            { server: "plurnk", tool: "edit", arguments: { path: collabWrite.path, range: "1,-1", text: collabWrite.content } },
+                        ]
+                        : lifecycle === "collab-bylaws-link"
+                        ? [{ server: "plurnk", tool: "done", arguments: { text: `Plurnk drafted the bylaws. Open [docs/bylaws.md](${collabLinkHref}) to revise together.` } }]
                         : [{ server: "plurnk", tool: "done", arguments: { text: `Completed ${lifecycle}.` } }];
                     const wireCalls = toWireToolCalls(toolCalls);
                     frame({ role: "assistant", tool_calls: wireCalls });
@@ -195,6 +205,7 @@ export default async function startModel({ approvalCommand: initialApprovalComma
         },
         reset({ approvalCommand: nextApprovalCommand = initialApprovalCommand } = {}) {
             approvalCommand = nextApprovalCommand;
+            collabWrite = null;
             requests.length = 0;
             errors.length = 0;
             for (const gate of pending.values()) gate.resolve();
@@ -202,6 +213,12 @@ export default async function startModel({ approvalCommand: initialApprovalComma
             visits.clear();
             turn = 0;
             streamStarted = Promise.withResolvers();
+        },
+        setCollabWrite(/** @type {string} */ path, /** @type {string} */ content) {
+            collabWrite = { path, content };
+        },
+        setCollabLink(/** @type {string} */ href) {
+            collabLinkHref = href;
         },
         release(name) {
             const gate = pending.get(name);

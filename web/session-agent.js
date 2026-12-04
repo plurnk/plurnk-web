@@ -1,5 +1,6 @@
 // {§web-browser-security} No dynamic code generation in the browser.
 import "./schema-validation.js";
+import { on } from "on_the_money";
 import {
     PROTOCOL_VERSION,
     client,
@@ -7,7 +8,9 @@ import {
 } from "@agentclientprotocol/sdk/experimental/v2/unstable";
 import { createHttpStream } from "@agentclientprotocol/sdk/experimental/http-client";
 import { createWebSocketStream } from "@agentclientprotocol/sdk/experimental/ws-client";
+import { abortReasonAsError, createDeadline, nextTask, raceAbort } from "./deadline.js";
 import { acpUrl, recordDaemonPolicy, recordDaemonSurfaces, recordServiceVersion, webVersion } from "./endpoints.js";
+import { visitSignal } from "./page-lifetime.js";
 import {
     SessionOutcomeQueue,
     awaitRequestOrInterrupt,
@@ -21,7 +24,6 @@ import {
 import {
     buildMonitoredWebSocketConfig,
     buildPromptBlocks,
-    executeAgentAction,
     normalizeSessionRunError,
     probeWebSocketAuthFailure,
 } from "./session-rpc.js";
@@ -66,7 +68,6 @@ export {
  *   abortController?: AbortController,
  *   message?: { id: string, role: "user", content: string, attachments?: readonly PromptImageAttachment[], openPaths?: readonly string[] },
  *   resolutions?: readonly GateResolution[],
- *   action?: Record<string, unknown>,
  *   workspace?: string,
  *   projectRoot?: string,
  *   gates?: readonly string[],
@@ -75,14 +76,16 @@ export {
  * }} SessionRunOptions
  */
 
+const SESSION_CONNECT_TIMEOUT_MS = 10_000;
+
 /** {§web-session-observer} {§web-session-reasoning} Official ACP v2 client over `/acp`. */
 export default class SessionAgent {
     /** @type {typeof globalThis.fetch} */
     #fetch;
+    /** @type {number} */
+    #connectTimeoutMs;
     /** @type {ReturnType<ReturnType<typeof client>["connect"]> | undefined} */
     #conn = undefined;
-    /** @type {ReturnType<typeof createHttpStream> | undefined} */
-    #stream = undefined;
     /** @type {AbortController | undefined} */
     #connController = undefined;
     /** @type {Promise<void>} */
@@ -103,8 +106,6 @@ export default class SessionAgent {
     #inFlightRequest = undefined;
     /** @type {SessionErrorPayload | undefined} */
     #streamProblem = undefined;
-    /** @type {boolean} */
-    #needsConnectionSse = false;
     /** @type {string} */
     #connAuth = "";
     /** @type {"http" | "ws"} */
@@ -119,6 +120,7 @@ export default class SessionAgent {
      *   messages?: Message[],
      *   fetch?: typeof globalThis.fetch,
      *   transport?: "http" | "ws",
+     *   connectTimeoutMs?: number,
      * }} [config]
      */
     constructor(config = {}) {
@@ -126,6 +128,7 @@ export default class SessionAgent {
         this.sessionId = config.sessionId ?? null;
         this.headers = { ...config.headers };
         this.#transport = config.transport === "ws" && typeof globalThis.WebSocket === "function" ? "ws" : "http";
+        this.#connectTimeoutMs = config.connectTimeoutMs ?? SESSION_CONNECT_TIMEOUT_MS;
         /** @type {Record<string, unknown>} */
         this.state = isRecord(config.state) ? structuredClone(config.state) : {};
         /** @type {Message[]} */
@@ -177,14 +180,13 @@ export default class SessionAgent {
         this.#connAuth = "";
         const prev = this.#conn;
         this.#conn = undefined;
-        this.#stream = undefined;
         if (prev) {
             prev.close();
         }
     }
 
     async #drainNotifications() {
-        await new Promise((resolve) => setTimeout(resolve));
+        await nextTask();
         await this.#notificationChain;
     }
 
@@ -235,13 +237,13 @@ export default class SessionAgent {
                 fetchImpl: this.#fetch,
                 getHeaders: () => this.headers,
                 getSessionId: () => this.sessionId,
-                needsConnectionSse: () => this.#needsConnectionSse,
                 connSignal: connController.signal,
                 getNotificationChain: () => this.#notificationChain,
                 getStreamProblem: () => this.#streamProblem,
                 setStreamProblem: (problem) => { this.#streamProblem = problem; },
                 emitLiveOutcome: (outcome) => this.#outcomes.emit(outcome),
                 onPostStart: (fetchPromise) => {
+                    fetchPromise.catch(() => {});
                     this.#inFlightPostCount += 1;
                     this.#outboundPostChain = this.#outboundPostChain
                         .catch(() => undefined)
@@ -250,6 +252,7 @@ export default class SessionAgent {
                 onPostEnd: () => {
                     this.#inFlightPostCount = Math.max(0, this.#inFlightPostCount - 1);
                 },
+                sseOpenTimeoutMs: this.#connectTimeoutMs,
             });
 
             stream = createHttpStream(resolveAcpUrl(this.url), {
@@ -278,6 +281,8 @@ export default class SessionAgent {
                         : rawUpdate
                 );
                 await this.#updates.handleSessionUpdate(sessionId, update, this.#subscriber);
+            }).catch((err) => {
+                globalThis.reportError?.(err);
             });
         });
 
@@ -302,9 +307,24 @@ export default class SessionAgent {
 
         const conn = app.connect(stream);
         this.#conn = conn;
-        this.#stream = stream;
+        void conn.closed.then(() => {
+            if (connController.signal.aborted) return;
+            void this.#notificationChain.then(() => {
+                if (connController.signal.aborted) return;
+                const problem = this.#streamProblem;
+                if (problem !== undefined) {
+                    this.#outcomes.emit({ stopReason: "error", error: problem });
+                } else {
+                    this.#outcomes.emit({ stopReason: "eof" });
+                }
+            });
+        }).catch(() => {});
+        const connectDeadline = createDeadline([signal, visitSignal()], this.#connectTimeoutMs);
+        const offAbort = on.target(connectDeadline.signal, "abort", () => {
+            connController.abort(abortReasonAsError(connectDeadline.signal));
+        }, { once: true });
         try {
-            const initRes = /** @type {unknown} */ (await conn.agent.request(methods.agent.initialize, {
+            const initRes = /** @type {unknown} */ (await raceAbort(conn.agent.request(methods.agent.initialize, {
                 protocolVersion: PROTOCOL_VERSION,
                 info: { name: "@plurnk/plurnk-web", version: webVersion() },
                 capabilities: {
@@ -315,7 +335,7 @@ export default class SessionAgent {
                         promptSuggestions: {},
                     },
                 },
-            }));
+            }), connectDeadline.signal));
             const initRecord = isRecord(initRes) ? initRes : {};
             const infoRecord = isRecord(initRecord.info) ? initRecord.info : {};
             if (typeof infoRecord.version === "string" && infoRecord.version.trim() !== "") {
@@ -358,6 +378,9 @@ export default class SessionAgent {
                 throw new Error("ACP WebSocket connection failed.", { cause: error });
             }
             throw error;
+        } finally {
+            offAbort();
+            connectDeadline.cleanup();
         }
         return conn;
     }
@@ -406,7 +429,6 @@ export default class SessionAgent {
             this.#updates.syncPendingGates();
             this.#outcomes.clearQueued();
             this.#updates.pendingLiveThought = undefined;
-            this.#needsConnectionSse = false;
             const conn = await this.#ensureConnection(signal);
             this.#updates.beginReplayWindow();
 
@@ -426,9 +448,15 @@ export default class SessionAgent {
                 },
             };
 
-            const response = /** @type {unknown} */ (
-                await conn.agent.request(methods.agent.session.resume, params)
-            );
+            const resumeDeadline = createDeadline([signal, visitSignal()], this.#connectTimeoutMs);
+            let response;
+            try {
+                response = /** @type {unknown} */ (
+                    await raceAbort(conn.agent.request(methods.agent.session.resume, params), resumeDeadline.signal)
+                );
+            } finally {
+                resumeDeadline.cleanup();
+            }
             await this.#drainNotifications();
             const rawResult = isRecord(response) ? response : {};
             const metaPlurnk = isRecord(rawResult._meta) && isRecord(rawResult._meta.plurnk)
@@ -485,9 +513,6 @@ export default class SessionAgent {
      * @param {SessionSubscriber} [subscriber]
      */
     async send(options = {}, subscriber = {}) {
-        if (options.action) {
-            return await this.#runAction(options, subscriber);
-        }
         if (Array.isArray(options.resolutions) && options.resolutions.length > 0) {
             return await this.#runGateResolutions(options.resolutions, options, subscriber);
         }
@@ -495,85 +520,6 @@ export default class SessionAgent {
             return await this.#runPrompt(options.message, options, subscriber);
         }
         return await this.resume(options, subscriber);
-    }
-
-    /**
-     * @param {SessionRunOptions} options
-     * @param {SessionSubscriber} subscriber
-     */
-    async #runAction(options, subscriber) {
-        const controller = options.abortController ?? this.abortController ?? new AbortController();
-        this.#activeController = controller;
-        this.isRunning = true;
-        this.#subscriber = subscriber;
-        const { signal } = controller;
-        const rawAction = options.action ?? {};
-        const { kind, params: nestedParams, ...rest } = rawAction;
-        const actionParams = isRecord(nestedParams) ? nestedParams : rest;
-        const actionKind = typeof kind === "string" ? kind : "";
-        const needsConnSse = !this.sessionId || actionKind === "session/new" || actionKind === "providers/list" || actionKind === "session/list";
-        if (needsConnSse && !this.#needsConnectionSse && this.#conn !== undefined) {
-            this.close();
-        }
-        this.#needsConnectionSse = needsConnSse;
-        const hadConn = this.#conn !== undefined && this.#connController !== undefined && !this.#connController.signal.aborted;
-
-        try {
-            const conn = await this.#ensureConnection(signal);
-            const response = await executeAgentAction(
-                {
-                    request: (method, params) => conn.agent.request(method, params),
-                    notify: (method, params) => conn.agent.notify(method, params),
-                },
-                methods.agent,
-                {
-                    sessionId: this.sessionId,
-                    actionKind,
-                    actionParams,
-                    workspace: options.workspace,
-                    projectRoot: options.projectRoot,
-                },
-            );
-            await this.#drainNotifications();
-            if (this.#transport === "http" && actionKind === "session/cancel") {
-                if (!hadConn && this.#stream !== undefined) {
-                    const activeStream = this.#stream;
-                    signal.onabort = () => { void activeStream.writable.abort().catch(() => {}); };
-                    try {
-                        await activeStream.writable.close();
-                    } finally {
-                        signal.onabort = null;
-                    }
-                    signal.throwIfAborted();
-                } else {
-                    await this.#outboundPostChain;
-                }
-            }
-            const rawResult = isRecord(response) ? response : {};
-            const metaPlurnk = isRecord(rawResult._meta) && isRecord(rawResult._meta.plurnk)
-                ? rawResult._meta.plurnk
-                : undefined;
-            this.#updates.applyResponseState(rawResult, metaPlurnk);
-            if (Object.keys(this.state).length > 0) {
-                await subscriber.onStateChanged?.({ state: this.state });
-            }
-            const result = Object.hasOwn(rawResult, "ok")
-                ? rawResult
-                : { kind: actionKind, ok: true, result: response };
-            await subscriber.onSettled?.({ stopReason: "end_turn", meta: metaPlurnk, result });
-            return { result, stopReason: "end_turn", meta: metaPlurnk };
-        } catch (error) {
-            return await this.#handleError(error, signal, subscriber, actionKind);
-        } finally {
-            this.#updates.finishRun();
-            this.isRunning = false;
-            if (this.#activeController === controller) {
-                this.#activeController = undefined;
-            }
-            if (!hadConn) {
-                this.close();
-            }
-        }
     }
 
     /**
@@ -591,7 +537,6 @@ export default class SessionAgent {
         const { signal } = controller;
 
         try {
-            this.#needsConnectionSse = false;
             const conn = await this.#ensureConnection(signal);
             /** @type {import("@agentclientprotocol/sdk/experimental/v2/unstable").ContentBlock[]} */
             const promptBlocks = [];
@@ -689,7 +634,6 @@ export default class SessionAgent {
         const { signal } = controller;
 
         try {
-            this.#needsConnectionSse = false;
             await this.#ensureConnection(signal);
             return await executeGateResolutions({
                 resolutions,
@@ -720,9 +664,8 @@ export default class SessionAgent {
      * @param {unknown} error
      * @param {AbortSignal} signal
      * @param {SessionSubscriber} subscriber
-     * @param {string} [actionKind]
      */
-    async #handleError(error, signal, subscriber, actionKind) {
+    async #handleError(error, signal, subscriber) {
         return await normalizeSessionRunError(error, {
             signal,
             drainNotifications: () => this.#drainNotifications(),
@@ -734,7 +677,6 @@ export default class SessionAgent {
             },
             closeConnection: () => this.close(),
             onError: subscriber.onError,
-            actionKind,
         });
     }
 }

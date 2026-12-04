@@ -20,6 +20,26 @@ const rawLaunch = new Map(engines.map((engine) => {
 
 /** @type {Map<import("playwright").BrowserType, Promise<import("playwright").Browser>>} */
 const shared = new Map();
+/** @type {Set<import("playwright").Browser>} */
+const customBrowsers = new Set();
+
+/**
+ * @param {import("playwright").Browser} browser
+ */
+async function closeBrowserBounded(browser) {
+    let timer;
+    try {
+        await Promise.race([
+            browser.close(),
+            new Promise((resolve) => {
+                timer = setTimeout(resolve, 5_000);
+                timer.unref?.();
+            }),
+        ]);
+    } finally {
+        clearTimeout(timer);
+    }
+}
 
 /**
  * Reuse one OS browser process per engine while isolating each caller's contexts so `browser.close()` cleans up only
@@ -29,7 +49,12 @@ const shared = new Map();
  */
 export async function launchBrowser(engine, options) {
     const launch = rawLaunch.get(engine) ?? engine.launch.bind(engine);
-    if (options && Object.keys(options).length > 0) return launch(options);
+    if (options && Object.keys(options).length > 0) {
+        const custom = await launch(options);
+        customBrowsers.add(custom);
+        custom.once("disconnected", () => customBrowsers.delete(custom));
+        return custom;
+    }
     let pending = shared.get(engine);
     if (pending) {
         const existing = await pending.catch(() => null);
@@ -75,8 +100,13 @@ for (const engine of engines) {
 
 export async function closeSharedBrowsers() {
     const browsers = [...shared.values()];
+    const customs = [...customBrowsers];
     shared.clear();
-    await Promise.allSettled(browsers.map(async (pending) => (await pending).close()));
+    customBrowsers.clear();
+    await Promise.allSettled([
+        ...browsers.map(async (pending) => closeBrowserBounded(await pending)),
+        ...customs.map((custom) => closeBrowserBounded(custom)),
+    ]);
 }
 
 after(closeSharedBrowsers);

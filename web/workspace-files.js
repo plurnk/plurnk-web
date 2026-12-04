@@ -1,66 +1,29 @@
-// {§web-workspace-files} Lean collaborative project-file (`file:///`) browser, HTTP upload/download,
-// UTF-8/Markdown editor with adaptive preview, and Watch SSE + node-diff3 3-way merge controller.
+// {§web-workspace-files} Collaborative project-file (`file:///`) tree browser, HTTP upload/download, and file lifecycle controller.
 
 import { $, $$, on, the } from "on_the_money";
 import accessHeaders from "./access-headers.js";
+import { boundedFetch, readBodyBounded } from "./deadline.js";
 import { workspaceFileUrl } from "./endpoints.js";
 import describeFailure from "./failure.js";
-import {
-    buildFileTree,
-    formatFileSize,
-    isMarkdownFile,
-    isProseFile,
-    lineColumnToOffset,
-    mergeThreeWay,
-    offsetToLineColumn,
-} from "./file-merge.js";
+import { buildFileTree, formatFileSize } from "./file-merge.js";
 import {
     ensureValidAccessToken,
     hasActiveOidcGrant,
     recoverFromUnauthorized,
     withAccessTokenQuery,
 } from "./oidc.js";
+import { mountWorkspaceFileEditor, parseRevision } from "./workspace-file-editor.js";
 import { isRecord } from "./workspace-records.js";
 
 /** @typedef {import("./file-merge.js").WorkspaceFileEntry} WorkspaceFileEntry */
 /** @typedef {import("./file-merge.js").FileTreeNode} FileTreeNode */
 /** @typedef {import("./workspace-records.js").WorkspaceSettingsContext} WorkspaceSettingsContext */
+/** @typedef {import("./workspace-file-editor.js").FileRevision} FileRevision */
 
-/**
- * @typedef {{ readonly hash: string | null, readonly fingerprint: string }} FileRevision
- * @typedef {{
- *   readonly theirsText: string,
- *   readonly theirsRevision: FileRevision,
- *   readonly source: string,
- *   readonly conflictCount: number,
- *   readonly markedText: string,
- *   readonly diffText: string,
- * }} EditorConflict
- * @typedef {{
- *   readonly workspaceId: number,
- *   readonly paths: readonly string[],
- *   readonly source: string,
- *   readonly event: string,
- * }} FileChangedPayload
- */
-
-const PREVIEW_DEBOUNCE_MS = 120;
 const FILES_PAGE_LIMIT = 500;
 const MAX_FILES_PAGES = 20;
-
-/** @param {FileRevision} a @param {FileRevision} b @returns {boolean} */
-function revisionsEqual(a, b) {
-    return a.hash !== null && b.hash !== null
-        ? a.hash === b.hash
-        : a.fingerprint === b.fingerprint;
-}
-
-/** @param {unknown} raw @returns {FileRevision | null} */
-function parseRevision(raw) {
-    if (!isRecord(raw) || typeof raw.fingerprint !== "string") return null;
-    const hash = typeof raw.hash === "string" ? raw.hash : raw.hash === null ? null : null;
-    return { hash, fingerprint: raw.fingerprint };
-}
+const FILE_UPLOAD_TIMEOUT_MS = 60_000;
+const UPLOAD_ERROR_BODY_TIMEOUT_MS = 5_000;
 
 /** @param {unknown} raw @returns {WorkspaceFileEntry | null} */
 function parseFileSummary(raw) {
@@ -78,27 +41,6 @@ function parseFileSummary(raw) {
         mtimeMs: typeof raw.mtimeMs === "number" ? raw.mtimeMs : 0,
         revision,
     };
-}
-
-/** @param {string} source @returns {string} */
-function formatSourceLabel(source) {
-    if (source === "model") return "the model";
-    if (source === "external") return "an external edit";
-    return "another collaborator";
-}
-
-/** @param {unknown} error @returns {{ readonly status: number, readonly currentRevision: FileRevision | null } | null} */
-function extractRevisionConflict(error) {
-    if (!isRecord(error)) return null;
-    const data = isRecord(error.data) ? error.data : error;
-    const problem = isRecord(data.problem) ? data.problem : data;
-    const status = typeof problem.status === "number"
-        ? problem.status
-        : typeof error.status === "number"
-            ? error.status
-            : 0;
-    if (status !== 412) return null;
-    return { status: 412, currentRevision: parseRevision(problem.currentRevision) };
 }
 
 /**
@@ -134,23 +76,8 @@ export function mountWorkspaceFilesPanel(panel, {
     let pendingUploadPrefix = "";
     let filterQuery = "";
     let pendingInitialFile = initialFile.trim();
-
-    // Collaborative editor state (3 core fields: base, draft, conflict)
-    /** @type {string | null} */
-    let openPath = null;
-    let openMimetype = "text/plain";
-    let openWritable = true;
-    let baseText = "";
-    /** @type {FileRevision | null} */
-    let baseRevision = null;
-    let draftText = "";
-    /** @type {EditorConflict | null} */
-    let conflict = null;
-    /** @type {"edit" | "split" | "preview"} */
-    let editorMode = "split";
-    let saving = false;
-    let syncInFlight = false;
-    let pendingSyncSource = "";
+    let uploading = false;
+    let refreshSeq = 0;
 
     /** @type {string | null} */
     let pendingDeletePath = null;
@@ -160,18 +87,6 @@ export function mountWorkspaceFilesPanel(panel, {
     let pendingMoveFrom = null;
     /** @type {FileRevision | null} */
     let pendingMoveRevision = null;
-
-    /** @type {ReturnType<typeof setTimeout> | null} */
-    let previewTimer = null;
-    /** @type {Promise<typeof import("./markdown.js")["default"]> | null} */
-    let markdownLoader = null;
-    let previewSeq = 0;
-    let openSeq = 0;
-
-    const getMarkdown = () => {
-        markdownLoader ??= import("./markdown.js").then((mod) => mod.default);
-        return markdownLoader;
-    };
 
     const browserWrap = $(panel, "[data-files-browser]");
     const headlessNotice = $(panel, "[data-files-headless]");
@@ -184,19 +99,6 @@ export function mountWorkspaceFilesPanel(panel, {
     const deleteConfirm = $(panel, "[data-files-delete-confirm]");
     const rulesDetails = $(panel, "details[data-members-rules]");
 
-    const editorSurface = $(panel, "[data-file-editor-surface]");
-    const editorTextarea = $(panel, "textarea[data-file-editor]");
-    const editorPreview = $(panel, "[data-file-preview]");
-    const editorSaveBtn = $(panel, "button[data-file-save]");
-    const editorRevertBtn = $(panel, "button[data-file-revert]");
-    const editorDownloadLink = $(panel, "a[data-file-editor-download]");
-    const editorDirtyBadge = $(panel, "[data-file-dirty-badge]");
-    const conflictBanner = $(panel, "[data-file-conflict-banner]");
-    const conflictDiffPre = $(panel, "[data-file-conflict-diff]");
-    const modeControls = $(panel, "[data-editor-mode-controls]");
-
-    const isDirty = () => openPath !== null && draftText !== baseText;
-
     /** @param {string} path @param {string | null} [token] @returns {string} */
     function buildDownloadHref(path, token) {
         const { workspaceId } = getContext();
@@ -204,112 +106,39 @@ export function mountWorkspaceFilesPanel(panel, {
         return withAccessTokenQuery(raw, token);
     }
 
+    function hideInlineDialogs() {
+        if (newForm instanceof HTMLFormElement) newForm.hidden = true;
+        if (moveForm instanceof HTMLFormElement) moveForm.hidden = true;
+        if (deleteConfirm instanceof HTMLElement) deleteConfirm.hidden = true;
+        pendingDeletePath = null;
+        pendingDeleteRevision = null;
+        pendingMoveFrom = null;
+        pendingMoveRevision = null;
+    }
+
+    const editor = mountWorkspaceFileEditor(panel, {
+        getContext,
+        invoke,
+        setFeedback,
+        buildDownloadHref,
+        syncViewMode,
+        hideInlineDialogs,
+        refreshList,
+        onFileChange,
+    });
+
     function syncViewMode() {
         const isHeadless = projectRootKind === "headless";
+        const hasOpenEditor = editor.getOpenPath() !== null;
         panel.dataset.projectRootKind = projectRootKind;
-        panel.dataset.filesView = openPath !== null ? "editor" : "browser";
+        panel.dataset.filesView = hasOpenEditor ? "editor" : "browser";
         if (headlessNotice instanceof HTMLElement) headlessNotice.hidden = !isHeadless;
-        if (browserWrap instanceof HTMLElement) browserWrap.hidden = isHeadless || openPath !== null;
-        if (editorView instanceof HTMLElement) editorView.hidden = isHeadless || openPath === null;
-        if (rulesDetails instanceof HTMLElement) rulesDetails.hidden = isHeadless || openPath !== null;
+        if (browserWrap instanceof HTMLElement) browserWrap.hidden = isHeadless || hasOpenEditor;
+        if (editorView instanceof HTMLElement) editorView.hidden = isHeadless || !hasOpenEditor;
+        if (rulesDetails instanceof HTMLElement) rulesDetails.hidden = isHeadless || hasOpenEditor;
     }
 
-    function syncEditorControls() {
-        if (openPath === null) return;
-        const markdownCapable = isMarkdownFile(openPath, openMimetype);
-        const prose = isProseFile(openPath, openMimetype);
-        const dirty = isDirty();
-        the(panel, {
-            "editor-path": openPath,
-            "editor-dirty": dirty ? "Unsaved changes" : "",
-        });
-        if (editorDirtyBadge instanceof HTMLElement) {
-            editorDirtyBadge.hidden = !dirty;
-        }
-        if (editorTextarea instanceof HTMLTextAreaElement) {
-            editorTextarea.readOnly = !openWritable;
-            editorTextarea.spellcheck = prose;
-        }
-        if (editorSaveBtn instanceof HTMLButtonElement) {
-            editorSaveBtn.disabled = saving || !openWritable || (!dirty && baseRevision !== null);
-        }
-        if (editorRevertBtn instanceof HTMLButtonElement) {
-            editorRevertBtn.disabled = saving || !openWritable || !dirty;
-        }
-        if (editorDownloadLink instanceof HTMLAnchorElement) {
-            editorDownloadLink.dataset.downloadPath = openPath;
-            editorDownloadLink.href = buildDownloadHref(openPath);
-            editorDownloadLink.download = openPath.split("/").pop() || "file";
-        }
-        if (modeControls instanceof HTMLElement) {
-            modeControls.hidden = !markdownCapable;
-        }
-        if (editorSurface instanceof HTMLElement) {
-            editorSurface.dataset.editorKind = markdownCapable ? "markdown" : prose ? "prose" : "code";
-            editorSurface.dataset.editorMode = markdownCapable ? editorMode : "edit";
-        }
-        for (const btn of $$(panel, "button[data-editor-mode-btn]")) {
-            if (!(btn instanceof HTMLButtonElement)) continue;
-            const target = btn.dataset.editorModeBtn;
-            btn.setAttribute("aria-pressed", target === editorMode ? "true" : "false");
-        }
-        syncConflictBanner();
-    }
-
-    function syncConflictBanner() {
-        if (!(conflictBanner instanceof HTMLElement)) return;
-        if (conflict === null) {
-            conflictBanner.hidden = true;
-            if (conflictDiffPre instanceof HTMLElement) {
-                conflictDiffPre.hidden = true;
-                conflictDiffPre.textContent = "";
-            }
-            return;
-        }
-        conflictBanner.hidden = false;
-        const plural = conflict.conflictCount === 1 ? "conflict" : "conflicts";
-        the(conflictBanner, "editor-conflict-message",
-            `Updated by ${formatSourceLabel(conflict.source)} with ${conflict.conflictCount} overlapping ${plural}. Choose how to reconcile without losing your draft.`,
-        );
-    }
-
-    /** @param {string} message */
-    function setSyncStatus(message) {
-        the(panel, "editor-sync-status", message);
-    }
-
-    function scheduleMarkdownPreview() {
-        if (previewTimer !== null) {
-            clearTimeout(previewTimer);
-            previewTimer = null;
-        }
-        if (openPath === null || !isMarkdownFile(openPath, openMimetype)) return;
-        if (editorMode === "edit") return;
-        previewTimer = setTimeout(() => {
-            previewTimer = null;
-            void renderMarkdownPreview();
-        }, PREVIEW_DEBOUNCE_MS);
-    }
-
-    async function renderMarkdownPreview() {
-        if (openPath === null || !(editorPreview instanceof HTMLElement) || !isMarkdownFile(openPath, openMimetype)) {
-            return;
-        }
-        const seq = ++previewSeq;
-        const source = draftText;
-        const scope = `file-preview-${openPath.replace(/[^a-z0-9_-]+/giu, "-")}`;
-        try {
-            const renderMarkdown = await getMarkdown();
-            if (seq !== previewSeq || openPath === null || getContext().signal.aborted) return;
-            const fragment = renderMarkdown(source, scope);
-            editorPreview.replaceChildren(fragment);
-        } catch (error) {
-            if (seq !== previewSeq) return;
-            editorPreview.textContent = error instanceof Error ? error.message : String(error);
-        }
-    }
-
-    /** Expand every ancestor directory of a relative file path so it remains visible after refresh. @param {string} relPath */
+    /** @param {string} relPath */
     function expandAncestors(relPath) {
         const parts = relPath.split("/").filter(Boolean);
         let acc = "";
@@ -319,7 +148,7 @@ export function mountWorkspaceFilesPanel(panel, {
         }
     }
 
-    /** Expand a directory path and all of its ancestors. @param {string} dirPath */
+    /** @param {string} dirPath */
     function expandDirPath(dirPath) {
         const clean = dirPath.replace(/^\/+|\/+$/gu, "");
         if (clean === "") return;
@@ -331,7 +160,6 @@ export function mountWorkspaceFilesPanel(panel, {
         }
     }
 
-    /** Capture current DOM `<details open>` state before rebuilding the tree. */
     function snapshotExpandedDirs() {
         if (!(treeRoot instanceof HTMLElement)) return;
         for (const el of $$(treeRoot, "details[data-files-dir]")) {
@@ -478,248 +306,20 @@ export function mountWorkspaceFilesPanel(panel, {
         renderTreeNodes(treeRoot, tree);
     }
 
-    function hideInlineDialogs() {
-        if (newForm instanceof HTMLFormElement) newForm.hidden = true;
-        if (moveForm instanceof HTMLFormElement) moveForm.hidden = true;
-        if (deleteConfirm instanceof HTMLElement) deleteConfirm.hidden = true;
-        pendingDeletePath = null;
-        pendingDeleteRevision = null;
-        pendingMoveFrom = null;
-        pendingMoveRevision = null;
-    }
-
     /**
-     * @param {string} path
-     * @param {{ readonly force?: boolean }} [opts]
-     */
-    async function openFile(path, { force = false } = {}) {
-        const cleanPath = path.trim().replace(/^\/+/u, "");
-        if (!cleanPath) return;
-        if (openPath === cleanPath && !force) {
-            if (editorTextarea instanceof HTMLTextAreaElement) editorTextarea.focus();
-            return;
-        }
-        if (openPath !== null && openPath !== cleanPath && isDirty() && !force) {
-            setSyncStatus("Discard or save unsaved changes before opening another file, or click Revert first.");
-            return;
-        }
-        hideInlineDialogs();
-        const seq = ++openSeq;
-        try {
-            const raw = await invoke("workspace.files.read", { path: cleanPath });
-            if (seq !== openSeq || getContext().signal.aborted) return;
-            if (!isRecord(raw) || typeof raw.content !== "string") {
-                throw new Error("Unexpected response from workspace.files.read.");
-            }
-            const rev = parseRevision(raw.revision);
-            openPath = typeof raw.path === "string" ? raw.path : cleanPath;
-            openMimetype = typeof raw.mimetype === "string" ? raw.mimetype : "text/plain";
-            openWritable = raw.writable !== false;
-            baseText = raw.content;
-            baseRevision = rev;
-            draftText = raw.content;
-            conflict = null;
-            editorMode = isMarkdownFile(openPath, openMimetype) ? "split" : "edit";
-            if (editorTextarea instanceof HTMLTextAreaElement) {
-                editorTextarea.value = draftText;
-            }
-            setSyncStatus("");
-            syncViewMode();
-            syncEditorControls();
-            onFileChange?.(openPath);
-            if (isMarkdownFile(openPath, openMimetype)) {
-                void renderMarkdownPreview();
-            }
-            if (editorTextarea instanceof HTMLTextAreaElement) {
-                editorTextarea.focus();
-            }
-        } catch (error) {
-            if (seq !== openSeq || getContext().signal.aborted) return;
-            const { message, recovery } = await describeFailure(error);
-            setFeedback(false, message, recovery, "error");
-        }
-    }
-
-    function closeEditor() {
-        if (isDirty()) {
-            setSyncStatus("Discard or save unsaved changes before closing, or click Revert first.");
-            return;
-        }
-        openSeq += 1;
-        openPath = null;
-        baseText = "";
-        baseRevision = null;
-        draftText = "";
-        conflict = null;
-        setSyncStatus("");
-        syncViewMode();
-        onFileChange?.(null);
-        void refreshList(false);
-    }
-
-    /**
-     * Reconcile the open editor against the latest saved revision on the daemon using `node-diff3`.
-     * @param {string} source
-     */
-    async function reconcileOpenFile(source) {
-        if (openPath === null) return;
-        if (saving || syncInFlight) {
-            pendingSyncSource = source;
-            return;
-        }
-        syncInFlight = true;
-        const targetPath = openPath;
-        try {
-            const raw = await invoke("workspace.files.read", { path: targetPath });
-            if (getContext().signal.aborted || openPath !== targetPath || saving) {
-                if (saving) pendingSyncSource = source;
-                return;
-            }
-            if (!isRecord(raw) || typeof raw.content !== "string") return;
-            const latestRevision = parseRevision(raw.revision);
-            const latestText = raw.content;
-            if (latestRevision === null) return;
-
-            // Ignore self-echo of our own save (falling back to fingerprint for >2 MiB files where hash is null).
-            if (baseRevision !== null && revisionsEqual(latestRevision, baseRevision)) {
-                return;
-            }
-
-            if (draftText === baseText) {
-                // Clean buffer: silently advance base + draft while preserving cursor line.
-                const prevPos = editorTextarea instanceof HTMLTextAreaElement
-                    ? offsetToLineColumn(draftText, editorTextarea.selectionStart)
-                    : { line: 0, column: 0 };
-                baseText = latestText;
-                baseRevision = latestRevision;
-                draftText = latestText;
-                conflict = null;
-                if (editorTextarea instanceof HTMLTextAreaElement) {
-                    const prevScroll = editorTextarea.scrollTop;
-                    editorTextarea.value = latestText;
-                    const nextOff = lineColumnToOffset(latestText, prevPos.line, prevPos.column);
-                    editorTextarea.setSelectionRange(nextOff, nextOff);
-                    editorTextarea.scrollTop = prevScroll;
-                }
-                setSyncStatus(`Updated by ${formatSourceLabel(source)}.`);
-                syncEditorControls();
-                scheduleMarkdownPreview();
-                return;
-            }
-
-            const merged = mergeThreeWay(baseText, draftText, latestText);
-            if (merged.kind === "clean") {
-                const prevPos = editorTextarea instanceof HTMLTextAreaElement
-                    ? offsetToLineColumn(draftText, editorTextarea.selectionStart)
-                    : { line: 0, column: 0 };
-                const mappedLine = merged.mapCursorLine(prevPos.line);
-                baseText = latestText;
-                baseRevision = latestRevision;
-                draftText = merged.text;
-                conflict = null;
-                if (editorTextarea instanceof HTMLTextAreaElement) {
-                    const prevScroll = editorTextarea.scrollTop;
-                    editorTextarea.value = merged.text;
-                    const nextOff = lineColumnToOffset(merged.text, mappedLine, prevPos.column);
-                    editorTextarea.setSelectionRange(nextOff, nextOff);
-                    editorTextarea.scrollTop = prevScroll;
-                }
-                setSyncStatus(`Merged updates from ${formatSourceLabel(source)} — review and Save.`);
-                syncEditorControls();
-                scheduleMarkdownPreview();
-            } else {
-                conflict = {
-                    theirsText: latestText,
-                    theirsRevision: latestRevision,
-                    source,
-                    conflictCount: merged.conflictCount,
-                    markedText: merged.markedText,
-                    diffText: merged.diffText,
-                };
-                setSyncStatus(`Conflict with changes from ${formatSourceLabel(source)} — resolve above before saving.`);
-                syncEditorControls();
-            }
-        } catch (error) {
-            if (openPath !== targetPath || getContext().signal.aborted) return;
-            const status = isRecord(error) && typeof error.status === "number" ? error.status : 0;
-            const problemStatus = isRecord(error) && isRecord(error.data) && typeof error.data.status === "number"
-                ? error.data.status
-                : status;
-            if (problemStatus === 404) {
-                baseRevision = null;
-                setSyncStatus(`File was removed or untracked by ${formatSourceLabel(source)}. Save to recreate it.`);
-                syncEditorControls();
-            }
-        } finally {
-            syncInFlight = false;
-            if (pendingSyncSource !== "") {
-                const nextSource = pendingSyncSource;
-                pendingSyncSource = "";
-                void reconcileOpenFile(nextSource);
-            }
-        }
-    }
-
-    /** @param {{ readonly overrideExpectedRevision?: FileRevision | null }} [opts] */
-    async function saveOpenFile({ overrideExpectedRevision } = {}) {
-        if (openPath === null || saving || !openWritable) return;
-        saving = true;
-        syncEditorControls();
-        const targetPath = openPath;
-        const savedText = draftText;
-        const expectedRevision = overrideExpectedRevision !== undefined ? overrideExpectedRevision : baseRevision;
-        try {
-            const raw = await invoke("workspace.files.write", {
-                path: targetPath,
-                content: savedText,
-                ...(expectedRevision !== null ? { expectedRevision } : {}),
-            });
-            if (getContext().signal.aborted || openPath !== targetPath) return;
-            if (isRecord(raw)) {
-                const nextRev = parseRevision(raw.revision);
-                if (nextRev !== null) baseRevision = nextRev;
-                if (typeof raw.mimetype === "string") openMimetype = raw.mimetype;
-            }
-            baseText = savedText;
-            conflict = null;
-            setSyncStatus(draftText === savedText ? "Saved." : "Saved previous draft — new edits unsaved.");
-            setFeedback(false, `Saved ${targetPath}.`, "", "success");
-            syncEditorControls();
-            void refreshList(false);
-        } catch (error) {
-            const revConflict = extractRevisionConflict(error);
-            if (revConflict !== null) {
-                // Never auto-save on 412: pull latest and run the 3-way merge flow so user reviews.
-                saving = false;
-                pendingSyncSource = "";
-                syncEditorControls();
-                await reconcileOpenFile("client");
-                return;
-            }
-            const { message, recovery } = await describeFailure(error);
-            setFeedback(false, message, recovery, "error");
-        } finally {
-            saving = false;
-            syncEditorControls();
-            if (pendingSyncSource !== "") {
-                const nextSource = pendingSyncSource;
-                pendingSyncSource = "";
-                void reconcileOpenFile(nextSource);
-            }
-        }
-    }
-
-    /**
-     * Upload one or more local File objects via streaming `PUT /acp/:workspaceId/files`.
+     * Upload one or more local File objects via bounded `PUT /acp/:workspaceId/files`.
      * @param {FileList | readonly File[]} selectedFiles
      * @param {string} [targetPrefix]
      */
     async function uploadFiles(selectedFiles, targetPrefix = "") {
+        if (uploading) return;
         const list = [...selectedFiles];
         if (list.length === 0) return;
         const cleanPrefix = targetPrefix.trim().replace(/^\/+|\/+$/gu, "");
         const { workspaceId, signal } = getContext();
+        uploading = true;
         let uploadedCount = 0;
+        let settledFeedback = false;
         setFeedback(true, `Uploading ${list.length === 1 ? list[0].name : `${list.length} files`}…`, "", "info");
         try {
             for (const file of list) {
@@ -730,7 +330,7 @@ export function mountWorkspaceFilesPanel(panel, {
                 const url = workspaceFileUrl(workspaceId, destPath);
                 const sendPut = async () => {
                     const headers = await accessHeaders(signal);
-                    return fetch(url, {
+                    const fetched = await boundedFetch(url, {
                         method: "PUT",
                         credentials: "same-origin",
                         headers: {
@@ -739,34 +339,53 @@ export function mountWorkspaceFilesPanel(panel, {
                             "if-none-match": "*",
                         },
                         body: file,
-                        signal,
+                    }, {
+                        signals: [signal],
+                        openTimeoutMs: FILE_UPLOAD_TIMEOUT_MS,
                     });
+                    return fetched;
                 };
-                let res = await sendPut();
-                if (res.status === 401) {
-                    const rec = await recoverFromUnauthorized({ redirectOnDiscovery: false });
+                let fetched = await sendPut();
+                if (fetched.response.status === 401 && !signal.aborted) {
+                    fetched.cleanup();
+                    const rec = await recoverFromUnauthorized({ signal, redirectOnDiscovery: false });
                     if (rec.status === "refreshed") {
-                        res = await sendPut();
+                        fetched = await sendPut();
+                    } else {
+                        throw Object.assign(new Error("Sign-in required to upload files."), { status: 401 });
                     }
                 }
-                if (!res.ok) {
-                    let detail = `Upload failed (${res.status}) for ${destPath}.`;
-                    let recovery = "";
-                    try {
-                        const body = await res.json();
-                        if (isRecord(body)) {
-                            if (typeof body.detail === "string" && body.detail !== "") detail = body.detail;
-                            if (typeof body.recovery === "string") recovery = body.recovery;
+                const { response } = fetched;
+                try {
+                    if (!response.ok) {
+                        let detail = `Upload failed (${response.status}) for ${destPath}.`;
+                        let recovery = "";
+                        try {
+                            const body = await readBodyBounded(() => response.json(), {
+                                timeoutMs: UPLOAD_ERROR_BODY_TIMEOUT_MS,
+                                signals: [signal],
+                            });
+                            if (isRecord(body)) {
+                                if (typeof body.detail === "string" && body.detail !== "") detail = body.detail;
+                                if (typeof body.recovery === "string") recovery = body.recovery;
+                            }
+                        } catch {
+                            // Keep status summary when body is not JSON.
                         }
-                    } catch {
-                        // Keep status summary when body is not JSON.
+                        if (response.status === 412 && recovery === "") {
+                            recovery = "Rename the file before uploading or replace it after removing the existing copy.";
+                        }
+                        setFeedback(false, detail, recovery, "error");
+                        settledFeedback = true;
+                        if (uploadedCount > 0) await refreshList(false);
+                        return;
                     }
-                    if (res.status === 412 && recovery === "") {
-                        recovery = "Rename the file before uploading or replace it after removing the existing copy.";
-                    }
-                    setFeedback(false, detail, recovery, "error");
-                    if (uploadedCount > 0) await refreshList(false);
-                    return;
+                    await readBodyBounded(() => response.arrayBuffer(), {
+                        timeoutMs: UPLOAD_ERROR_BODY_TIMEOUT_MS,
+                        signals: [signal],
+                    }).catch(() => {});
+                } finally {
+                    fetched.cleanup();
                 }
                 uploadedCount += 1;
             }
@@ -777,16 +396,24 @@ export function mountWorkspaceFilesPanel(panel, {
                 "",
                 "success",
             );
+            settledFeedback = true;
             await refreshList(false);
         } catch (error) {
             const { message, recovery } = await describeFailure(error);
             setFeedback(false, signal.aborted ? "Upload cancelled." : message, recovery, "error");
+            settledFeedback = true;
+        } finally {
+            uploading = false;
+            if (!settledFeedback) {
+                setFeedback(false, "", "", "idle");
+            }
         }
     }
 
     /** @param {boolean} [openInitial] */
     async function refreshList(openInitial = false) {
         const ctx = getContext();
+        const seq = ++refreshSeq;
         if (ctx.workspaceId <= 0 || ctx.hasProjectRoot === false) {
             projectRootKind = "headless";
             files = [];
@@ -801,7 +428,7 @@ export function mountWorkspaceFilesPanel(panel, {
             let resolvedKind = "project";
             for (let page = 0; page < MAX_FILES_PAGES; page += 1) {
                 const raw = await invoke("workspace.files.list", { limit: FILES_PAGE_LIMIT, offset });
-                if (ctx.signal.aborted) return;
+                if (seq !== refreshSeq || ctx.signal.aborted) return;
                 if (!isRecord(raw)) return;
                 if (raw.projectRootKind === "headless") {
                     resolvedKind = "headless";
@@ -819,16 +446,17 @@ export function mountWorkspaceFilesPanel(panel, {
                     break;
                 }
             }
+            if (seq !== refreshSeq || ctx.signal.aborted) return;
             projectRootKind = resolvedKind;
             files = collected;
             renderFileBrowser();
             if (openInitial && pendingInitialFile !== "" && projectRootKind === "project") {
                 const target = pendingInitialFile;
                 pendingInitialFile = "";
-                await openFile(target);
+                await editor.openFile(target);
             }
         } catch (error) {
-            if (ctx.signal.aborted) return;
+            if (seq !== refreshSeq || ctx.signal.aborted) return;
             const { message, recovery } = await describeFailure(error);
             setFeedback(false, message, recovery, "error");
         }
@@ -849,7 +477,18 @@ export function mountWorkspaceFilesPanel(panel, {
         }
     }
 
-    // ─── Event Delegation (100% OTM) ───
+    /** @param {Element} anchor */
+    function refreshDownloadAnchorToken(anchor) {
+        if (!(anchor instanceof HTMLAnchorElement)) return;
+        const dlPath = anchor.dataset.downloadPath ?? editor.getOpenPath() ?? "";
+        if (!dlPath || !hasActiveOidcGrant()) return;
+        void ensureValidAccessToken()
+            .then((token) => {
+                if (token !== null) anchor.href = buildDownloadHref(dlPath, token);
+            })
+            .catch(() => {});
+    }
+
     const offs = [
         on(panel, "input", "input[data-files-filter]", (_event, input) => {
             if (!(input instanceof HTMLInputElement)) return;
@@ -930,20 +569,10 @@ export function mountWorkspaceFilesPanel(panel, {
             hideInlineDialogs();
         }),
         on(panel, "pointerdown", "a[data-file-download], a[data-file-editor-download]", (_event, anchor) => {
-            if (!(anchor instanceof HTMLAnchorElement)) return;
-            const dlPath = anchor.dataset.downloadPath ?? openPath ?? "";
-            if (!dlPath || !hasActiveOidcGrant()) return;
-            void ensureValidAccessToken().then((token) => {
-                if (token !== null) anchor.href = buildDownloadHref(dlPath, token);
-            });
+            refreshDownloadAnchorToken(anchor);
         }),
         on(panel, "focusin", "a[data-file-download], a[data-file-editor-download]", (_event, anchor) => {
-            if (!(anchor instanceof HTMLAnchorElement)) return;
-            const dlPath = anchor.dataset.downloadPath ?? openPath ?? "";
-            if (!dlPath || !hasActiveOidcGrant()) return;
-            void ensureValidAccessToken().then((token) => {
-                if (token !== null) anchor.href = buildDownloadHref(dlPath, token);
-            });
+            refreshDownloadAnchorToken(anchor);
         }),
         on(panel, "submit", "form[data-files-new-form]", (event, form) => {
             event.preventDefault();
@@ -961,14 +590,14 @@ export function mountWorkspaceFilesPanel(panel, {
                 const finalPath = isRecord(created) && typeof created.path === "string" ? created.path : rawPath;
                 expandAncestors(finalPath);
                 await refreshList(false);
-                await openFile(finalPath, { force: true });
+                await editor.openFile(finalPath, { force: true });
                 return `Created ${finalPath}.`;
             });
         }),
         on(panel, "click", "[data-file-open]", (_event, btn) => {
             if (!(btn instanceof HTMLButtonElement)) return;
             const path = btn.dataset.fileOpen;
-            if (path) void openFile(path);
+            if (path) void editor.openFile(path);
         }),
         on(panel, "click", "[data-file-move]", (_event, btn) => {
             if (!(btn instanceof HTMLButtonElement)) return;
@@ -1059,122 +688,46 @@ export function mountWorkspaceFilesPanel(panel, {
                 return `Deleted ${path}${reclaimed}.`;
             });
         }),
-        // Editor controls
-        on(panel, "click", "[data-file-back]", () => {
-            closeEditor();
-        }),
-        on(panel, "input", "textarea[data-file-editor]", (_event, el) => {
-            if (!(el instanceof HTMLTextAreaElement)) return;
-            draftText = el.value;
-            syncEditorControls();
-            scheduleMarkdownPreview();
-        }),
-        on(panel, "keydown", "textarea[data-file-editor]", (event) => {
-            if (!(event instanceof KeyboardEvent)) return;
-            if ((event.metaKey !== event.ctrlKey) && !event.altKey && event.key.toLowerCase() === "s") {
-                event.preventDefault();
-                void saveOpenFile();
-            }
-        }),
-        on(panel, "click", "[data-file-save]", () => {
-            void saveOpenFile();
-        }),
-        on(panel, "click", "[data-file-revert]", () => {
-            if (openPath === null) return;
-            draftText = baseText;
-            conflict = null;
-            if (editorTextarea instanceof HTMLTextAreaElement) {
-                editorTextarea.value = draftText;
-            }
-            setSyncStatus("Reverted unsaved changes.");
-            syncEditorControls();
-            scheduleMarkdownPreview();
-        }),
-        on(panel, "click", "[data-editor-mode-btn]", (_event, btn) => {
-            if (!(btn instanceof HTMLButtonElement)) return;
-            const next = btn.dataset.editorModeBtn;
-            if (next === "edit" || next === "split" || next === "preview") {
-                editorMode = next;
-                syncEditorControls();
-                if (next !== "edit") void renderMarkdownPreview();
-            }
-        }),
-        on(panel, "click", "[data-conflict-action]", (_event, btn) => {
-            if (!(btn instanceof HTMLButtonElement) || conflict === null) return;
-            const action = btn.dataset.conflictAction;
-            const current = conflict;
-            if (action === "markers") {
-                draftText = current.markedText;
-                baseText = current.theirsText;
-                baseRevision = current.theirsRevision;
-                conflict = null;
-                if (editorTextarea instanceof HTMLTextAreaElement) {
-                    editorTextarea.value = draftText;
-                    editorTextarea.focus();
-                }
-                setSyncStatus("Inserted conflict markers — resolve in-place and Save.");
-                syncEditorControls();
-                scheduleMarkdownPreview();
-            } else if (action === "diff") {
-                if (conflictDiffPre instanceof HTMLElement) {
-                    const show = conflictDiffPre.hidden;
-                    conflictDiffPre.textContent = current.diffText;
-                    conflictDiffPre.hidden = !show;
-                }
-            } else if (action === "keep-mine") {
-                conflict = null;
-                syncEditorControls();
-                void saveOpenFile({ overrideExpectedRevision: current.theirsRevision });
-            } else if (action === "load-latest") {
-                baseText = current.theirsText;
-                baseRevision = current.theirsRevision;
-                draftText = current.theirsText;
-                conflict = null;
-                if (editorTextarea instanceof HTMLTextAreaElement) {
-                    editorTextarea.value = draftText;
-                }
-                setSyncStatus("Loaded latest revision.");
-                syncEditorControls();
-                scheduleMarkdownPreview();
-            }
-        }),
     ];
 
     return {
-        /** Initial/subsequent refresh of project files. */
+        isDirty: editor.isDirty,
+        confirmDiscardIfDirty: editor.confirmDiscardIfDirty,
         async load(isInitial = false) {
             await refreshList(isInitial);
+            if (!isInitial && editor.getOpenPath() !== null) {
+                await editor.reconcileOpenFile("client");
+            }
         },
-        /** Open a specific project file path inside the editor. @param {string} path */
+        /** @param {string} path */
         openFile(path) {
             if (projectRootKind === "loading") {
                 pendingInitialFile = path;
                 return;
             }
-            void openFile(path);
+            void editor.openFile(path);
         },
-        /** Close the active file editor back to the file tree when clean. */
         closeFile() {
             pendingInitialFile = "";
-            if (openPath !== null) closeEditor();
+            if (editor.getOpenPath() !== null) {
+                editor.closeEditor();
+            }
         },
-        /** Handle live Watch SSE `workspace/file-changed` notifications. @param {unknown} raw */
+        /** @param {unknown} raw */
         handleFileChanged(raw) {
             if (!isRecord(raw)) return;
             const paths = Array.isArray(raw.paths) ? raw.paths.filter((p) => typeof p === "string") : [];
             const source = typeof raw.source === "string" ? raw.source : "client";
+            const openPath = editor.getOpenPath();
             if (openPath !== null && paths.includes(openPath)) {
-                void reconcileOpenFile(source);
+                void editor.reconcileOpenFile(source);
             }
             if (openPath === null) {
                 void refreshList(false);
             }
         },
         dispose() {
-            if (previewTimer !== null) {
-                clearTimeout(previewTimer);
-                previewTimer = null;
-            }
+            editor.dispose();
             for (const off of offs) off();
         },
     };

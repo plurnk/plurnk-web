@@ -10,6 +10,7 @@ import { brotliDecompressSync, gunzipSync } from "node:zlib";
 import { build } from "vite";
 import { chromium } from "playwright";
 import Documents from "../src/documents.js";
+import { createAcpServerFixture } from "./acp-server-fixture.js";
 import browserDiagnostics from "./browser-diagnostics.js";
 import { buildPreseededSessionDocument } from "./conversation-fixture.js";
 
@@ -337,56 +338,16 @@ test("{§web-page-shell} /acp initialize _meta.plurnk.surfaces renders header la
     const documents = new Documents(rawTemplate);
     const helpHtml = documents.settings("help");
 
-    /** @type {Map<string, { res: import("node:http").ServerResponse | null, queue: string[] }>} */
-    const sse = new Map();
-    const server = createServer(async (req, res) => {
+    const acpFixture = createAcpServerFixture({
+        serviceVersion: "10.0.1",
+        surfaces: [{ id: "xr", path: "/xr/", label: "Watch room", glyph: "🥽" }],
+        defaultWorkspaces: [],
+        defaultSessions: [],
+    });
+    const server = createServer((req, res) => {
         const url = new URL(req.url ?? "/", "http://127.0.0.1");
         if (url.pathname === "/acp") {
-            if (req.method === "GET") {
-                const connId = String(req.headers["acp-connection-id"] ?? "");
-                res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" });
-                res.write(":\n\n");
-                const entry = sse.get(connId) ?? { res: null, queue: [] };
-                entry.res = res;
-                sse.set(connId, entry);
-                for (const frame of entry.queue.splice(0)) res.write(frame);
-                return;
-            }
-            if (req.method === "DELETE") {
-                res.writeHead(202).end();
-                return;
-            }
-            const chunks = [];
-            for await (const chunk of req) chunks.push(chunk);
-            const rpc = JSON.parse(Buffer.concat(chunks).toString("utf8"));
-            if (rpc.method === "initialize") {
-                res.writeHead(200, { "content-type": "application/json", "acp-connection-id": "c1" });
-                res.end(JSON.stringify({
-                    jsonrpc: "2.0",
-                    id: rpc.id,
-                    result: {
-                        protocolVersion: 2,
-                        capabilities: {},
-                        info: { name: "@plurnk/plurnk-service", version: "10.0.1" },
-                        _meta: {
-                            plurnk: {
-                                surfaces: [{ id: "xr", path: "/xr/", label: "Watch room", glyph: "🥽" }],
-                            },
-                        },
-                    },
-                }));
-                return;
-            }
-            res.writeHead(202).end();
-            const connId = String(req.headers["acp-connection-id"] ?? "c1");
-            const payload = rpc.method === "_plurnk/action" && rpc.params?.kind === "workspace.list"
-                ? { ok: true, result: { workspaces: [] } }
-                : {};
-            const frame = `data: ${JSON.stringify({ jsonrpc: "2.0", id: rpc.id, result: payload })}\n\n`;
-            const entry = sse.get(connId) ?? { res: null, queue: [] };
-            sse.set(connId, entry);
-            if (entry.res) entry.res.write(frame);
-            else entry.queue.push(frame);
+            acpFixture.handleHttp(req, res);
             return;
         }
         if (url.pathname === "/settings/help") {
@@ -404,10 +365,13 @@ test("{§web-page-shell} /acp initialize _meta.plurnk.surfaces renders header la
     });
     server.listen(0, "127.0.0.1");
     await once(server, "listening");
-    t.after(() => new Promise((resolve) => {
-        server.closeAllConnections();
-        server.close(resolve);
-    }));
+    t.after(async () => {
+        await acpFixture.close();
+        await new Promise((resolve) => {
+            server.closeAllConnections();
+            server.close(resolve);
+        });
+    });
     const base = `http://127.0.0.1:${/** @type {import("node:net").AddressInfo} */ (server.address()).port}`;
 
     const browser = await chromium.launch();

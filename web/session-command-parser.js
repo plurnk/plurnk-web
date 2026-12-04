@@ -25,8 +25,8 @@ export function extractOpenPaths(promptText, projectRoot) {
     const seen = new Set();
     /** @type {string[]} */
     const paths = [];
-    for (const match of promptText.matchAll(/(?:^|\s)@([^\s]+)/gu)) {
-        const raw = (match[1] ?? "").replace(/[.,;:!?)]+$/u, "");
+    for (const match of promptText.matchAll(/(?<=^|[\s([{"'])@([^\s"']+)/gu)) {
+        const raw = (match[1] ?? "").replace(/[.,;:!?)\]}]+$/u, "");
         if (!raw || raw.startsWith("/") || raw.includes(":")) continue;
         const segments = raw.split("/");
         if (segments.some((seg) => seg === "" || seg === "." || seg === "..")) continue;

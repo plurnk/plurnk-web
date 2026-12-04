@@ -34,10 +34,13 @@ Keep Vite out of runtime dependencies. Generated assets are packed, not committe
 
 Commit, then run `npm run test:candidate -- <packed-platform-directory>` with published or
 candidate platform and terminal client archives. It gates the committed HEAD in a throwaway
-clone: `npm ci` from the lockfile, the archives installed beside it without saving, then
-`npm test`, including a packed installation on an isolated daemon. The checkout, which may be
-served by an operator's development workflow, is only read; a failed gate leaves its clone
-for diagnosis and names it.
+clone: `npm ci` from the lockfile, the archives installed beside it without saving, `npm test`
+(`build`, `test:lint`, `test:unit`), `npm run test:intg` (browser integration journeys against
+isolated real `@plurnk/plurnk-service` daemons), and `npm run test:installation` (packed module
+and PTY installation verification). While iterating locally alongside `../plurnk-service` (or
+`PLURNK_SERVICE_CHECKOUT`), `npm run test:intg` boots real daemons directly against this checkout.
+The checkout, which may be served by an operator's development workflow, is only read; a failed
+gate leaves its clone for diagnosis and names it.
 Commit verified changes using Conventional Commits (`<type>(<scope>): <description> (#N)` or
 `<type>: <description> (#N)`) with the registered agent as author and the operator as
 signed committer, then push to the canonical forge. No automatic publication.

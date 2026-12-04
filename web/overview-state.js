@@ -434,13 +434,18 @@ export function createOverviewStore() {
             targetWorkspaces,
             2,
             async (ws) => {
-                const res = await managementAction(
-                    "workspace.sessions",
-                    { workspaceId: ws.id, includeArchived: true },
-                    "",
-                    signal,
-                    { workspaceId: ws.id },
-                ).catch(() => null);
+                let res = null;
+                try {
+                    res = await managementAction(
+                        "workspace.sessions",
+                        { workspaceId: ws.id, includeArchived: true },
+                        "",
+                        signal,
+                        { workspaceId: ws.id },
+                    );
+                } catch (error) {
+                    if (Reflect.get(Object(error), "status") !== 404) throw error;
+                }
                 const rows = isRecord(res) && Array.isArray(res.sessions) ? res.sessions : [];
                 return { ws, rows };
             },

@@ -217,7 +217,10 @@ test("{§web-directory-addresses} native links round-trip through production, Vi
         if (directory) respond(res, render(compiled, directory));
         else assets(req, res);
     });
-    t.after(() => new Promise((resolve, reject) => production.close((error) => error ? reject(error) : resolve())));
+    t.after(() => new Promise((resolve, reject) => {
+        production.close((error) => error ? reject(error) : resolve());
+        production.closeAllConnections();
+    }));
     production.listen(0, "127.0.0.1");
     await once(production, "listening");
 
@@ -245,7 +248,12 @@ test("{§web-directory-addresses} native links round-trip through production, Vi
     t.after(() => development.close());
     await development.listen();
     const built = await preview({ configFile, logLevel: "error", preview: { port: 0 }, plugins: [fixtures] });
-    t.after(() => new Promise((resolve, reject) => built.httpServer.close((error) => error ? reject(error) : resolve())));
+    t.after(() => new Promise((resolve, reject) => {
+        built.httpServer.close((error) => error ? reject(error) : resolve());
+        if ("closeAllConnections" in built.httpServer) {
+            built.httpServer.closeAllConnections();
+        }
+    }));
     const browser = await chromium.launch();
     t.after(() => browser.close());
 

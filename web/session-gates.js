@@ -246,15 +246,22 @@ export class SessionGateBook {
     heldIds = undefined;
     /** @type {ReturnType<typeof setTimeout> | undefined} */
     coalesceTimer = undefined;
-    /** @type {(() => void) | undefined} */
-    onSettled = undefined;
+    /** @type {Set<() => void>} */
+    settledWaiters = new Set();
+
+    flushSettled() {
+        for (const waiter of [...this.settledWaiters]) {
+            waiter();
+        }
+        this.settledWaiters.clear();
+    }
 
     reset() {
         if (this.coalesceTimer !== undefined) {
             clearTimeout(this.coalesceTimer);
             this.coalesceTimer = undefined;
         }
-        this.onSettled = undefined;
+        this.flushSettled();
         this.heldIds = undefined;
         for (const [, entry] of this.resolvers) {
             entry.reject(new DOMException("The operation was aborted.", "AbortError"));

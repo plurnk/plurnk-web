@@ -6,7 +6,7 @@
 
 ### Patch Changes
 
-- Preserve in-place BFCache `pagehide`/`pageshow` recovery in `workspace-workbench` and sequence `DELETE /acp` ahead of SSE abort in `session-transport` (`#214`).
+- Enforce bounded deadlines across HTTP/SSE/WebSocket/OIDC/Mermaid boundaries (`deadline`, `page-lifetime`, `acp-http`), decouple single-flight OIDC refresh from individual caller aborts, decompose browser settings/files/MCP/provider controllers, eliminate mock `/acp` test harnesses in favor of official `AcpServer` unit fixtures and a 14-suite real-daemon `test:intg` tier, and harden BFCache/unload connection teardown (`#214`).
 
 ## 6.0.2
 
