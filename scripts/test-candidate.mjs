@@ -89,7 +89,7 @@ try {
         maxBuffer: 16 * 1024 * 1024,
         timeout: 60_000,
     });
-    const [packedWeb] = JSON.parse(packStdout);
+    const [packedWeb] = Object.values(JSON.parse(packStdout));
     if (!packedWeb?.filename) throw new Error("Failed to pack @plurnk/plurnk-web candidate tarball.");
     await writeFile(join(consumerDir, "package.json"), JSON.stringify({
         name: "web-candidate-intg-consumer",
