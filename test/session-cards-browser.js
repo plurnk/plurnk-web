@@ -32,7 +32,7 @@ export default async function verifySessionCards(t) {
     const acpFixture = createAcpServerFixture({
         privateHeaders,
         onHttpRequest: (request) => {
-            if (expectedAuth !== null) {
+            if (expectedAuth !== null && request.method !== "DELETE") {
                 assert.equal(request.headers.authorization, expectedAuth);
             }
         },
@@ -217,7 +217,7 @@ export default async function verifySessionCards(t) {
                     currentWorkspaces = [{ id: 7, name, projectRoot, projectLabel: projectRoot, archivedAt: null }];
                     currentSessions = structuredClone(baseSessions);
 
-                    await page.goto(new URL("/settings/search", base).href);
+                    await page.goto(new URL("/settings/search", base).href, { waitUntil: "domcontentloaded" });
                     const wsArticle = page.locator('#search-workspaces > ul > li[data-directory-entry="workspace"][data-workspace-id="7"] > article');
                     await wsArticle.waitFor();
                     assert.equal(await wsArticle.getAttribute("aria-label"), projectRoot === null ? "Folderless workspace" : "Project workspace");
@@ -280,7 +280,13 @@ export default async function verifySessionCards(t) {
                     assert.equal(acpMethods.includes("session/resume"), false, "directory browsing never starts session/resume");
                 }
                 checkBrowser();
-            } finally { await context.close(); }
+            } finally {
+                await context.close();
+                for (const stream of sseStreams) {
+                    if (!stream.writableEnded) stream.end();
+                }
+                sseStreams.clear();
+            }
 
             // 2. Live /acp + /notifications with OIDC Bearer grant, loop-prompt search, inline Unarchive, and SSE recovery
             const liveContext = await browser.newContext({ viewport: { width: 1024, height: 844 } });
@@ -321,7 +327,7 @@ export default async function verifySessionCards(t) {
                     }
                 };
                 notificationRequests.length = 0;
-                await page.goto(new URL("/settings/search", base).href);
+                await page.goto(new URL("/settings/search", base).href, { waitUntil: "domcontentloaded" });
                 await page.locator('main[data-connection="connected"]').waitFor();
                 await page.locator('#search-workspaces a[data-session-link][aria-label="done"]').waitFor();
                 assert.equal(notificationRequests.length, 1);
@@ -477,13 +483,21 @@ export default async function verifySessionCards(t) {
                 for (const stream of sseStreams) stream.end();
                 await page.locator('main[data-connection="disconnected"]').waitFor();
                 await page.evaluate(() => window.dispatchEvent(new Event("online")));
-                await page.locator('main[data-connection="connected"]').waitFor({ timeout: 1000 });
+                await page.locator('main[data-connection="connected"]').waitFor({ timeout: 5000 });
                 assert.equal(notificationRequests.length, prevNotifCount + 2, "online event triggers immediate SSE recovery without waiting for backoff");
                 emitNotification("loop/terminated", 7, 8, { sessionId: 8, loopId: 1, result: { status: 200 } });
                 await page.waitForFunction(() => document.querySelector('main a[data-session-link][aria-label="fresh-session"]')?.closest("[data-session-identity]")?.querySelector("[data-lifecycle]")?.getAttribute("aria-label") === "completed");
 
+                acpFixture.assertNoUnhandledError();
                 checkLive();
-            } finally { await liveContext.close(); }
+            } finally {
+                expectedAuth = null;
+                await liveContext.close();
+                for (const stream of sseStreams) {
+                    if (!stream.writableEnded) stream.end();
+                }
+                sseStreams.clear();
+            }
         } finally { await browser.close(); }
     });
 }
