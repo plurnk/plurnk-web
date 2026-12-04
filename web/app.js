@@ -133,6 +133,15 @@ on.target(window, "keydown", (rawEvent) => {
     location.assign(resolveSearchHref());
 });
 
+/** @param {() => void} start */
+function afterDocumentLoad(start) {
+    if (document.readyState === "complete") {
+        start();
+        return;
+    }
+    on.target(window, "load", () => { start(); }, { once: true });
+}
+
 if (main instanceof HTMLElement && isArrivalHome) {
     const { default: resolveArrival } = await import("./arrival.js");
     await resolveArrival(main);
@@ -153,12 +162,19 @@ if (main instanceof HTMLElement && isArrivalHome) {
     const tabs = $("#workspace-tabs");
     if (status instanceof HTMLElement) {
         const { default: observeSession } = await import("./session.js");
-        observeSession(status);
+        afterDocumentLoad(() => { observeSession(status); });
     } else if (tabs instanceof HTMLElement) {
         const { default: observeWorkspaceWorkbench } = await import("./workspace-workbench.js");
-        await observeWorkspaceWorkbench(tabs);
+        afterDocumentLoad(() => { void observeWorkspaceWorkbench(tabs); });
     }
 } else if (main instanceof HTMLElement && page === "settings") {
+    const queryParams = new URLSearchParams(location.search);
+    const activeSection = $(main, "#workspace-settings")?.getAttribute("data-active-section") || main.dataset.settingsSection || "search";
+    const tracksInitialLoad = !(activeSection === "search" && (queryParams.get("workspace") ?? main.dataset.workspaceName ?? "") === "");
+    const settingsArticle = $(main, "#workspace-settings");
+    if (tracksInitialLoad && settingsArticle instanceof HTMLElement) {
+        the(settingsArticle, "ws-settings-loading", "true");
+    }
     const { default: observeWorkspaceSettings } = await import("./workspace-settings.js");
-    await observeWorkspaceSettings(main);
+    afterDocumentLoad(() => { void observeWorkspaceSettings(main); });
 }

@@ -777,7 +777,7 @@ export async function createWorkspaceSettingsController(article, getContext, {
                 dirtyWhileBusy = true;
                 return;
             }
-            void refreshActiveSection(false);
+            void refreshActiveSection(false, true);
         },
         /** {§web-workspace-files} Deliver live Watch `workspace/file-changed` notifications to the Files panel. @param {unknown} payload */
         notifyFileChanged(payload) {
