@@ -1,5 +1,14 @@
 # @plurnk/plurnk-web
 
+## 6.1.0
+
+> Bare `#N` issue citations reference our development forge rather than GitHub issues; open bug reports and questions on [GitHub issues](https://github.com/plurnk/plurnk-web/issues).
+
+### Minor Changes
+
+- Converge Watch `/notifications` SSE parsing, permission/question gate settlement, `$<skill>` prompt block parsing, and settings controllers onto `@plurnk/plurnk-acp` `^5.2.0` and `@plurnk/plurnk-contracts` `^12.1.0`, decomposing workspace settings and workbench modules into focused collaborators (`#210`, `#219`).
+- Suspend active `/notifications` Watch SSE and `/acp` pools prior to programmatic cross-document navigation (`navigateTo`) so WebKit never emits teardown `fetch` rejections during rapid settings navigation (`#220`), and unify `deps-waivers.json`, version-range grammar, and `@plurnk/plurnk-meta` `^4.2.0` policy checks (`#218`).
+
 ## 6.0.6
 
 > Bare `#N` issue citations reference our development forge rather than GitHub issues; open bug reports and questions on [GitHub issues](https://github.com/plurnk/plurnk-web/issues).
