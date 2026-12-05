@@ -5,7 +5,7 @@ import describeFailure from "./failure.js";
 import managementAction from "./management-action.js";
 import { createOverviewRenderer } from "./overview-render.js";
 import { createOverviewStore, isRecord } from "./overview-state.js";
-import { isPageDeparture, onPageResume, onPageSuspend } from "./page-lifetime.js";
+import { isPageDeparture, navigateTo, onPageResume, onPageSuspend } from "./page-lifetime.js";
 import { subscribeWorkspaceNotifications } from "./workspace-notifications.js";
 
 /**
@@ -186,7 +186,7 @@ export default function observeOverview(panel, {
                         resources.signal,
                         { workspace: wsName, ...(wsEntry ? { workspaceId: wsEntry.id } : {}) },
                     );
-                    location.assign(directoryPath({ kind: "workspace", workspace: wsName }) ?? "/settings/search");
+                    navigateTo(directoryPath({ kind: "workspace", workspace: wsName }) ?? "/settings/search");
                     return;
                 }
                 if (kind === "session" && sessName && wsEntry) {
@@ -205,7 +205,7 @@ export default function observeOverview(panel, {
                         `${wsEntry.id}#${sessName}`,
                         resources.signal,
                     );
-                    location.assign(directoryPath({ kind: "session", workspace: wsName, session: sessName }) ?? "/settings/search");
+                    navigateTo(directoryPath({ kind: "session", workspace: wsName, session: sessName }) ?? "/settings/search");
                 }
             } catch (error) {
                 if (resources.signal.aborted || isPageDeparture(error)) return;

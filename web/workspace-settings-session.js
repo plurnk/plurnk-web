@@ -1,6 +1,7 @@
 import { $, $$, on, the } from "on_the_money";
 import { directoryPath } from "../src/directory-addresses.js";
 import managementAction from "./management-action.js";
+import { navigateTo } from "./page-lifetime.js";
 import { orderByReply } from "./session-selection.js";
 import { isRecord } from "./session-translator.js";
 import { mountCollectionBar } from "./workspace-collection.js";
@@ -325,7 +326,7 @@ export function mountWorkspaceAndSessionSettings(article, {
             const dest = freshName
                 ? directoryPath({ kind: "session", workspace: ctx.workspaceName, session: freshName })
                 : directoryPath({ kind: "workspace", workspace: ctx.workspaceName });
-            location.assign(dest ?? "/");
+            navigateTo(dest ?? "/");
             return freshName ? `Created #${freshName}.` : "Session created.";
         });
     });
@@ -391,11 +392,11 @@ export function mountWorkspaceAndSessionSettings(article, {
             if (remaining.length > 0) {
                 const nextPath = directoryPath({ kind: "session", workspace: ctx.workspaceName, session: remaining[0].name });
                 if (nextPath !== null) {
-                    location.assign(nextPath);
+                    navigateTo(nextPath);
                     return "Session archived.";
                 }
             }
-            location.assign(directoryPath({ kind: "workspace", workspace: ctx.workspaceName }) ?? "/");
+            navigateTo(directoryPath({ kind: "workspace", workspace: ctx.workspaceName }) ?? "/");
             return "Session archived.";
         });
     });
@@ -409,7 +410,7 @@ export function mountWorkspaceAndSessionSettings(article, {
             if (article.dataset.workspaceArchived === "true") {
                 await invoke("workspace.archive", { workspaceId: ctx.workspaceId, archived: false });
             }
-            location.assign(directoryPath({ kind: "session", workspace: ctx.workspaceName, session: ctx.sessionName }) ?? "/settings/search");
+            navigateTo(directoryPath({ kind: "session", workspace: ctx.workspaceName, session: ctx.sessionName }) ?? "/settings/search");
             return "Session unarchived.";
         });
     });
@@ -466,7 +467,7 @@ export function mountWorkspaceAndSessionSettings(article, {
                 }
                 const dest = directoryPath({ kind: "session", workspace: ctx.workspaceName, session: forkedName });
                 if (dest !== null) {
-                    location.assign(dest);
+                    navigateTo(dest);
                     return `Forked #${forkedName}.`;
                 }
             }

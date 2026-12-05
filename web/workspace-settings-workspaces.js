@@ -3,6 +3,7 @@ import { assertWorkspaceName } from "@plurnk/plurnk-contracts";
 import { directoryPath } from "../src/directory-addresses.js";
 import { daemonPolicy, recordStorageSummary } from "./endpoints.js";
 import managementAction from "./management-action.js";
+import { navigateTo } from "./page-lifetime.js";
 import { isRecord } from "./session-translator.js";
 import {
     formatBytes,
@@ -276,7 +277,7 @@ export function mountWorkspacesSettingsController(article, {
                 ? directoryPath({ kind: "session", workspace: resolvedName, session: ctx.sessionName })
                 : directoryPath({ kind: "workspace", workspace: resolvedName });
             if (dest === null) throw new Error("The daemon returned a workspace name without a directory address.");
-            location.assign(dest);
+            navigateTo(dest);
             return `Renamed workspace to ${resolvedName}.`;
         });
     });
@@ -286,7 +287,7 @@ export function mountWorkspacesSettingsController(article, {
         void runMutation(async () => {
             const ctx = getContext();
             await invoke("workspace.archive", { workspaceId: ctx.workspaceId, archived: true });
-            location.assign("/");
+            navigateTo("/");
             return "Workspace archived.";
         });
     });
@@ -296,7 +297,7 @@ export function mountWorkspacesSettingsController(article, {
         void runMutation(async () => {
             const ctx = getContext();
             await invoke("workspace.archive", { workspaceId: ctx.workspaceId, archived: false });
-            location.assign(directoryPath({ kind: "workspace", workspace: ctx.workspaceName }) ?? "/settings/search");
+            navigateTo(directoryPath({ kind: "workspace", workspace: ctx.workspaceName }) ?? "/settings/search");
             return "Workspace unarchived.";
         });
     });
@@ -327,7 +328,7 @@ export function mountWorkspacesSettingsController(article, {
             const reclaimed = isRecord(res) && typeof res.reclaimedBytes === "number" && res.reclaimedBytes > 0
                 ? ` (${formatBytes(res.reclaimedBytes)} reclaimed)`
                 : "";
-            location.assign("/settings/service");
+            navigateTo("/settings/service");
             return `Deleted ${ctx.workspaceName}${reclaimed}.`;
         });
     });
@@ -351,7 +352,7 @@ export function mountWorkspacesSettingsController(article, {
                     ? ` (${formatBytes(res.reclaimedBytes)} reclaimed)`
                     : "";
                 if (wsName === getContext().workspaceName) {
-                    location.assign("/settings/service");
+                    navigateTo("/settings/service");
                     return `Deleted ${wsName}${reclaimed}.`;
                 }
                 await refreshWorkspacesSection();

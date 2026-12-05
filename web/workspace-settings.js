@@ -4,7 +4,7 @@ import { createDeadline } from "./deadline.js";
 import { daemonPolicy, onDaemonPolicy, serviceVersion } from "./endpoints.js";
 import describeFailure from "./failure.js";
 import managementAction from "./management-action.js";
-import { isPageDeparture } from "./page-lifetime.js";
+import { isPageDeparture, isPageUnloading, navigateTo } from "./page-lifetime.js";
 import {
     FAMILY_SECTIONS,
     SERVICE_CAPABLE_SECTIONS,
@@ -252,6 +252,7 @@ export async function createWorkspaceSettingsController(article, getContext, {
      * @param {boolean} [preserveFeedback]
      */
     async function refreshActiveSection(usePreloaded = false, preserveFeedback = false) {
+        if (isPageUnloading()) return;
         const releaseInitialLoad = () => {
             if (!pendingInitialLoad) return;
             pendingInitialLoad = false;
@@ -542,7 +543,7 @@ export async function createWorkspaceSettingsController(article, getContext, {
             }
             const closeLink = $(article, "a[data-settings-close]");
             const href = closeLink instanceof HTMLAnchorElement ? closeLink.getAttribute("href") : null;
-            if (href) location.assign(href);
+            if (href) navigateTo(href);
         };
 
         const offEscape = on.target(document, "keydown", (event) => {
@@ -606,7 +607,7 @@ export async function createWorkspaceSettingsController(article, getContext, {
         },
         /** @param {string} familyOrTopic */
         notifyChanged(familyOrTopic) {
-            if (!isSettingsSection(activeSection) || activeSection === "search" || activeSection === "help") return;
+            if (isPageUnloading() || !isSettingsSection(activeSection) || activeSection === "search" || activeSection === "help") return;
             if (!topicAffectsActiveSection(activeSection, familyOrTopic)) return;
             if (busy) {
                 dirtyWhileBusy = true;

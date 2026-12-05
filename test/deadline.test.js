@@ -11,6 +11,9 @@ import {
 import {
     createPageDepartureError,
     isPageDeparture,
+    isPageUnloading,
+    navigateTo,
+    onPageSuspend,
     visitSignal,
 } from "../web/page-lifetime.js";
 
@@ -91,4 +94,52 @@ test("{§web-result-bodies} readBodyBounded and settleAcceptedResponse bound sta
     assert.equal(isPageDeparture(depErr), true);
     assert.equal(isPageDeparture(new DOMException("Not departure", "AbortError")), false);
     assert.equal(visitSignal().aborted, false);
+});
+
+test("{§web-workspace-settings} navigateTo preserves same-document hash jumps and aborts visitSignal before cross-document navigation", () => {
+    const prevLocation = Object.getOwnPropertyDescriptor(globalThis, "location");
+    /** @type {string[]} */
+    const assigned = [];
+    /** @type {string[]} */
+    const replaced = [];
+    /** @type {boolean[]} */
+    const suspended = [];
+    const offSuspend = onPageSuspend((persisted) => {
+        suspended.push(persisted);
+    });
+    try {
+        Object.defineProperty(globalThis, "location", {
+            configurable: true,
+            value: {
+                href: "http://127.0.0.1:4100/settings/help?workspace=demo",
+                origin: "http://127.0.0.1:4100",
+                pathname: "/settings/help",
+                search: "?workspace=demo",
+                hash: "",
+                assign(url) { assigned.push(url); },
+                replace(url) { replaced.push(url); },
+            },
+        });
+
+        navigateTo("/settings/help?workspace=demo#about");
+        assert.deepEqual(assigned, ["/settings/help?workspace=demo#about"]);
+        assert.equal(visitSignal().aborted, false, "same-document hash jump must keep visitSignal live");
+        assert.equal(isPageUnloading(), false);
+        assert.deepEqual(suspended, []);
+
+        const departingSignal = visitSignal();
+        navigateTo("/settings/env?workspace=demo", { replace: true });
+        assert.deepEqual(replaced, ["/settings/env?workspace=demo"]);
+        assert.equal(departingSignal.aborted, true, "cross-document navigation aborts visitSignal before location.replace");
+        assert.equal(isPageDeparture(departingSignal.reason), true);
+        assert.equal(isPageUnloading(), true);
+        assert.deepEqual(suspended, [true]);
+    } finally {
+        offSuspend();
+        if (prevLocation) {
+            Object.defineProperty(globalThis, "location", prevLocation);
+        } else {
+            Reflect.deleteProperty(globalThis, "location");
+        }
+    }
 });
