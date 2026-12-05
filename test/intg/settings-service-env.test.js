@@ -414,7 +414,7 @@ test("{§web-workspace-settings} Service tab, storage quota, workspace delete, m
                         assert.equal(await aboutPanel.locator("[data-about-service-term]").isVisible(), true);
                         assert.match(await aboutPanel.locator('[data-text="about-web-version"]').textContent() ?? "", /^\d+\.\d+\.\d+$/u);
                         assert.match(await aboutPanel.textContent() ?? "", /MIT/u);
-                        assert.equal(await aboutPanel.locator('a[href="https://github.com/plurnk/plurnk-service/issues"]').count(), 1);
+                        assert.equal(await aboutPanel.locator('a[href="https://github.com/plurnk/plurnk/issues"]').count(), 1);
                         await page.goto(new URL(`/settings/about?workspace=${encodeURIComponent(wsConv)}`, base).href);
                         await page.waitForURL((url) => new URL(url).pathname === "/settings/help" && new URL(url).hash === "#about");
                         await aboutPanel.waitFor({ state: "visible" });

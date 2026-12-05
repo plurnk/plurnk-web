@@ -433,8 +433,12 @@ export default class Documents {
     #aboutSection() {
         const aboutLinksHtml = this.#brand.aboutLinks.map(({ label, url }) => {
             const i18nAttr = label === "Report an issue" && url === BUG_REPORT_URL ? ' data-i18n="report-issue"' : "";
-            const display = url.replace(/^https?:\/\//iu, "");
-            return `<dt data-about-link-term${i18nAttr}>${escapeHtml(label)}</dt><dd data-about-link-value><a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(display)}</a></dd>`;
+            const isExternalHttp = /^https?:\/\//iu.test(url);
+            const display = isExternalHttp
+                ? url.replace(/^https?:\/\//iu, "")
+                : url.replace(/^mailto:/iu, "");
+            const externalAttrs = isExternalHttp ? ' target="_blank" rel="noopener noreferrer"' : "";
+            return `<dt data-about-link-term${i18nAttr}>${escapeHtml(label)}</dt><dd data-about-link-value><a href="${escapeHtml(url)}"${externalAttrs}>${escapeHtml(display)}</a></dd>`;
         }).join("");
         return '<section id="about" data-about-section aria-label="About">'
             + '<header data-panel-toolbar><h2 data-i18n="about">About</h2></header>'

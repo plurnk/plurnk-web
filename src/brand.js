@@ -20,7 +20,7 @@ export const DEFAULT_MASKABLE_ICON_HREF = "/icons/plurnk-maskable.svg";
 export const DEFAULT_MASKABLE_ICON_512_HREF = "/icons/plurnk-maskable-512.png";
 export const DEFAULT_APPLE_TOUCH_ICON_HREF = "/icons/apple-touch-icon.png";
 export const DEFAULT_SETTINGS_TAB_GLYPH = "🧩";
-export const BUG_REPORT_URL = "https://github.com/plurnk/plurnk-service/issues";
+export const BUG_REPORT_URL = "https://github.com/plurnk/plurnk/issues";
 export const BRAND_THEME_CSS_PATH = "/brand/theme.css";
 export const MAX_BRAND_FILE_BYTES = 1024 * 1024;
 export const BUILTIN_SETTINGS_SECTIONS = Object.freeze([
@@ -167,14 +167,41 @@ function parseAboutLinks(raw) {
             throw new ConfigurationError("PLURNK_WEB_ABOUT_LINKS", `entry ${i} must provide string label and url fields`);
         }
         const label = parseLabelText(rec.label, "PLURNK_WEB_ABOUT_LINKS", MAX_ABOUT_LABEL_CHARS);
+        const trimmedUrl = rec.url.trim();
+        if (trimmedUrl === "" || /[\s\p{Cc}]/u.test(trimmedUrl)) {
+            throw new ConfigurationError("PLURNK_WEB_ABOUT_LINKS", `entry ${i} url must not be empty or contain whitespace or control characters`);
+        }
+        if (trimmedUrl.startsWith("/")) {
+            if (trimmedUrl.startsWith("//") || trimmedUrl.startsWith("/\\") || trimmedUrl.includes("\\")) {
+                throw new ConfigurationError("PLURNK_WEB_ABOUT_LINKS", `entry ${i} origin-relative url must start with a single '/' without backslashes`);
+            }
+            let relativeUrl;
+            try {
+                relativeUrl = new URL(trimmedUrl, "http://plurnk.local");
+            } catch {
+                throw new ConfigurationError("PLURNK_WEB_ABOUT_LINKS", `entry ${i} origin-relative url is invalid`);
+            }
+            if (relativeUrl.origin !== "http://plurnk.local") {
+                throw new ConfigurationError("PLURNK_WEB_ABOUT_LINKS", `entry ${i} origin-relative url must stay on the same origin`);
+            }
+            out.push(Object.freeze({ label, url: `${relativeUrl.pathname}${relativeUrl.search}${relativeUrl.hash}` }));
+            continue;
+        }
         let url;
         try {
-            url = new URL(rec.url.trim());
+            url = new URL(trimmedUrl);
         } catch {
-            throw new ConfigurationError("PLURNK_WEB_ABOUT_LINKS", `entry ${i} url must be a valid http(s) URL`);
+            throw new ConfigurationError("PLURNK_WEB_ABOUT_LINKS", `entry ${i} url must be a valid http(s):, mailto:, or origin-relative /... URL`);
+        }
+        if (url.protocol === "mailto:") {
+            if (url.pathname.trim() === "" || url.username !== "" || url.password !== "") {
+                throw new ConfigurationError("PLURNK_WEB_ABOUT_LINKS", `entry ${i} mailto: url must include a recipient address`);
+            }
+            out.push(Object.freeze({ label, url: url.href }));
+            continue;
         }
         if ((url.protocol !== "http:" && url.protocol !== "https:") || url.username !== "" || url.password !== "") {
-            throw new ConfigurationError("PLURNK_WEB_ABOUT_LINKS", `entry ${i} url must use http: or https: without embedded credentials`);
+            throw new ConfigurationError("PLURNK_WEB_ABOUT_LINKS", `entry ${i} url must use http:, https:, mailto:, or origin-relative /... without embedded credentials`);
         }
         out.push(Object.freeze({ label, url: url.href }));
     }
