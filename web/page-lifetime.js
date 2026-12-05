@@ -31,16 +31,56 @@ const suspendListeners = new Set();
 /** @type {Set<() => void>} */
 const resumeListeners = new Set();
 
+/** @param {boolean} persisted */
+function notifySuspend(persisted) {
+    unloading = true;
+    if (!activeVisit.signal.aborted) {
+        activeVisit.abort(createPageDepartureError());
+    }
+    for (const fn of suspendListeners) {
+        try { fn(persisted); } catch { /* isolate listener teardown */ }
+    }
+}
+
+/** @param {string} url */
+function isSameDocumentHashNavigation(url) {
+    if (typeof location !== "object" || location === null || typeof location.href !== "string") return false;
+    try {
+        const parsed = new URL(url, location.href);
+        return parsed.origin === location.origin
+            && parsed.pathname === location.pathname
+            && parsed.search === location.search
+            && parsed.hash !== ""
+            && parsed.hash !== location.hash;
+    } catch {
+        return false;
+    }
+}
+
+/**
+ * Suspend active visit streams (`/acp` pools and `/notifications` Watch SSE) before programmatic
+ * document navigation so WebKit never tears down newly-started fetches mid-commit before `pagehide`.
+ *
+ * @param {string} url
+ * @param {{ readonly replace?: boolean }} [options]
+ */
+export function navigateTo(url, { replace = false } = {}) {
+    if (!isSameDocumentHashNavigation(url)) {
+        notifySuspend(true);
+    }
+    if (replace) {
+        globalThis.location.replace(url);
+    } else {
+        globalThis.location.assign(url);
+    }
+}
+
 if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
     on.target(window, "pagehide", (event) => {
-        unloading = true;
         const persisted = typeof PageTransitionEvent === "function"
             && event instanceof PageTransitionEvent
             && event.persisted;
-        activeVisit.abort(createPageDepartureError());
-        for (const fn of suspendListeners) {
-            try { fn(persisted); } catch { /* isolate listener teardown */ }
-        }
+        notifySuspend(persisted);
     });
     on.target(window, "pageshow", (event) => {
         const persisted = typeof PageTransitionEvent === "function"

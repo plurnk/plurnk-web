@@ -173,10 +173,10 @@ function createPooledConnection(poolKey, endpoint, headers, config) {
         }
         if (!pool.closing) {
             pool.closing = true;
+            poolAbort.abort();
             closeConnSseController();
             void activeStream?.writable.abort().catch(() => {});
             activeConn?.close();
-            poolAbort.abort();
         }
     };
 
@@ -220,22 +220,26 @@ function createPooledConnection(poolKey, endpoint, headers, config) {
      * @param {RequestInit | undefined} init
      */
     const openBoundedSse = async (input, init) => {
-        const fetched = await boundedFetch(
-            input,
-            { ...init, credentials: "same-origin", cache: "no-store" },
-            {
-                fetchImpl,
-                signals: [poolAbort.signal],
-                openTimeoutMs: sseOpenTimeoutMs,
-                onTimeout: () => { pool.httpTimedOut = true; },
-            },
-        ).catch((error) => {
+        /** @type {Awaited<ReturnType<typeof boundedFetch>>} */
+        let fetched;
+        try {
+            fetched = await boundedFetch(
+                input,
+                { ...init, credentials: "same-origin", cache: "no-store" },
+                {
+                    fetchImpl,
+                    signals: [poolAbort.signal],
+                    openTimeoutMs: sseOpenTimeoutMs,
+                    onTimeout: () => { pool.httpTimedOut = true; },
+                },
+            );
+        } catch (error) {
             if (!pool.closing && !init?.signal?.aborted) {
                 transportDead = true;
                 pool.invalidate();
             }
             throw error;
-        });
+        }
         if (!fetched.response.ok) {
             try {
                 if (
@@ -460,22 +464,26 @@ function createPooledConnection(poolKey, endpoint, headers, config) {
         // {§web-bff-auth} Keep same-origin browser cookies on HTTP /acp while leaving SDK cookie-jar emulation disabled (`cookies: "omit"`).
         const bodyLen = typeof init?.body === "string" ? init.body.length : 0;
         const effectivePostTimeout = bodyLen > 65_536 ? Math.max(postOpenTimeoutMs, ACP_UPLOAD_POST_TIMEOUT_MS) : postOpenTimeoutMs;
-        const fetched = await boundedFetch(
-            input,
-            { ...init, credentials: "same-origin", cache: "no-store" },
-            {
-                fetchImpl,
-                signals: [poolAbort.signal],
-                openTimeoutMs: effectivePostTimeout,
-                onTimeout: () => { pool.httpTimedOut = true; },
-            },
-        ).catch((error) => {
+        /** @type {Awaited<ReturnType<typeof boundedFetch>>} */
+        let fetched;
+        try {
+            fetched = await boundedFetch(
+                input,
+                { ...init, credentials: "same-origin", cache: "no-store" },
+                {
+                    fetchImpl,
+                    signals: [poolAbort.signal],
+                    openTimeoutMs: effectivePostTimeout,
+                    onTimeout: () => { pool.httpTimedOut = true; },
+                },
+            );
+        } catch (error) {
             if (!pool.closing && !init?.signal?.aborted) {
                 transportDead = true;
                 pool.invalidate();
             }
             throw error;
-        });
+        }
         let keepPostAlive = false;
         try {
             if (!fetched.response.ok) {

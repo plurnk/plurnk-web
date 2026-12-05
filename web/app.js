@@ -11,6 +11,7 @@ import {
     resolveSurfaceHref,
 } from "./endpoints.js";
 import initStorageIndicator from "./storage-indicator.js";
+import { navigateTo } from "./page-lifetime.js";
 import {
     completeOidcCallback,
     hasActiveOidcGrant,
@@ -130,7 +131,7 @@ on.target(window, "keydown", (rawEvent) => {
         return;
     }
     rawEvent.preventDefault();
-    location.assign(resolveSearchHref());
+    navigateTo(resolveSearchHref());
 });
 
 /** @param {() => void} start */

@@ -12,7 +12,7 @@ import { formatPageTitle } from "./endpoints.js";
 import renderInPageError from "./error-view.js";
 import describeFailure from "./failure.js";
 import managementAction from "./management-action.js";
-import { isPageDeparture, onPageResume, onPageSuspend } from "./page-lifetime.js";
+import { isPageDeparture, navigateTo, onPageResume, onPageSuspend } from "./page-lifetime.js";
 import { subscribeWorkspaceNotifications } from "./workspace-notifications.js";
 import {
     parseWorkspaceList,
@@ -372,7 +372,7 @@ export default async function observeWorkspaceSettings(main) {
                     }
                 },
                 onCurrentWorkspaceDeleted() {
-                    location.assign("/settings/service");
+                    navigateTo("/settings/service");
                 },
             });
         },

@@ -5,6 +5,7 @@ import {
     settingsPath,
 } from "../src/directory-addresses.js";
 import { daemonPolicy } from "./endpoints.js";
+import { navigateTo } from "./page-lifetime.js";
 import { isRecord } from "./workspace-records.js";
 
 /**
@@ -214,14 +215,14 @@ export function wireScopeBarNavigation(article, {
         if (!val || !confirmDiscard()) return;
         if (val === "__new__") {
             const dest = settingsPath("workspaces", { extra: { new: "1" } }) ?? "/settings/workspaces?new=1";
-            location.assign(dest);
+            navigateTo(dest);
             return;
         }
         const baseSection = creatingWorkspace || creatingSession ? "workspaces" : activeSection;
         const dest = scopeTargetHref("workspace", baseSection, {
             workspace: val,
         });
-        if (dest !== null) location.assign(dest);
+        if (dest !== null) navigateTo(dest);
     });
 
     on(article, "change", "select[data-scope-session-select]", (_event, select) => {
@@ -235,7 +236,7 @@ export function wireScopeBarNavigation(article, {
                 workspace: ctx.workspaceName,
                 extra: { new: "1" },
             });
-            if (dest !== null) location.assign(dest);
+            if (dest !== null) navigateTo(dest);
             return;
         }
         const baseSection = creatingSession ? "sessions" : activeSection;
@@ -243,7 +244,7 @@ export function wireScopeBarNavigation(article, {
             workspace: ctx.workspaceName,
             session: val,
         });
-        if (dest !== null) location.assign(dest);
+        if (dest !== null) navigateTo(dest);
     });
 }
 

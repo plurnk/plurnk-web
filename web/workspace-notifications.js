@@ -4,7 +4,7 @@ import accessHeaders from "./access-headers.js";
 import { boundedFetch } from "./deadline.js";
 import { acpOrigin, acpUrl, recordStorageSummary } from "./endpoints.js";
 import { hasActiveOidcGrant, onOidcGrantChange, recoverFromUnauthorized } from "./oidc.js";
-import { visitSignal } from "./page-lifetime.js";
+import { onPageResume, onPageSuspend, visitSignal } from "./page-lifetime.js";
 import { createPassiveReconnect, isRetryableObservationFailure } from "./passive-reconnect.js";
 import { createWatchState, isRecord, projectWatchOverview, reduceWatchNotification } from "./watch-store.js";
 
@@ -649,8 +649,8 @@ export function subscribeWorkspaceNotifications({ workspaceId, onNotification, o
             }
         });
 
-        const offPageHide = on.target(window, "pagehide", () => {
-            if (disposed) return;
+        const offPageHide = onPageSuspend(() => {
+            if (disposed || hidden) return;
             hidden = true;
             lastEventId = "";
             if (syncFallbackTimer !== null) {
@@ -665,12 +665,10 @@ export function subscribeWorkspaceNotifications({ workspaceId, onNotification, o
             }
             setState("closed");
         });
-        const offPageShow = on.target(window, "pageshow", (event) => {
+        const offPageShow = onPageResume(() => {
             if (disposed) return;
-            if (typeof PageTransitionEvent === "function" && event instanceof PageTransitionEvent && event.persisted) {
-                hidden = false;
-                startCoordination();
-            }
+            hidden = false;
+            startCoordination();
         });
 
         hub = {

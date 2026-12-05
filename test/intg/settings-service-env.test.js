@@ -294,7 +294,10 @@ test("{§web-workspace-settings} Service tab, storage quota, workspace delete, m
                         await envDisclosure.locator('[data-env-set-form] input[name="alias"]').fill("SVC_DEFAULT_TZ");
                         await envDisclosure.locator('[data-env-set-form] input[name="value"]').fill("UTC");
                         await envDisclosure.locator('[data-env-set-form] button[type="submit"]').click();
-                        await page.waitForFunction(() => document.querySelector('#workspace-settings [data-settings-panel="env"] li[data-env-alias="SVC_DEFAULT_TZ"]') !== null);
+                        await page.waitForFunction(() =>
+                            document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null
+                            && document.querySelector('#workspace-settings [data-settings-panel="env"] li[data-env-alias="SVC_DEFAULT_TZ"]') !== null,
+                        );
 
                         // 4. Workspace entity tab (/settings/workspaces): 8 sub-tabs, archived sessions filter & row Unarchive
                         await settingsArticle.locator("select[data-scope-workspace-select]").selectOption(wsConv);

@@ -12,7 +12,7 @@ import {
 import { createDeadline } from "./deadline.js";
 import { onDaemonPolicy } from "./endpoints.js";
 import describeFailure from "./failure.js";
-import { isPageDeparture } from "./page-lifetime.js";
+import { isPageDeparture, navigateTo } from "./page-lifetime.js";
 import { renderScopeBarDom } from "./workspace-records.js";
 import {
     createWorkspaceSettingsController,
@@ -354,7 +354,7 @@ export function createCompanionPane({
             const dest = resolvedScope !== null && MULTI_SCOPE_SECTIONS.has(section)
                 ? scopeTargetHref(resolvedScope, section, { workspace: wsName, session: sessName, extra })
                 : settingsPath(section, { workspace: wsName, session: sessName, extra });
-            if (dest !== null) location.assign(dest);
+            if (dest !== null) navigateTo(dest);
             return;
         }
 
