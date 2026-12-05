@@ -369,6 +369,9 @@ test("{§web-brand} {§web-configuration} brand knobs fail hard on missing/inval
         ["PLURNK_WEB_ABOUT_LINKS", "not-json"],
         ["PLURNK_WEB_ABOUT_LINKS", "{}"],
         ["PLURNK_WEB_ABOUT_LINKS", JSON.stringify([{ label: "XSS", url: "javascript:alert(1)" }])],
+        ["PLURNK_WEB_ABOUT_LINKS", JSON.stringify([{ label: "ProtocolRel", url: "//evil.example/phish" }])],
+        ["PLURNK_WEB_ABOUT_LINKS", JSON.stringify([{ label: "Backslash", url: "/\\evil.example/phish" }])],
+        ["PLURNK_WEB_ABOUT_LINKS", JSON.stringify([{ label: "EmptyMail", url: "mailto:" }])],
         ["PLURNK_WEB_ABOUT_LINKS", JSON.stringify([{ label: "Creds", url: "https://u:p@example.com" }])],
         ["PLURNK_WEB_ABOUT_LINKS", JSON.stringify([{ label: "Extra", url: "https://example.com", extra: 1 }])],
         ["PLURNK_WEB_THEME_CSS_FILE", "relative/theme.css"],
@@ -420,7 +423,11 @@ test("{§web-brand} {§web-configuration} brand knobs fail hard on missing/inval
     process.env.PLURNK_WEB_APP_NAME = "Acme Bot";
     process.env.PLURNK_WEB_APP_DESCRIPTION = "Acme hosted workspace.";
     process.env.PLURNK_WEB_THEME_COLOR = "#0055AA";
-    process.env.PLURNK_WEB_ABOUT_LINKS = JSON.stringify([{ label: "Docs", url: "https://docs.acme.example" }]);
+    process.env.PLURNK_WEB_ABOUT_LINKS = JSON.stringify([
+        { label: "Docs", url: "https://docs.acme.example" },
+        { label: "Terms", url: "/terms?v=1#top" },
+        { label: "Support", url: "mailto:support@acme.example" },
+    ]);
     process.env.PLURNK_WEB_THEME_CSS_FILE = cssPath;
     process.env.PLURNK_WEB_ICON_FILE = svgPath;
     process.env.PLURNK_WEB_MASKABLE_ICON_FILE = "";
@@ -447,6 +454,8 @@ test("{§web-brand} {§web-configuration} brand knobs fail hard on missing/inval
     assert.ok(!html.includes("apple-touch-icon"), "custom SVG brand icon omits default Plurnk apple-touch-icon");
     assert.ok(html.includes('<link rel="stylesheet" href="/brand/theme.css">'));
     assert.ok(html.includes('<dt data-about-link-term>Docs</dt><dd data-about-link-value><a href="https://docs.acme.example/" target="_blank" rel="noopener noreferrer">docs.acme.example/</a></dd>'));
+    assert.ok(html.includes('<dt data-about-link-term>Terms</dt><dd data-about-link-value><a href="/terms?v=1#top">/terms?v=1#top</a></dd>'));
+    assert.ok(html.includes('<dt data-about-link-term>Support</dt><dd data-about-link-value><a href="mailto:support@acme.example">support@acme.example</a></dd>'));
 
     const cssRes = await fetch(`${base}/brand/theme.css`, { headers: { "accept-encoding": "gzip" } });
     assert.equal(cssRes.status, 200);

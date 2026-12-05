@@ -263,8 +263,21 @@ test("{§web-brand} {§web-document} Documents stamps custom brand identity, the
     assert.ok(settings.includes('<dl data-about-facts data-links-hydrated="true">'));
     assert.ok(settings.includes('<dt data-about-link-term>Support &amp; Help</dt><dd data-about-link-value><a href="https://support.acme.example/help?a=1&amp;b=2" target="_blank" rel="noopener noreferrer">support.acme.example/help?a=1&amp;b=2</a></dd>'));
     assert.ok(settings.includes('<dt data-about-link-term>Terms</dt><dd data-about-link-value><a href="https://acme.example/terms" target="_blank" rel="noopener noreferrer">acme.example/terms</a></dd>'));
-    assert.doesNotMatch(settings, /github\.com\/plurnk\/plurnk-service\/issues/u);
+    assert.doesNotMatch(settings, /github\.com\/plurnk\/plurnk\/issues/u);
     assert.ok(settings.includes(`<dt data-i18n="license">License</dt><dd>${WEB_LICENSE}</dd>`));
+
+    const relativeAndMailto = new Documents(brandedShell, {
+        brand: {
+            ...brand,
+            aboutLinks: [
+                { label: "Privacy", url: "/privacy" },
+                { label: "Contact", url: "mailto:support@acme.example" },
+            ],
+        },
+    }).settings("help").toString();
+    assert.ok(relativeAndMailto.includes('<dt data-about-link-term>Privacy</dt><dd data-about-link-value><a href="/privacy">/privacy</a></dd>'));
+    assert.ok(relativeAndMailto.includes('<dt data-about-link-term>Contact</dt><dd data-about-link-value><a href="mailto:support@acme.example">support@acme.example</a></dd>'));
+    assert.doesNotMatch(relativeAndMailto, /target="_blank"/u);
 
     const noLinks = new Documents(brandedShell, { brand: { ...brand, aboutLinks: [] } }).settings("help").toString();
     assert.doesNotMatch(noLinks, /Support &amp; Help|github\.com\/plurnk/u);

@@ -266,7 +266,7 @@ export default async function verifySessions({ t, consumer, withDaemon, webPacka
                     assert.match((await aboutPanel.locator('[data-text="about-service-version"]').textContent()) ?? "", /^\d+\.\d+\.\d+/u);
                     assert.match(await aboutPanel.innerText(), /MIT/u);
                     assert.equal(
-                        await aboutPanel.locator('a[href="https://github.com/plurnk/plurnk-service/issues"]').count(),
+                        await aboutPanel.locator('a[href="https://github.com/plurnk/plurnk/issues"]').count(),
                         1,
                     );
 

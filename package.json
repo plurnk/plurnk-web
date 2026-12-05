@@ -13,7 +13,7 @@
         "url": "git+https://github.com/plurnk/plurnk-web.git"
     },
     "bugs": {
-        "url": "https://github.com/plurnk/plurnk-web/issues"
+        "url": "https://github.com/plurnk/plurnk/issues"
     },
     "publishConfig": {
         "access": "public"

@@ -57,11 +57,20 @@ export function mountHelpAboutSection(article, { initialHelpFilter = "" } = {}) 
             for (const { label, url } of customLinks) {
                 const dt = $.clone(factsDl, "#about-link-term");
                 const dd = $.clone(factsDl, "#about-link-value");
+                const isExternalHttp = /^https?:\/\//iu.test(url);
+                const display = isExternalHttp
+                    ? url.replace(/^https?:\/\//iu, "")
+                    : url.replace(/^mailto:/iu, "");
                 the(dt, "about-link-label", label);
                 the(dd, {
                     "about-link-url": url,
-                    "about-link-display": url.replace(/^https?:\/\//iu, ""),
+                    "about-link-display": display,
                 });
+                const anchor = $(dd, "a");
+                if (anchor instanceof HTMLAnchorElement && isExternalHttp) {
+                    anchor.target = "_blank";
+                    anchor.rel = "noopener noreferrer";
+                }
             }
         }
     }
