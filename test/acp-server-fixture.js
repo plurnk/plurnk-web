@@ -56,6 +56,7 @@ export function createAcpServerFixture(options = {}) {
     const activePeers = new Set();
     /** @type {Set<import("node:http").ServerResponse>} */
     const sseResponses = new Set();
+    let pendingCloseStream = false;
 
     let peerSeq = 0;
 
@@ -182,10 +183,14 @@ export function createAcpServerFixture(options = {}) {
                             const timer = setTimeout(resolve, closeDelayMs);
                             void timer;
                         });
-                        for (const res of sseResponses) {
-                            if (!res.writableEnded) res.end();
+                        if (sseResponses.size === 0) {
+                            pendingCloseStream = true;
+                        } else {
+                            for (const res of sseResponses) {
+                                if (!res.writableEnded) res.end();
+                            }
+                            sseResponses.clear();
                         }
-                        sseResponses.clear();
                     }
                 };
 
@@ -275,6 +280,13 @@ export function createAcpServerFixture(options = {}) {
             if (!heartbeatFlushed && isEventStream && !res.writableEnded && !res.destroyed) {
                 heartbeatFlushed = true;
                 res.write(": heartbeat\n\n");
+                if (pendingCloseStream) {
+                    pendingCloseStream = false;
+                    setImmediate(() => {
+                        sseResponses.delete(res);
+                        if (!res.writableEnded && !res.destroyed) res.end();
+                    });
+                }
             }
         };
 

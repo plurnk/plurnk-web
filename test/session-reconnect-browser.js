@@ -72,31 +72,24 @@ export default async function verifySessionReconnect(t) {
 
                     const page = await context.newPage();
 
-                    /** @type {((route: import("playwright").Route) => Promise<unknown> | unknown) | null} */
-                    let acpIntercept = null;
-                    await page.route("**/acp", (route) => acpIntercept ? acpIntercept(route) : route.continue());
-
                     // 1. Transient passive stream closure + 503 restart recovers automatically via backoff without overwriting initial diagnostic
                     let failWith503 = false;
                     /** @type {PromiseWithResolvers<void>} */
                     const seen503 = Promise.withResolvers();
-                    acpIntercept = (route) => {
-                        if (failWith503) {
-                            failWith503 = false;
-                            seen503.resolve();
-                            return route.fulfill({
-                                status: 503,
-                                contentType: "application/problem+json",
-                                body: JSON.stringify({
-                                    type: "https://problems.plurnk.xyz/http/service-stopping",
-                                    title: "Service Unavailable",
-                                    status: 503,
-                                    detail: "Restarting service.",
-                                }),
-                            });
-                        }
-                        return route.continue();
-                    };
+                    fixture.onHttpAcp((_req, res) => {
+                        if (!failWith503) return false;
+                        failWith503 = false;
+                        seen503.resolve();
+                        const body = JSON.stringify({
+                            type: "https://problems.plurnk.xyz/http/service-stopping",
+                            title: "Service Unavailable",
+                            status: 503,
+                            detail: "Restarting service.",
+                        });
+                        res.writeHead(503, { "content-type": "application/problem+json", "content-length": Buffer.byteLength(body) });
+                        res.end(body);
+                        return true;
+                    });
 
                     closeNextResume = true;
                     await page.goto(fixture.url);
@@ -112,7 +105,7 @@ export default async function verifySessionReconnect(t) {
                     await delay(150);
                     assert.equal(await page.evaluate(() => document.querySelector("#session-status")?.dataset.connection), "disconnected");
                     assert.equal(await page.locator("#session-connection").innerText(), initialDetail, "failed background probe preserves initial disconnect cause");
-                    acpIntercept = null;
+                    fixture.onHttpAcp(null);
                     await page.evaluate(() => window.dispatchEvent(new Event("online")));
                     await page.waitForFunction(() => document.querySelector("#session-status")?.dataset.connection === "connected", undefined, { timeout: 4000 });
                     assert.equal(await page.locator("header [data-connection-indicator]").isVisible(), false);
@@ -128,20 +121,21 @@ export default async function verifySessionReconnect(t) {
                     checkBrowser();
 
                     // 3. Deterministic 404 refusal enters disconnected and stops automatic retries
-                    acpIntercept = (route) => route.fulfill({
-                        status: 404,
-                        contentType: "application/problem+json",
-                        body: JSON.stringify({
+                    fixture.onHttpAcp((_req, res) => {
+                        const body = JSON.stringify({
                             type: "https://problems.plurnk.xyz/acp/session-not-found",
                             title: "Not Found",
                             status: 404,
                             detail: "Session no longer exists.",
-                        }),
+                        });
+                        res.writeHead(404, { "content-type": "application/problem+json", "content-length": Buffer.byteLength(body) });
+                        res.end(body);
+                        return true;
                     });
                     await page.reload();
                     await page.waitForFunction(() => document.querySelector("#session-status")?.dataset.connection === "disconnected");
                     assert.match(await page.locator("#session-connection").innerText(), /Session no longer exists\./u);
-                    acpIntercept = null;
+                    fixture.onHttpAcp(null);
                     await page.evaluate(() => window.dispatchEvent(new Event("online")));
                     await delay(2200);
                     assert.equal(await page.evaluate(() => document.querySelector("#session-status")?.dataset.connection), "disconnected", "404 refusal never auto-retries");
@@ -152,14 +146,24 @@ export default async function verifySessionReconnect(t) {
                     await page.waitForFunction(() => document.querySelector("#session-status")?.dataset.connection === "connected");
 
                     // 4. Failed mutating prompt submission never auto-reconnects or auto-retries
-                    let abortPrompt = true;
-                    acpIntercept = (route) => {
-                        if (abortPrompt && route.request().postDataJSON()?.method === "session/prompt") {
-                            abortPrompt = false;
-                            return route.abort("failed");
-                        }
-                        return route.continue();
-                    };
+                    fixture.onHttpAcp((req) => {
+                        if (req.method !== "POST") return false;
+                        const chunks = [];
+                        req.on("data", (c) => chunks.push(Buffer.isBuffer(c) ? c : Buffer.from(c)));
+                        req.on("end", () => {
+                            try {
+                                const parsed = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+                                if (parsed?.method === "session/prompt") {
+                                    req.socket.destroy();
+                                    return;
+                                }
+                            } catch {
+                                // ignore malformed JSON
+                            }
+                            req.socket.destroy();
+                        });
+                        return true;
+                    });
                     const field = page.getByRole("textbox", { name: "Message", exact: true });
                     await field.fill("Mutating prompt must not auto-retry.");
                     await page.getByRole("button", { name: "Send", exact: true }).click();
@@ -172,6 +176,7 @@ export default async function verifySessionReconnect(t) {
                     assert.equal(resumeCount, resumesAfterPromptFailure);
                     assert.equal(promptCount, 0);
                     checkBrowser([networkFailure("/acp")]);
+                    fixture.onHttpAcp(null);
 
                     await page.getByRole("button", { name: "Reconnect", exact: true }).click();
                     await page.waitForFunction(() => document.querySelector("#session-status")?.dataset.connection === "connected");

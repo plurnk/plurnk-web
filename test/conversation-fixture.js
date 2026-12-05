@@ -156,6 +156,8 @@ export default async function conversationFixture(entryURL = new URL("./conversa
         return serve;
     };
     const acp = createAcpServerFixture({ privateHeaders });
+    /** @type {((req: import("node:http").IncomingMessage, res: import("node:http").ServerResponse) => boolean) | null} */
+    let httpAcpInterceptor = null;
     /** @type {Set<import("node:http").ServerResponse>} */
     const notificationStreams = new Set();
     const server = createServer((request, response) => {
@@ -178,6 +180,9 @@ export default async function conversationFixture(entryURL = new URL("./conversa
             return;
         }
         if (path === "/acp" && acp.hasHandler()) {
+            if (httpAcpInterceptor && httpAcpInterceptor(request, response)) {
+                return;
+            }
             acp.handleHttp(request, response);
             return;
         }
@@ -233,6 +238,9 @@ export default async function conversationFixture(entryURL = new URL("./conversa
     await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
     return {
         onAcp: acp.onAcp,
+        onHttpAcp: (/** @type {((req: import("node:http").IncomingMessage, res: import("node:http").ServerResponse) => boolean) | null} */ fn) => {
+            httpAcpInterceptor = fn;
+        },
         setCapabilities: acp.setCapabilities,
         setPolicy: acp.setPolicy,
         push: acp.push,
