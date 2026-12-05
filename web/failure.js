@@ -7,15 +7,18 @@ export default async function describeFailure(error) {
     const fallbackStatus = typeof Reflect.get(Object(error), "status") === "number"
         ? /** @type {number} */ (Reflect.get(Object(error), "status"))
         : null;
+    const directRecovery = typeof Reflect.get(Object(error), "recovery") === "string"
+        ? /** @type {string} */ (Reflect.get(Object(error), "recovery"))
+        : "";
     const cause = error instanceof Error ? error.cause : undefined;
     if (cause === null || typeof cause !== "object" || cause instanceof Error) {
-        return { message, recovery: "", status: fallbackStatus };
+        return { message, recovery: directRecovery, status: fallbackStatus };
     }
     try {
         const { Validator } = await import("@plurnk/plurnk-contracts");
         const problem = Validator.assertProblemDetails(cause);
-        return { message, recovery: typeof problem.recovery === "string" ? problem.recovery : "", status: problem.status };
+        return { message, recovery: typeof problem.recovery === "string" ? problem.recovery : directRecovery, status: problem.status };
     } catch {
-        return { message, recovery: "", status: fallbackStatus };
+        return { message, recovery: directRecovery, status: fallbackStatus };
     }
 }

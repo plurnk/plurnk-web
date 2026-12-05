@@ -110,69 +110,6 @@ export class DaemonTestAgent {
         const abort = new AbortController();
         let connected = false;
         let deleteSent = false;
-        /** @type {ReadableStreamDefaultController<Uint8Array> | null} */
-        let connSseController = null;
-        /** @type {RequestInfo | URL | null} */
-        let connSseInput = null;
-        /** @type {RequestInit | undefined} */
-        let connSseInit;
-        /** @type {Promise<Response | null> | null} */
-        let connSseReady = null;
-
-        const closeConnSseController = () => {
-            if (connSseController !== null) {
-                try { connSseController.close(); } catch { /* already settled */ }
-                connSseController = null;
-            }
-        };
-
-        const ensureConnectionSse = () => {
-            if (connSseReady !== null) return connSseReady;
-            if (connSseInput === null) return Promise.resolve(null);
-            const input = connSseInput;
-            const init = connSseInit;
-            connSseReady = (async () => {
-                const fetched = await boundedFetch(input, init, {
-                    fetchImpl: this.#fetch,
-                    signals: [abort.signal],
-                    openTimeoutMs: TEST_ACP_OPEN_TIMEOUT_MS,
-                });
-                if (!fetched.response.ok) {
-                    fetched.cleanup();
-                    closeConnSseController();
-                    return fetched.response;
-                }
-                const rawBody = fetched.response.body;
-                if (!rawBody) {
-                    fetched.cleanup();
-                    closeConnSseController();
-                    return null;
-                }
-                const reader = rawBody.getReader();
-                const stopSse = () => {
-                    fetched.cleanup();
-                    void reader.cancel().catch(() => {});
-                    closeConnSseController();
-                };
-                abort.signal.addEventListener("abort", stopSse, { once: true });
-                void (async () => {
-                    try {
-                        for (;;) {
-                            const { done, value } = await reader.read();
-                            if (done || connSseController === null) {
-                                stopSse();
-                                return;
-                            }
-                            connSseController.enqueue(value);
-                        }
-                    } catch {
-                        stopSse();
-                    }
-                })();
-                return null;
-            })();
-            return connSseReady;
-        };
 
         /** @type {typeof globalThis.fetch} */
         const trackedFetch = async (input, init) => {
@@ -189,40 +126,19 @@ export class DaemonTestAgent {
                     abort.abort();
                 }
             }
-            const reqHeaders = new Headers(init?.headers);
             if (method === "GET") {
-                if (!reqHeaders.has("acp-session-id")) {
-                    connSseInput = input;
-                    connSseInit = init;
-                    return new Response(new ReadableStream({
-                        start(controller) {
-                            connSseController = controller;
-                            if (abort.signal.aborted || init?.signal?.aborted) {
-                                closeConnSseController();
-                                return;
-                            }
-                            abort.signal.addEventListener("abort", closeConnSseController, { once: true });
-                            init?.signal?.addEventListener("abort", closeConnSseController, { once: true });
-                        },
-                        cancel() {
-                            connSseController = null;
-                        },
-                    }), { status: 200, headers: { "Content-Type": "text/event-stream" } });
-                }
                 const fetched = await boundedFetch(input, init, {
                     fetchImpl: this.#fetch,
                     signals: [abort.signal],
                     openTimeoutMs: TEST_ACP_OPEN_TIMEOUT_MS,
                 });
-                abort.signal.addEventListener("abort", () => {
+                const stopSse = () => {
                     fetched.cleanup();
                     void fetched.response.body?.cancel().catch(() => {});
-                }, { once: true });
+                };
+                abort.signal.addEventListener("abort", stopSse, { once: true });
+                init?.signal?.addEventListener("abort", stopSse, { once: true });
                 return fetched.response;
-            }
-            if (reqHeaders.has("acp-connection-id") && !reqHeaders.has("acp-session-id")) {
-                const sseErr = await ensureConnectionSse();
-                if (sseErr !== null) return sseErr;
             }
             const fetched = await boundedFetch(input, init, {
                 fetchImpl: this.#fetch,
@@ -304,15 +220,18 @@ export class DaemonTestAgent {
                         return await executeAcpDelete(input, init, { fetchImpl: this.#fetch });
                     }
                     if (method === "GET") {
-                        return new Response(new ReadableStream({
-                            start(controller) {
-                                if (init?.signal) {
-                                    const closeStream = () => { try { controller.close(); } catch { /* ignore */ } };
-                                    if (init.signal.aborted) closeStream();
-                                    else init.signal.addEventListener("abort", closeStream, { once: true });
-                                }
-                            },
-                        }), { status: 200, headers: { "Content-Type": "text/event-stream" } });
+                        const sseFetched = await boundedFetch(input, init, {
+                            fetchImpl: this.#fetch,
+                            signals: [abortController.signal],
+                            openTimeoutMs: TEST_ACP_OPEN_TIMEOUT_MS,
+                        });
+                        const stopSse = () => {
+                            sseFetched.cleanup();
+                            void sseFetched.response.body?.cancel().catch(() => {});
+                        };
+                        abortController.signal.addEventListener("abort", stopSse, { once: true });
+                        init?.signal?.addEventListener("abort", stopSse, { once: true });
+                        return sseFetched.response;
                     }
                     const fetched = await boundedFetch(input, init, {
                         fetchImpl: this.#fetch,

@@ -8,6 +8,13 @@ import {
     unwrapAcpFailure,
 } from "./acp-http.js";
 import {
+    PROTOCOL_VERSION,
+    classifyPreFlightDisconnect,
+    client,
+    createHttpStream,
+    methods,
+} from "./acp-sdk.js";
+import {
     abortReasonAsError,
     boundedFetch,
     createDeadline,
@@ -18,7 +25,6 @@ import {
 import { acpUrl, recordDaemonPolicy, recordDaemonSurfaces, recordServiceVersion, webVersion } from "./endpoints.js";
 import { recoverFromUnauthorized } from "./oidc.js";
 import { isPageUnloading, onPageSuspend, visitSignal } from "./page-lifetime.js";
-import { PROTOCOL_VERSION, client, createHttpStream, methods } from "./session-agent.js";
 import { executeAgentAction } from "./session-rpc.js";
 import { isRecord } from "./session-translator.js";
 
@@ -604,15 +610,27 @@ export default async function managementAction(kind, params, sessionId, signal, 
                     return await executeAcpDelete(input, init, { fetchImpl });
                 }
                 if (init?.method === "GET") {
-                    return new Response(new ReadableStream({
-                        start(controller) {
-                            if (init.signal) {
-                                const closeStream = () => { try { controller.close(); } catch { /* ignore */ } };
-                                if (init.signal.aborted) closeStream();
-                                else on.target(init.signal, "abort", closeStream, { once: true });
-                            }
-                        },
-                    }), { status: 200, headers: { "Content-Type": "text/event-stream" } });
+                    const sseFetched = await boundedFetch(
+                        input,
+                        { ...init, credentials: "same-origin", cache: "no-store" },
+                        { fetchImpl, signals: [cancelDeadline.signal], openTimeoutMs: sseOpenTimeoutMs },
+                    );
+                    if (!sseFetched.response.ok) {
+                        try {
+                            return await materializeErrorResponse(sseFetched.response, sseFetched.signal);
+                        } finally {
+                            sseFetched.cleanup();
+                        }
+                    }
+                    const cleanupCancelSse = () => {
+                        sseFetched.cleanup();
+                        void sseFetched.response.body?.cancel().catch(() => {});
+                    };
+                    on.target(cancelDeadline.signal, "abort", cleanupCancelSse, { once: true });
+                    if (init.signal) {
+                        on.target(init.signal, "abort", cleanupCancelSse, { once: true });
+                    }
+                    return sseFetched.response;
                 }
                 const fetched = await boundedFetch(
                     input,
@@ -741,7 +759,11 @@ export default async function managementAction(kind, params, sessionId, signal, 
         } catch (error) {
             const callerAborted = signal.aborted || activeVisit.aborted;
             const timedOut = !callerAborted && (initDeadline.timedOut || Boolean(rpcDeadline?.timedOut) || pool.httpTimedOut);
-            if (timedOut) {
+            const classified = !callerAborted && !rpcDispatched
+                ? classifyPreFlightDisconnect(error)
+                : { staleConnection: false, credentialInvalid: false };
+            const preFlight = classified.staleConnection && !classified.credentialInvalid;
+            if (timedOut || preFlight) {
                 pool.abortNow();
                 if (allowTimeoutRetry && (!rpcDispatched || isIdempotentReadAction(kind))) {
                     return await executeOnce(false);

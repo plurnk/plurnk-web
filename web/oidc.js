@@ -467,7 +467,9 @@ export function refreshOidcGrant(grant = readOidcGrant(), signal, fetchImpl = gl
         const lockName = `${OIDC_REFRESH_LOCK_PREFIX}${origin}`;
         const runLocked = () => {
             if (locks === null) return executeRefresh();
-            if (locks.request.length === 2) {
+            const supportsSignalOption = (typeof globalThis.LockManager === "function" && locks instanceof globalThis.LockManager)
+                || locks.request.length >= 3;
+            if (!supportsSignalOption) {
                 return raceAbort(locks.request(lockName, executeRefresh), flightDeadline.signal);
             }
             return locks.request(lockName, { signal: flightDeadline.signal }, executeRefresh);

@@ -1,12 +1,14 @@
 import { $, on } from "on_the_money";
-import { sse } from "on_the_money/live";
+import { buildNotificationsUrl, parseSseByteStream } from "@plurnk/plurnk-contracts";
 import accessHeaders from "./access-headers.js";
-import { acpOrigin, notificationsUrl, recordStorageSummary } from "./endpoints.js";
+import { boundedFetch } from "./deadline.js";
+import { acpOrigin, acpUrl, recordStorageSummary } from "./endpoints.js";
 import { hasActiveOidcGrant, onOidcGrantChange, recoverFromUnauthorized } from "./oidc.js";
-import { isRetryableObservationFailure } from "./passive-reconnect.js";
+import { visitSignal } from "./page-lifetime.js";
+import { createPassiveReconnect, isRetryableObservationFailure } from "./passive-reconnect.js";
 import { createWatchState, isRecord, projectWatchOverview, reduceWatchNotification } from "./watch-store.js";
 
-const NOTIFICATION_EVENT_LIST = [
+const NOTIFICATION_EVENT_SET = new Set([
     "notifications/snapshot",
     "notifications/resync",
     "config/changed",
@@ -31,7 +33,8 @@ const NOTIFICATION_EVENT_LIST = [
     "loop/terminated",
     "stream/concluded",
     "notice/event",
-];
+    "service/hibernating",
+]);
 
 // {§web-session-directory} Bounded timers for cross-tab follower settlement and plain-HTTP LAN leader leases.
 const FOLLOWER_AUTH_SETTLE_MS = 250;
@@ -147,7 +150,7 @@ export function subscribeWorkspaceNotifications({ workspaceId, onNotification, o
             rawResolveInitialAuth(undefined);
         };
 
-        const endpoint = notificationsUrl();
+        const endpoint = buildNotificationsUrl(acpUrl());
         const channelName = `plurnk:notifications:v1:${origin}`;
         const leaseKey = `plurnk_notif_lease:${origin}`;
         const tabId = createTabId();
@@ -158,12 +161,11 @@ export function subscribeWorkspaceNotifications({ workspaceId, onNotification, o
         /** @type {(() => void) | null} */
         let offChannelMessage = null;
 
-        /** @type {{ close: () => void } | null} */
-        let stream = null;
+        /** @type {AbortController | null} */
+        let streamAbort = null;
+        let lastEventId = "";
         /** @type {(() => void) | null} */
         let offWindowLoad = null;
-        /** @type {ReturnType<typeof setTimeout> | null} */
-        let openWatchdogTimer = null;
         let disposed = false;
         let hidden = false;
         let isLeader = false;
@@ -176,15 +178,23 @@ export function subscribeWorkspaceNotifications({ workspaceId, onNotification, o
         /** @type {ReturnType<typeof setTimeout> | null} */
         let syncFallbackTimer = null;
 
+        const reconnect = createPassiveReconnect(() => {
+            if (!disposed && !hidden && isLeader && streamAbort === null) {
+                startStream();
+            }
+        });
+
         const clearWindowLoad = () => {
             offWindowLoad?.();
             offWindowLoad = null;
         };
 
-        const clearOpenWatchdog = () => {
-            if (openWatchdogTimer !== null) {
-                clearTimeout(openWatchdogTimer);
-                openWatchdogTimer = null;
+        const closeStream = () => {
+            reconnect.stop();
+            if (streamAbort !== null) {
+                const prev = streamAbort;
+                streamAbort = null;
+                prev.abort();
             }
         };
 
@@ -230,11 +240,15 @@ export function subscribeWorkspaceNotifications({ workspaceId, onNotification, o
         /**
          * @param {Record<string, unknown>} payload
          * @param {{ broadcast?: boolean }} [opts]
+         * @returns {boolean}
          */
         const dispatchPayload = (payload, { broadcast = false } = {}) => {
             const isSnapshot = payload.event === "notifications/snapshot";
+            let resyncRequired = false;
             if (hub) {
-                hub.watchState = reduceWatchNotification(hub.watchState, payload).state;
+                const reduced = reduceWatchNotification(hub.watchState, payload);
+                hub.watchState = reduced.state;
+                resyncRequired = reduced.resyncRequired;
             }
             if (payload.event === "storage/changed" && isRecord(payload.data)) {
                 recordStorageSummary(payload.data);
@@ -248,87 +262,163 @@ export function subscribeWorkspaceNotifications({ workspaceId, onNotification, o
                 post({ type: "event", from: tabId, payload });
             }
             resolveInitialAuth();
+            return resyncRequired;
         };
 
         const startStream = () => {
             clearWindowLoad();
-            clearOpenWatchdog();
-            stream?.close();
-            stream = null;
-            if (disposed || hidden) return;
+            closeStream();
+            if (disposed || hidden || !isLeader) return;
             if (typeof window === "object" && typeof document === "object" && document.readyState !== "complete") {
                 offWindowLoad = on.target(window, "load", () => {
                     offWindowLoad = null;
-                    if (!disposed && !hidden && isLeader && stream === null) {
+                    if (!disposed && !hidden && isLeader && streamAbort === null) {
                         startStream();
                     }
                 }, { once: true });
                 return;
             }
+            const controller = new AbortController();
+            streamAbort = controller;
             setState("connecting", { broadcast: true });
-            const instance = sse(endpoint, {
-                types: NOTIFICATION_EVENT_LIST,
-                headers: async (signal) => {
+
+            void (async () => {
+                /** @type {Awaited<ReturnType<typeof boundedFetch>> | undefined} */
+                let fetched;
+                let forceResync = false;
+                try {
+                    /** @type {Record<string, string>} */
+                    let authHeaders;
                     try {
                         if ($('#session-status[data-connection="signed-out"], #main[data-connection="signed-out"]')) {
                             throw Object.assign(new Error("Sign-in ended"), { status: 401 });
                         }
-                        return await accessHeaders(signal);
+                        authHeaders = await accessHeaders(controller.signal);
                     } finally {
                         resolveInitialAuth();
                     }
-                },
-                onUp: () => {
-                    clearOpenWatchdog();
-                    if (!disposed && isLeader) setState("connected", { broadcast: true });
-                },
-                onMessage: (_type, payload) => {
-                    clearOpenWatchdog();
-                    if (disposed || !isLeader) return;
-                    if (!isRecord(payload) || typeof payload.event !== "string" || !isRecord(payload.data)) {
-                        instance.close();
-                        setState("disconnected", { broadcast: true });
+                    if (disposed || hidden || !isLeader || streamAbort !== controller || controller.signal.aborted) {
                         return;
                     }
-                    dispatchPayload(payload, { broadcast: true });
-                },
-                onError: (error) => {
-                    clearOpenWatchdog();
-                    if (disposed || !isLeader) return;
-                    const signedOut = Reflect.get(Object(error), "status") === 401;
-                    if (signedOut) {
-                        instance.close();
-                        void recoverFromUnauthorized({ redirectOnDiscovery: false }).then((recovery) => {
-                            if (disposed || !isLeader) return;
-                            if (recovery.status === "refreshed") {
-                                startStream();
-                            } else {
-                                setState("signed-out", { broadcast: true });
-                            }
+
+                    fetched = await boundedFetch(
+                        endpoint,
+                        {
+                            method: "GET",
+                            credentials: "same-origin",
+                            cache: "no-store",
+                            headers: {
+                                Accept: "text/event-stream",
+                                ...authHeaders,
+                                ...(lastEventId !== "" ? { "Last-Event-ID": lastEventId } : {}),
+                            },
+                        },
+                        {
+                            signals: [controller.signal, visitSignal()],
+                            openTimeoutMs: WATCH_OPEN_TIMEOUT_MS,
+                        },
+                    );
+                    if (disposed || hidden || !isLeader || streamAbort !== controller || controller.signal.aborted) {
+                        void fetched.response.body?.cancel().catch(() => {});
+                        return;
+                    }
+
+                    const { response } = fetched;
+                    if (response.status === 401) {
+                        void response.body?.cancel().catch(() => {});
+                        fetched.cleanup();
+                        fetched = undefined;
+                        streamAbort = null;
+                        const recovery = await recoverFromUnauthorized({ redirectOnDiscovery: false });
+                        if (disposed || hidden || !isLeader || streamAbort !== null) return;
+                        if (recovery.status === "refreshed") {
+                            reconnect.reset();
+                            startStream();
+                        } else {
+                            setState("signed-out", { broadcast: true });
+                        }
+                        return;
+                    }
+
+                    const contentType = (response.headers.get("content-type") ?? "").toLowerCase();
+                    if (!response.ok || !response.body || !contentType.includes("text/event-stream")) {
+                        void response.body?.cancel().catch(() => {});
+                        throw Object.assign(new Error(`HTTP ${response.status}`), {
+                            status: response.status,
+                            protocolFailure: response.ok && !contentType.includes("text/event-stream"),
                         });
-                        return;
                     }
-                    if (!isRetryableObservationFailure(error)) {
-                        instance.close();
-                        setState("disconnected", { broadcast: true });
+
+                    reconnect.reset();
+                    setState("connected", { broadcast: true });
+
+                    for await (const frame of parseSseByteStream(response.body)) {
+                        if (disposed || hidden || !isLeader || streamAbort !== controller || controller.signal.aborted) {
+                            return;
+                        }
+                        if (frame.id !== undefined && frame.id.length > 0) {
+                            lastEventId = frame.id;
+                        }
+                        if (frame.data.length === 0) {
+                            continue;
+                        }
+                        if (frame.event !== "message" && !NOTIFICATION_EVENT_SET.has(frame.event)) {
+                            continue;
+                        }
+                        /** @type {unknown} */
+                        let payload;
+                        try {
+                            payload = JSON.parse(frame.data);
+                        } catch {
+                            throw Object.assign(new Error("Malformed /notifications JSON frame."), { protocolFailure: true });
+                        }
+                        if (!isRecord(payload) || typeof payload.event !== "string" || !isRecord(payload.data)) {
+                            throw Object.assign(new Error("Malformed /notifications envelope."), { protocolFailure: true });
+                        }
+                        if (dispatchPayload(payload, { broadcast: true })) {
+                            lastEventId = "";
+                            forceResync = true;
+                            controller.abort();
+                            break;
+                        }
+                    }
+
+                    if (disposed || hidden || !isLeader || streamAbort !== controller) return;
+                    streamAbort = null;
+                    if (forceResync) {
+                        startStream();
                         return;
                     }
                     setState("disconnected", { broadcast: true });
-                },
-                onDown: (error) => {
-                    clearOpenWatchdog();
-                    if (disposed || !isLeader) return;
-                    const signedOut = currentState === "signed-out" || Reflect.get(Object(error), "status") === 401;
-                    setState(signedOut ? "signed-out" : "disconnected", { broadcast: true });
-                },
-            });
-            stream = instance;
-            openWatchdogTimer = setTimeout(() => {
-                openWatchdogTimer = null;
-                if (disposed || hidden || !isLeader || stream !== instance || currentState === "connected") return;
-                setState("disconnected", { broadcast: true });
-                startStream();
-            }, WATCH_OPEN_TIMEOUT_MS);
+                    reconnect.schedule();
+                } catch (error) {
+                    if (disposed || hidden || !isLeader || streamAbort !== controller) return;
+                    if (forceResync) {
+                        streamAbort = null;
+                        startStream();
+                        return;
+                    }
+                    if (controller.signal.aborted || visitSignal().aborted) return;
+                    streamAbort = null;
+                    if (Reflect.get(Object(error), "status") === 401) {
+                        const recovery = await recoverFromUnauthorized({ redirectOnDiscovery: false });
+                        if (disposed || hidden || !isLeader || streamAbort !== null) return;
+                        if (recovery.status === "refreshed") {
+                            reconnect.reset();
+                            startStream();
+                        } else {
+                            setState("signed-out", { broadcast: true });
+                        }
+                        return;
+                    }
+                    setState("disconnected", { broadcast: true });
+                    if (isRetryableObservationFailure(error)) {
+                        reconnect.schedule();
+                    }
+                } finally {
+                    fetched?.cleanup();
+                }
+            })();
         };
 
         /** @returns {{ owner: string, expiresAt: number } | null} */
@@ -374,9 +464,7 @@ export function subscribeWorkspaceNotifications({ workspaceId, onNotification, o
             const wasLeader = isLeader;
             isLeader = false;
             clearWindowLoad();
-            clearOpenWatchdog();
-            stream?.close();
-            stream = null;
+            closeStream();
             if (leaseTimer !== null) {
                 clearInterval(leaseTimer);
                 leaseTimer = null;
@@ -474,15 +562,14 @@ export function subscribeWorkspaceNotifications({ workspaceId, onNotification, o
                 return;
             }
             if (msg.type === "reconnect" && isLeader) {
-                if (currentState === "signed-out" || stream === null) {
+                if (currentState === "signed-out" || streamAbort === null) {
                     startStream();
                 }
                 return;
             }
             if (msg.type === "sign-out" && isLeader && !hasActiveOidcGrant()) {
-                clearOpenWatchdog();
-                stream?.close();
-                stream = null;
+                lastEventId = "";
+                closeStream();
                 if (hub) hub.watchState = createWatchState();
                 setState("signed-out", { broadcast: true });
                 return;
@@ -545,9 +632,9 @@ export function subscribeWorkspaceNotifications({ workspaceId, onNotification, o
         const offGrantChange = onOidcGrantChange(() => {
             if (disposed || hidden) return;
             if (!hasActiveOidcGrant()) {
+                lastEventId = "";
                 if (isLeader) {
-                    stream?.close();
-                    stream = null;
+                    closeStream();
                     if (hub) hub.watchState = createWatchState();
                     setState("signed-out", { broadcast: true });
                 } else {
@@ -555,7 +642,7 @@ export function subscribeWorkspaceNotifications({ workspaceId, onNotification, o
                     setState("signed-out");
                     post({ type: "sign-out", from: tabId });
                 }
-            } else if (isLeader && stream === null) {
+            } else if (isLeader && streamAbort === null) {
                 startStream();
             } else if (!isLeader) {
                 post({ type: "reconnect", from: tabId });
@@ -565,6 +652,7 @@ export function subscribeWorkspaceNotifications({ workspaceId, onNotification, o
         const offPageHide = on.target(window, "pagehide", () => {
             if (disposed) return;
             hidden = true;
+            lastEventId = "";
             if (syncFallbackTimer !== null) {
                 clearTimeout(syncFallbackTimer);
                 syncFallbackTimer = null;
@@ -601,6 +689,7 @@ export function subscribeWorkspaceNotifications({ workspaceId, onNotification, o
                 offPageHide();
                 offPageShow();
                 stepDown();
+                reconnect.dispose();
                 closeChannel();
                 activeHubs.delete(origin);
                 resolveInitialAuth();

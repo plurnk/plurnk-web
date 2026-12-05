@@ -1,6 +1,6 @@
 import { on } from "on_the_money";
 import { abortReasonAsError, nextTask } from "./deadline.js";
-import { gateSessionKey } from "./session-gates.js";
+import { applyGateResolution, gateSessionKey } from "./session-gates.js";
 import { isRecord } from "./session-translator.js";
 import { extractTerminalFailure } from "./session-transport.js";
 
@@ -269,15 +269,15 @@ export async function executeGateResolutions({
     }
 
     for (const res of resolutions) {
-        const gate = updates.gates.resolvers.get(res.id);
+        const gate = updates.gates.controllers.get(res.id);
         updates.gates.allPending = updates.gates.allPending.filter((item) => item.id !== res.id);
         if (!gate) {
             missingGate = true;
             continue;
         }
-        updates.gates.resolvers.delete(res.id);
+        updates.gates.controllers.delete(res.id);
         updates.gates.submittedIds.add(res.id);
-        gate.resolve(/** @type {Record<string, unknown>} */ (res.response));
+        applyGateResolution(gate.controller, res);
     }
 
     const gatesChanged = updates.syncPendingGates();
