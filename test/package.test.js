@@ -57,3 +57,42 @@ test("{§web-package} browser ACP client info versions stay in lockstep with pac
         );
     }
 });
+
+test("{§web-package} deps:check enforces caret range grammar, watched ledger, single-major peers, and allowScripts", async () => {
+    const { evaluateDepsPolicy, runDepsCheck } = await import("../scripts/deps-check.mjs");
+    const { evaluateDriftAge } = await import("../scripts/deps-drift.mjs");
+    assert.deepEqual(await runDepsCheck(), []);
+
+    const [policyRaw, manifestRaw, lockfileRaw] = await Promise.all([
+        readFile(new URL("../deps-waivers.json", import.meta.url), "utf8"),
+        readFile(new URL("../package.json", import.meta.url), "utf8"),
+        readFile(new URL("../package-lock.json", import.meta.url), "utf8"),
+    ]);
+    const policy = JSON.parse(policyRaw);
+    const manifest = JSON.parse(manifestRaw);
+    const lockfile = JSON.parse(lockfileRaw);
+
+    const adHocExact = structuredClone(manifest);
+    adHocExact.devDependencies.vite = "8.4.1";
+    assert.ok(
+        evaluateDepsPolicy({ policy, manifest: adHocExact, lockfile })
+            .some((v) => v.includes("devDependencies.vite requires caret range '^x.y.z'")),
+    );
+
+    const unionPeer = structuredClone(manifest);
+    unionPeer.peerDependencies["@plurnk/plurnk-acp"] = "^5.0.0 || ^6.0.0";
+    assert.ok(
+        evaluateDepsPolicy({ policy, manifest: unionPeer, lockfile })
+            .some((v) => v.includes("peerDependencies.@plurnk/plurnk-acp requires single-major caret range")),
+    );
+
+    const unreviewedScript = structuredClone(lockfile);
+    unreviewedScript.packages["node_modules/native-addon"] = { version: "1.0.0", hasInstallScript: true };
+    assert.ok(
+        evaluateDepsPolicy({ policy, manifest, lockfile: unreviewedScript })
+            .some((v) => v.includes("allowScripts does not review install script for native-addon@1.0.0")),
+    );
+
+    const expiredNow = Date.parse("2027-02-01T00:00:00Z");
+    assert.equal(evaluateDriftAge(policy, expiredNow).length, 2);
+});

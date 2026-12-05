@@ -5,5 +5,31 @@
             "issue": "https://repo.possumtech.com/plurnk/plurnk-web/issues/183",
             "lane": "web"
         }
-    }
+    },
+    "ownerVeto": [
+        "@agentclientprotocol/sdk"
+    ],
+    "watchedFamilies": [
+        "@agentclientprotocol/"
+    ],
+    "watched": [
+        {
+            "name": "@agentclientprotocol/sdk",
+            "requirement": "caret",
+            "resolved": "2.12.1",
+            "verifiedLatest": "2.12.1",
+            "verifiedAt": "2026-12-04",
+            "budgetDays": 14,
+            "why": "ACP v2 draft; wire protocol and browser client SDK surface may change in any release"
+        },
+        {
+            "name": "ondine",
+            "requirement": "exact",
+            "resolved": "0.0.2",
+            "verifiedLatest": "0.0.2",
+            "verifiedAt": "2026-12-04",
+            "budgetDays": 30,
+            "why": "pinned exact at zero-dependency 0.0.2 under waiver #183 until upstream drops incur runtime dependency"
+        }
+    ]
 }

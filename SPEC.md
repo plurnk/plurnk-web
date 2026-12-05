@@ -808,8 +808,13 @@ On wide desktop viewports (`>= 64rem` / `1024px`), `/~/<workspace>` supports doc
 
 The npm archive exports `./module` and `./package.json` and includes the native module,
 root `.env.defaults`, document and its complete browser dependency graph, including OTM,
-the ACP SDK and artwork licenses, and declares its peer ranges on the platform's
-contracts, modules and ACP packages.
+the ACP SDK and artwork licenses, and declares single-major `^` peer ranges on the platform's
+contracts, modules and ACP packages. Standard SemVer direct dependencies (`dependencies`,
+`devDependencies`, `optionalDependencies`) use `^x.y.z`, while `deps-waivers.json` governs
+watched protocol/waived entries (`@agentclientprotocol/sdk`, `ondine`), `ownerVeto`, and
+verification age budgets; `npm run deps:check` (`test:lint`) enforces range grammar, lockfile
+alignment, and `allowScripts` review hermetically, and `npm run deps:drift` (`release:gate`)
+verifies manifest floors and lockfile resolutions against registry `latest`.
 Tests and build tooling are not runtime inputs. Verification installs the archive
 beside candidate service archives in an isolated environment and exercises actual module
 composition, routing and browser execution.
