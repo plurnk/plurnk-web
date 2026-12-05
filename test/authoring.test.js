@@ -98,6 +98,8 @@ test("{§web-browser-security} browser SDK imports cannot bypass schema initiali
     const lint = new ESLint({ cwd: fileURLToPath(new URL("../", import.meta.url)) });
     const [result] = await lint.lintText('import { client } from "@agentclientprotocol/sdk/experimental/v2/unstable"; console.log(client);', { filePath: "web/specimen.js" });
     assert.ok(result.messages.some(({ ruleId }) => ruleId === "no-restricted-imports"));
+    const [acpClientResult] = await lint.lintText('import { normalizeAcpUrl } from "@plurnk/plurnk-acp/client"; console.log(normalizeAcpUrl);', { filePath: "web/specimen.js" });
+    assert.ok(acpClientResult.messages.some(({ ruleId }) => ruleId === "no-restricted-imports"));
     const [valid] = await lint.lintText('import { client } from "./session-agent.js"; console.log(client);', { filePath: "web/specimen.js" });
     assert.deepEqual(valid.messages, []);
 });

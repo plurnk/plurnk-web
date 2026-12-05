@@ -35,20 +35,28 @@ export default defineConfig(
     },
     {
         files: ["web/**/*.js"],
-        ignores: ["web/session-agent.js"],
+        ignores: ["web/acp-sdk.js"],
         rules: {
             "no-restricted-imports": ["error", { paths: [
                 {
                     name: "@agentclientprotocol/sdk/experimental/v2/unstable",
-                    message: "Use session-agent.js so schema security is initialized before the browser SDK.",
+                    message: "Use acp-sdk.js or session-agent.js so schema security is initialized before the browser SDK.",
                 },
                 {
                     name: "@agentclientprotocol/sdk/experimental/http-client",
-                    message: "Use session-agent.js so schema security is initialized before the browser SDK.",
+                    message: "Use acp-sdk.js or session-agent.js so schema security is initialized before the browser SDK.",
                 },
                 {
                     name: "@agentclientprotocol/sdk/experimental/ws-client",
-                    message: "Use session-agent.js so schema security is initialized before the browser SDK.",
+                    message: "Use acp-sdk.js or session-agent.js so schema security is initialized before the browser SDK.",
+                },
+                {
+                    name: "@plurnk/plurnk-acp",
+                    message: "Use acp-sdk.js or session-agent.js so schema security is initialized before the browser SDK.",
+                },
+                {
+                    name: "@plurnk/plurnk-acp/client",
+                    message: "Use acp-sdk.js or session-agent.js so schema security is initialized before the browser SDK.",
                 },
             ] }],
         },

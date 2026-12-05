@@ -1,4 +1,5 @@
 import { executeAcpDelete } from "./acp-http.js";
+import { toAcpWebSocketUrl } from "./acp-sdk.js";
 import { abortReasonAsError, boundedFetch } from "./deadline.js";
 import { withAccessTokenQuery } from "./oidc.js";
 import { extractRpcFailure, resolveAcpUrl } from "./session-transport.js";
@@ -78,8 +79,7 @@ export function buildMonitoredWebSocketConfig({
 }) {
     const authHeader = headers.Authorization ?? headers.authorization ?? "";
     const bearerMatch = /^Bearer\s+(\S+)$/iu.exec(authHeader.trim());
-    const wsTarget = new URL(withAccessTokenQuery(resolveAcpUrl(baseUrl), bearerMatch ? bearerMatch[1] : null));
-    wsTarget.protocol = wsTarget.protocol === "https:" ? "wss:" : "ws:";
+    const wsHref = toAcpWebSocketUrl(withAccessTokenQuery(resolveAcpUrl(baseUrl), bearerMatch ? bearerMatch[1] : null));
 
     const MonitoredWebSocket = class extends globalThis.WebSocket {
         /**
@@ -127,7 +127,7 @@ export function buildMonitoredWebSocketConfig({
     };
 
     return {
-        href: wsTarget.href,
+        href: wsHref,
         WebSocketClass: /** @type {any} */ (MonitoredWebSocket),
     };
 }

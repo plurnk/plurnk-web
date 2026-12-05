@@ -1,4 +1,5 @@
 import { on } from "on_the_money";
+import { normalizeAcpUrl } from "./acp-sdk.js";
 import {
     ACP_SSE_OPEN_TIMEOUT_MS,
     ACP_UPLOAD_POST_TIMEOUT_MS,
@@ -41,8 +42,8 @@ const ACP_ERROR_BODY_TIMEOUT_MS = 5_000;
  * @returns {string}
  */
 export function resolveAcpUrl(url) {
-    if (!url || url.trim() === "") return acpUrl();
-    return new URL(url, acpOrigin()).href;
+    if (!url || url.trim() === "") return normalizeAcpUrl(acpUrl());
+    return normalizeAcpUrl(new URL(url, acpOrigin()).href);
 }
 
 /**

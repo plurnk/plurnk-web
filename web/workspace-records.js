@@ -1,4 +1,5 @@
 import { $, on, the } from "on_the_money";
+import { assertWorkspaceName, isRecord } from "@plurnk/plurnk-contracts";
 import {
     DEFAULT_SESSION_NAME,
     directoryPath,
@@ -10,8 +11,7 @@ import { syncProjectFolderField } from "./dialogs.js";
 import { daemonPolicy, onDaemonPolicy } from "./endpoints.js";
 import managementAction from "./management-action.js";
 
-/** @param {unknown} value @returns {value is Record<string, unknown>} */
-export const isRecord = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+export { isRecord };
 
 /**
  * @typedef {{
@@ -318,6 +318,9 @@ export function wireWorkspaceCreateForm(container, {
             }
             if (useProjectFolder && rawProjectRoot === "") {
                 throw new Error("Enter a project folder path.");
+            }
+            if (rawName !== "") {
+                assertWorkspaceName(rawName);
             }
             const projectRoot = useProjectFolder ? rawProjectRoot : (rawProjectRoot !== "" ? rawProjectRoot : null);
 

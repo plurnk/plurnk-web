@@ -1,13 +1,12 @@
 // {§web-browser-security} No dynamic code generation in the browser.
-import "./schema-validation.js";
 import { on } from "on_the_money";
 import {
     PROTOCOL_VERSION,
     client,
+    createHttpStream,
+    createWebSocketStream,
     methods,
-} from "@agentclientprotocol/sdk/experimental/v2/unstable";
-import { createHttpStream } from "@agentclientprotocol/sdk/experimental/http-client";
-import { createWebSocketStream } from "@agentclientprotocol/sdk/experimental/ws-client";
+} from "./acp-sdk.js";
 import { abortReasonAsError, createDeadline, nextTask, raceAbort } from "./deadline.js";
 import { acpUrl, recordDaemonPolicy, recordDaemonSurfaces, recordServiceVersion, webVersion } from "./endpoints.js";
 import { visitSignal } from "./page-lifetime.js";
@@ -295,14 +294,22 @@ export default class SessionAgent {
 
         app.onRequest(methods.client.session.requestPermission, async (ctx) => {
             await this.#notificationChain;
-            const entry = buildPermissionGate(/** @type {Record<string, unknown>} */ (ctx.params));
-            return await this.#updates.registerGateRequest("session/request_permission", entry, ctx.signal);
+            const { entry, controller } = buildPermissionGate(
+                /** @type {Record<string, unknown>} */ (ctx.params),
+                ctx.signal,
+                () => connController.signal.aborted,
+            );
+            return await this.#updates.registerGateRequest(controller, entry);
         });
 
         app.onRequest(methods.client.elicitation.create, async (ctx) => {
             await this.#notificationChain;
-            const entry = buildElicitationGate(/** @type {Record<string, unknown>} */ (ctx.params));
-            return await this.#updates.registerGateRequest("elicitation/create", entry, ctx.signal);
+            const { entry, controller } = buildElicitationGate(
+                /** @type {Record<string, unknown>} */ (ctx.params),
+                ctx.signal,
+                () => connController.signal.aborted,
+            );
+            return await this.#updates.registerGateRequest(controller, entry);
         });
 
         const conn = app.connect(stream);

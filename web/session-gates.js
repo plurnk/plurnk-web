@@ -1,4 +1,10 @@
+import {
+    ElicitationGateController,
+    PermissionGateController,
+} from "./acp-sdk.js";
 import { isRecord, randomUUID } from "./session-translator.js";
+
+/** @typedef {import("@plurnk/plurnk-acp/client").PlurnkGateController} PlurnkGateController */
 
 /**
  * @typedef {{
@@ -79,13 +85,24 @@ export function gateSessionKey(entry) {
 
 /**
  * @param {Record<string, unknown>} params
- * @returns {PermissionGate}
+ * @param {AbortSignal} signal
+ * @param {() => boolean} [isConnAborted]
+ * @returns {{ entry: PermissionGate, controller: PermissionGateController }}
  */
-export function buildPermissionGate(params) {
+export function buildPermissionGate(params, signal, isConnAborted) {
+    const controller = new PermissionGateController(
+        /** @type {import("@agentclientprotocol/sdk/experimental/v2/unstable").RequestPermissionRequest} */ (
+            /** @type {unknown} */ (params)
+        ),
+        signal,
+        () => {},
+        isConnAborted,
+    );
     const metaPlurnk = isRecord(params._meta) && isRecord(params._meta.plurnk)
         ? params._meta.plurnk
         : undefined;
-    const proposal = isRecord(metaPlurnk?.proposal) ? metaPlurnk.proposal : undefined;
+    const rawProposal = isRecord(metaPlurnk?.proposal) ? metaPlurnk.proposal : undefined;
+    const proposal = controller.proposal ?? rawProposal;
     const logEntryId = typeof proposal?.logEntryId === "number" ? proposal.logEntryId : randomUUID();
     const gateId = `proposal:${logEntryId}:${randomUUID().slice(0, 8)}`;
     const rawExpires = proposal?.expiresAt;
@@ -94,9 +111,9 @@ export function buildPermissionGate(params) {
         : typeof rawExpires === "string"
             ? rawExpires
             : undefined;
-    return {
+    const entry = {
         id: gateId,
-        method: "session/request_permission",
+        method: /** @type {const} */ ("session/request_permission"),
         ...(typeof params.sessionId === "string" ? { sessionId: params.sessionId } : {}),
         ...(isRecord(params.toolCall) ? { toolCall: structuredClone(params.toolCall) } : {}),
         ...(Array.isArray(params.options) ? { options: structuredClone(params.options) } : {}),
@@ -113,17 +130,29 @@ export function buildPermissionGate(params) {
             }
             : {}),
     };
+    return { entry, controller };
 }
 
 /**
  * @param {Record<string, unknown>} params
- * @returns {ElicitationGate}
+ * @param {AbortSignal} signal
+ * @param {() => boolean} [isConnAborted]
+ * @returns {{ entry: ElicitationGate, controller: ElicitationGateController }}
  */
-export function buildElicitationGate(params) {
+export function buildElicitationGate(params, signal, isConnAborted) {
+    const controller = new ElicitationGateController(
+        /** @type {import("@agentclientprotocol/sdk/experimental/v2/unstable").CreateElicitationRequest} */ (
+            /** @type {unknown} */ (params)
+        ),
+        signal,
+        () => {},
+        isConnAborted,
+    );
     const metaPlurnk = isRecord(params._meta) && isRecord(params._meta.plurnk)
         ? params._meta.plurnk
         : undefined;
-    const interaction = isRecord(metaPlurnk?.interaction) ? metaPlurnk.interaction : undefined;
+    const rawInteraction = isRecord(metaPlurnk?.interaction) ? metaPlurnk.interaction : undefined;
+    const interaction = controller.interaction ?? rawInteraction;
     const interactionId = typeof interaction?.interactionId === "number"
         ? interaction.interactionId
         : randomUUID();
@@ -139,17 +168,17 @@ export function buildElicitationGate(params) {
         : isRecord(reqRecord.requestedSchema)
             ? reqRecord.requestedSchema
             : undefined;
-    const mode = params.mode === "url" ? "url" : "form";
-    const rawExpires = interaction?.expiresAt;
+    const mode = params.mode === "url" ? /** @type {const} */ ("url") : /** @type {const} */ ("form");
+    const rawExpires = rawInteraction?.expiresAt;
     const expiresAt = typeof rawExpires === "number"
         ? new Date(rawExpires).toISOString()
         : typeof rawExpires === "string"
             ? rawExpires
             : undefined;
 
-    return {
+    const entry = {
         id: gateId,
-        method: "elicitation/create",
+        method: /** @type {const} */ ("elicitation/create"),
         ...(typeof params.sessionId === "string" ? { sessionId: params.sessionId } : {}),
         mode,
         ...(message !== undefined ? { message } : {}),
@@ -169,6 +198,35 @@ export function buildElicitationGate(params) {
             }
             : {}),
     };
+    return { entry, controller };
+}
+
+/**
+ * @param {PlurnkGateController} controller
+ * @param {GateResolution} res
+ */
+export function applyGateResolution(controller, res) {
+    if (controller.kind === "permission" && res.method === "session/request_permission") {
+        if (res.response.outcome.outcome === "selected") {
+            const plurnk = isRecord(res.response._meta?.plurnk) ? res.response._meta.plurnk : undefined;
+            const body = typeof plurnk?.body === "string" ? plurnk.body : undefined;
+            controller.select(res.response.outcome.optionId, body !== undefined ? { body } : undefined);
+        } else {
+            controller.cancel();
+        }
+        return;
+    }
+    if (controller.kind === "elicitation" && res.method === "elicitation/create") {
+        if (res.response.action === "accept") {
+            controller.accept(
+                /** @type {import("@plurnk/plurnk-acp/client").ElicitationAcceptContent} */ (res.response.content),
+            );
+        } else if (res.response.action === "decline") {
+            controller.decline();
+        } else {
+            controller.cancel();
+        }
+    }
 }
 
 /**
@@ -228,12 +286,11 @@ export function syncDescendantGatesInState(state, allPendingGates) {
 export class SessionGateBook {
     /**
      * @type {Map<string, {
-     *   method: "session/request_permission" | "elicitation/create",
-     *   resolve: (value: Record<string, unknown>) => void,
+     *   controller: PlurnkGateController,
      *   reject: (reason?: unknown) => void,
      * }>}
      */
-    resolvers = new Map();
+    controllers = new Map();
     /** @type {Set<string>} */
     cancelledSubmitted = new Set();
     /** @type {Set<string>} */
@@ -263,10 +320,10 @@ export class SessionGateBook {
         }
         this.flushSettled();
         this.heldIds = undefined;
-        for (const [, entry] of this.resolvers) {
+        for (const [, entry] of this.controllers) {
             entry.reject(new DOMException("The operation was aborted.", "AbortError"));
         }
-        this.resolvers.clear();
+        this.controllers.clear();
         this.allPending = [];
         this.pending = [];
         this.submittedIds.clear();
@@ -274,7 +331,7 @@ export class SessionGateBook {
     }
 
     retainActive() {
-        this.allPending = this.allPending.filter((item) => this.resolvers.has(item.id));
+        this.allPending = this.allPending.filter((item) => this.controllers.has(item.id));
     }
 
     /**
@@ -342,9 +399,12 @@ export class SessionGateBook {
         if (!elicitationId) return;
         for (const item of [...this.allPending]) {
             if (item.method === "elicitation/create" && item.elicitationId === elicitationId) {
-                const resolver = this.resolvers.get(item.id);
-                cancelById(item.id);
-                resolver?.resolve({ action: "accept" });
+                const managed = this.controllers.get(item.id);
+                if (managed?.controller.kind === "elicitation") {
+                    managed.controller.completeExternally();
+                } else {
+                    cancelById(item.id);
+                }
             }
         }
     }

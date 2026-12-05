@@ -1,4 +1,3 @@
-import { on } from "on_the_money";
 import { abortReasonAsError, nextTask } from "./deadline.js";
 import {
     SessionGateBook,
@@ -226,10 +225,10 @@ export class SessionUpdateTracker {
 
     /** @param {string} gateId */
     cancelGateById = (gateId) => {
-        const existed = this.gates.resolvers.has(gateId)
+        const existed = this.gates.controllers.has(gateId)
             || this.gates.allPending.some((item) => item.id === gateId);
         if (!existed) return;
-        this.gates.resolvers.delete(gateId);
+        this.gates.controllers.delete(gateId);
         this.gates.allPending = this.gates.allPending.filter((item) => item.id !== gateId);
         const changed = this.syncPendingGates();
         if (this.gates.submittedIds.has(gateId)) {
@@ -263,32 +262,32 @@ export class SessionUpdateTracker {
     };
 
     /**
-     * @param {"session/request_permission" | "elicitation/create"} method
+     * @param {import("@plurnk/plurnk-acp/client").PlurnkGateController} controller
      * @param {SessionGate} entry
-     * @param {AbortSignal} signal
      */
-    registerGateRequest(method, entry, signal) {
-        if (signal.aborted) {
-            return Promise.reject(abortReasonAsError(signal));
+    registerGateRequest(controller, entry) {
+        if (controller.signal.aborted) {
+            return Promise.reject(abortReasonAsError(controller.signal));
         }
         this.gates.allPending.push(entry);
         this.syncPendingGates();
         return new Promise((resolve, reject) => {
-            const onCancel = () => {
+            const offCancel = controller.onCancelled((reason) => {
                 this.cancelGateById(entry.id);
-                reject(abortReasonAsError(signal));
-            };
-            const offAbort = on.target(signal, "abort", onCancel, { once: true });
-            this.gates.resolvers.set(entry.id, {
-                method,
-                resolve: (res) => {
-                    offAbort();
-                    resolve(/** @type {never} */ (res));
-                },
+                if (reason !== "completed") {
+                    reject(abortReasonAsError(controller.signal));
+                }
+            });
+            this.gates.controllers.set(entry.id, {
+                controller,
                 reject: (err) => {
-                    offAbort();
+                    offCancel();
                     reject(err);
                 },
+            });
+            void controller.responsePromise.then((res) => {
+                offCancel();
+                resolve(/** @type {never} */ (res));
             });
             this.scheduleGateCoalesce();
         });
