@@ -380,6 +380,16 @@ export default class Documents {
             + '<p data-service-storage-usage data-mono data-text="storage-usage">0 B</p>'
             + '<p data-service-storage-breakdown data-mono data-text="storage-breakdown"></p>'
             + "</section>"
+            + '<section data-service-export aria-label="Export">'
+            + '<header data-export-header>'
+            + '<h3 data-i18n="export">Export</h3>'
+            + '<div data-export-actions>'
+            + '<button type="button" data-export-service="sqlite" data-bind="disabled:ws-settings-busy" data-i18n="export-database">Export database (.db)</button>'
+            + '<button type="button" data-export-service="digest-tar" data-bind="disabled:ws-settings-busy" data-i18n="export-digest">Export digest (.tar.gz)</button>'
+            + "</div>"
+            + "</header>"
+            + '<small data-export-notice data-i18n="share-unredacted-notice">Exports contain unredacted prompts and outputs (encrypted credentials stay outside plurnk.db); review before sharing.</small>'
+            + "</section>"
             + '<h3 data-i18n="workspaces">Workspaces</h3>'
             + '<div data-collection-bar-outlet></div>'
             + '<p data-workspaces-empty data-i18n="no-workspaces">No matching workspaces.</p>'

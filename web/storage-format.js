@@ -1,63 +1,24 @@
-// {§web-workspace-settings} {§web-page-shell} Pure formatting and parsing helpers for daemon storage quota telemetry.
+// {§web-workspace-settings} {§web-page-shell} Browser-side storage quota badge/indicator projection
+// delegating shared byte and status formatting to `@plurnk/plurnk-contracts`.
 
-/** @typedef {"unlimited" | "normal" | "pressure" | "exceeded"} StorageQuotaState */
+import {
+    formatBytes,
+    formatStorageBreakdownLine as formatContractsBreakdownLine,
+    formatStorageStatusReport,
+    formatStorageUsageLine,
+    isStorageQuotaState,
+    parseStorageSummary,
+} from "@plurnk/plurnk-contracts";
 
-/**
- * @typedef {{
- *   readonly state: StorageQuotaState,
- *   readonly usedBytes: number,
- *   readonly quotaBytes: number | null,
- *   readonly percent: number | null,
- *   readonly reclaimableBytes: number,
- *   readonly workspaceId: number | null,
- * }} StorageSummary
- */
+/** @typedef {import("@plurnk/plurnk-contracts").StorageQuotaState} StorageQuotaState */
+/** @typedef {import("@plurnk/plurnk-contracts").StorageSummary} StorageSummary */
 
-/** @param {unknown} value @returns {value is Record<string, unknown>} */
-const isRecord = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
-
-/** @param {unknown} value @returns {value is StorageQuotaState} */
-export const isStorageQuotaState = (value) =>
-    value === "unlimited" || value === "normal" || value === "pressure" || value === "exceeded";
-
-/**
- * Format a non-negative byte count in binary IEC units (`B`, `KiB`, `MiB`, `GiB`).
- * @param {number} bytes
- * @returns {string}
- */
-export function formatBytes(bytes) {
-    const safe = Number.isFinite(bytes) && bytes > 0 ? bytes : 0;
-    const gib = 1024 * 1024 * 1024;
-    const mib = 1024 * 1024;
-    const kib = 1024;
-    if (safe >= gib) return `${(safe / gib).toFixed(1)} GiB`;
-    if (safe >= mib) return `${(safe / mib).toFixed(1)} MiB`;
-    if (safe >= kib) return `${(safe / kib).toFixed(1)} KiB`;
-    return `${Math.round(safe)} B`;
-}
-
-/**
- * Normalize either a `ServiceStorageStatus` response or a `storage/changed` Watch event payload.
- * @param {unknown} raw
- * @returns {StorageSummary | null}
- */
-export function parseStorageSummary(raw) {
-    if (!isRecord(raw) || !isStorageQuotaState(raw.state) || typeof raw.usedBytes !== "number") {
-        return null;
-    }
-    const quotaBytes = typeof raw.quotaBytes === "number" ? raw.quotaBytes : null;
-    const percent = typeof raw.percent === "number" ? raw.percent : null;
-    const reclaimableBytes = typeof raw.reclaimableBytes === "number" ? raw.reclaimableBytes : 0;
-    const workspaceId = typeof raw.workspaceId === "number" ? raw.workspaceId : null;
-    return Object.freeze({
-        state: raw.state,
-        usedBytes: raw.usedBytes,
-        quotaBytes,
-        percent,
-        reclaimableBytes,
-        workspaceId,
-    });
-}
+export {
+    formatBytes,
+    formatStorageUsageLine,
+    isStorageQuotaState,
+    parseStorageSummary,
+};
 
 /**
  * Semantic badge tone (`data-badge`) for a storage quota state.
@@ -84,43 +45,12 @@ export function storageStateLabel(state) {
 }
 
 /**
- * Primary usage summary line (`48.2 MiB / 100.0 MiB (48%)` or `48.2 MiB (unlimited)`).
- * @param {StorageSummary} summary
- * @returns {string}
- */
-export function formatStorageUsageLine(summary) {
-    if (summary.quotaBytes === null) {
-        return `${formatBytes(summary.usedBytes)} (unlimited)`;
-    }
-    const pct = summary.percent !== null ? ` (${summary.percent}%)` : "";
-    return `${formatBytes(summary.usedBytes)} / ${formatBytes(summary.quotaBytes)}${pct}`;
-}
-
-/**
  * Domain storage breakdown line (`Files … · Extended … · Sessions … · Other … [· Reclaimable …]`).
  * @param {unknown} raw
  * @returns {string}
  */
 export function formatStorageBreakdownLine(raw) {
-    if (!isRecord(raw)) return "";
-    const breakdown = isRecord(raw.breakdown) ? raw.breakdown : null;
-    /** @type {string[]} */
-    const parts = [];
-    if (breakdown !== null) {
-        const filesB = typeof breakdown.filesBytes === "number" ? breakdown.filesBytes : 0;
-        const extendedB = typeof breakdown.extendedBytes === "number" ? breakdown.extendedBytes : 0;
-        const sessionsB = typeof breakdown.sessionsBytes === "number" ? breakdown.sessionsBytes : 0;
-        const otherB = typeof breakdown.otherBytes === "number" ? breakdown.otherBytes : 0;
-        parts.push(`Files ${formatBytes(filesB)}`);
-        parts.push(`Extended ${formatBytes(extendedB)}`);
-        parts.push(`Sessions ${formatBytes(sessionsB)}`);
-        parts.push(`Other ${formatBytes(otherB)}`);
-    }
-    const reclaimable = typeof raw.reclaimableBytes === "number" ? raw.reclaimableBytes : 0;
-    if (reclaimable > 0) {
-        parts.push(`Reclaimable ${formatBytes(reclaimable)}`);
-    }
-    return parts.join(" · ");
+    return formatContractsBreakdownLine(raw, { includeReclaimable: true });
 }
 
 /**
@@ -143,29 +73,53 @@ export function formatStorageIndicator(summary) {
 }
 
 /**
- * Multi-line CLI/modal storage status report for `/storage`.
+ * Multi-line modal storage status report for `/storage`.
  * @param {unknown} raw
  * @returns {string}
  */
 export function formatStorageReport(raw) {
-    const summary = parseStorageSummary(raw);
-    if (summary === null) return JSON.stringify(raw, null, 2);
-    const lines = [`Storage: ${formatStorageUsageLine(summary)} [${summary.state}]`];
-    const breakdownLine = formatStorageBreakdownLine(raw);
-    if (breakdownLine) lines.push(breakdownLine);
-    if (isRecord(raw) && Array.isArray(raw.workspaces) && raw.workspaces.length > 0) {
-        lines.push("", "Workspaces:");
-        for (const ws of raw.workspaces) {
-            if (!isRecord(ws) || typeof ws.name !== "string" || typeof ws.totalBytes !== "number") continue;
-            const quotaPart = typeof ws.quotaBytes === "number"
-                ? ` / ${formatBytes(ws.quotaBytes)}${typeof ws.percent === "number" ? ` (${ws.percent}%)` : ""}`
-                : "";
-            const archivedPart = ws.archived === true ? " [archived]" : "";
-            lines.push(`  ${ws.name}${archivedPart}: ${formatBytes(ws.totalBytes)}${quotaPart}`);
-        }
-    }
-    if (summary.reclaimableBytes > 0) {
-        lines.push("", `Run /storage reclaim to free up to ${formatBytes(summary.reclaimableBytes)}.`);
-    }
-    return lines.join("\n");
+    if (parseStorageSummary(raw) === null) return JSON.stringify(raw, null, 2);
+    return formatStorageStatusReport(raw, {
+        includeWorkspace: false,
+        includeWorkspacesList: true,
+        includeLargest: false,
+    });
+}
+
+/** @type {StorageSummary | null} */
+let cachedStorageSummary = null;
+let cachedStorageSummaryKey = "";
+/** @type {Set<(summary: StorageSummary | null) => void>} */
+const storageSummaryListeners = new Set();
+
+/**
+ * {§web-page-shell} {§web-workspace-settings} Record daemon storage summary observed from `storage/changed` or `service.storage.status`.
+ * @param {unknown} raw
+ */
+export function recordStorageSummary(raw) {
+    const parsed = parseStorageSummary(raw);
+    if (parsed === null) return;
+    const key = JSON.stringify(parsed);
+    if (key === cachedStorageSummaryKey) return;
+    cachedStorageSummary = parsed;
+    cachedStorageSummaryKey = key;
+    for (const listener of storageSummaryListeners) listener(parsed);
+}
+
+/**
+ * {§web-page-shell} {§web-workspace-settings} Read the most recently observed daemon storage summary, if any.
+ * @returns {StorageSummary | null}
+ */
+export function storageSummary() {
+    return cachedStorageSummary;
+}
+
+/**
+ * @param {(summary: StorageSummary | null) => void} listener
+ * @returns {() => void}
+ */
+export function onStorageSummary(listener) {
+    storageSummaryListeners.add(listener);
+    if (cachedStorageSummary !== null) listener(cachedStorageSummary);
+    return () => { storageSummaryListeners.delete(listener); };
 }

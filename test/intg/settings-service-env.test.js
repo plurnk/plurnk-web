@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
 import browserDiagnostics from "../browser-diagnostics.js";
@@ -175,6 +175,23 @@ test("{§web-workspace-settings} Service tab, storage quota, workspace delete, m
                             && /Reclaimed|No reclaimable free space/u.test(document.querySelector('#workspace-settings [data-text="ws-settings-message"]')?.textContent ?? ""),
                         );
 
+                        const serviceExportCard = svcPanel.locator("[data-service-export]");
+                        await serviceExportCard.waitFor({ state: "visible" });
+                        assert.match(await serviceExportCard.locator("[data-export-notice]").textContent() ?? "", /unredacted prompts and outputs/u);
+                        const [dbDownload] = await Promise.all([
+                            page.waitForEvent("download"),
+                            serviceExportCard.locator('[data-export-service="sqlite"]').click(),
+                        ]);
+                        assert.match(dbDownload.suggestedFilename(), /^plurnk-.*\.db$/u);
+                        const dbPath = await dbDownload.path();
+                        assert.ok(dbPath, "downloaded sqlite snapshot path exists");
+                        const dbBytes = await readFile(dbPath);
+                        assert.equal(dbBytes.subarray(0, 15).toString("utf8"), "SQLite format 3");
+                        await page.waitForFunction(() =>
+                            document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null
+                            && /Downloaded plurnk-.*\.db/u.test(document.querySelector('#workspace-settings [data-text="ws-settings-message"]')?.textContent ?? ""),
+                        );
+
                         // Workspaces Active/Archived filter, row Unarchive/Archive, and row Delete confirmation
                         const wsStateSelect = svcPanel.locator('[data-collection-filter-form] select[name="state"]');
                         await wsStateSelect.selectOption("archived");
@@ -311,6 +328,23 @@ test("{§web-workspace-settings} Service tab, storage quota, workspace delete, m
                             ["workspaces", "members", "models", "personas", "skills", "mcp", "env", "schedule"],
                         );
                         const wsPanel = settingsArticle.locator('[data-settings-panel="workspaces"]');
+                        const wsExportBox = wsPanel.locator("[data-workspace-export]");
+                        await wsExportBox.waitFor({ state: "visible" });
+                        assert.match(await wsExportBox.locator("[data-export-notice]").textContent() ?? "", /unredacted prompts and outputs/u);
+                        const [wsDigestDownload] = await Promise.all([
+                            page.waitForEvent("download"),
+                            wsExportBox.locator('[data-export-workspace="digest-tar"]').click(),
+                        ]);
+                        assert.match(wsDigestDownload.suggestedFilename(), /^plurnk-share-.*\.tar\.gz$/u);
+                        const wsDigestPath = await wsDigestDownload.path();
+                        assert.ok(wsDigestPath, "downloaded workspace digest archive path exists");
+                        const wsDigestBytes = await readFile(wsDigestPath);
+                        assert.equal(wsDigestBytes[0], 0x1f);
+                        assert.equal(wsDigestBytes[1], 0x8b);
+                        await page.waitForFunction(() =>
+                            document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null
+                            && /Downloaded plurnk-share-.*\.tar\.gz/u.test(document.querySelector('#workspace-settings [data-text="ws-settings-message"]')?.textContent ?? ""),
+                        );
                         const sessStateSelect = wsPanel.locator('[data-collection-filter-form] select[name="state"]');
                         await sessStateSelect.selectOption("archived");
                         await page.waitForFunction(() => document.querySelectorAll("#workspace-settings [data-sessions-rows] > li").length === 1);

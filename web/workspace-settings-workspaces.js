@@ -1,15 +1,17 @@
 import { $, $$, on, the } from "on_the_money";
 import { assertWorkspaceName } from "@plurnk/plurnk-contracts";
 import { directoryPath } from "../src/directory-addresses.js";
-import { daemonPolicy, recordStorageSummary } from "./endpoints.js";
+import { daemonPolicy } from "./endpoints.js";
 import managementAction from "./management-action.js";
 import { navigateTo } from "./page-lifetime.js";
 import { isRecord } from "./session-translator.js";
+import downloadShareExport from "./share-download.js";
 import {
     formatBytes,
     formatStorageBreakdownLine,
     formatStorageUsageLine,
     parseStorageSummary,
+    recordStorageSummary,
     storageBadgeTone,
     storageStateLabel,
 } from "./storage-format.js";
@@ -313,6 +315,32 @@ export function mountWorkspacesSettingsController(article, {
                 renderStorageSummary(refreshed.status, { allowHide: refreshed.unsupported });
             }
             return reclaimed > 0 ? `Reclaimed ${formatBytes(reclaimed)}.` : "No reclaimable free space.";
+        });
+    });
+
+    on(article, "click", "[data-export-service]", (_event, button) => {
+        if (!(button instanceof HTMLButtonElement)) return;
+        const rawFormat = button.dataset.exportService;
+        if (rawFormat !== "sqlite" && rawFormat !== "digest-tar") return;
+        void runMutation(async (mutSignal) => {
+            const saved = await downloadShareExport({ format: rawFormat }, mutSignal);
+            return `Downloaded ${saved.filename} (${formatBytes(saved.sizeBytes)}, unredacted).`;
+        });
+    });
+
+    on(article, "click", "[data-export-workspace]", (_event, button) => {
+        if (!(button instanceof HTMLButtonElement)) return;
+        const ctx = getContext();
+        if (ctx.workspaceId <= 0 && !ctx.workspaceName) return;
+        void runMutation(async (mutSignal) => {
+            const saved = await downloadShareExport(
+                {
+                    format: "digest-tar",
+                    ...(ctx.workspaceId > 0 ? { workspaceId: ctx.workspaceId } : { workspace: ctx.workspaceName }),
+                },
+                mutSignal,
+            );
+            return `Downloaded ${saved.filename} (${formatBytes(saved.sizeBytes)}, unredacted).`;
         });
     });
 

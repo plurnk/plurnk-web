@@ -134,6 +134,10 @@ test("{§web-workspace-settings} {§web-workspace-files} {§web-companion-pane} 
     assert.match(svcHtml, /<section id="service" data-settings-panel="service" aria-label="Service"/u);
     assert.match(svcHtml, /<section data-service-storage aria-label="Storage" hidden>/u);
     assert.match(svcHtml, /data-storage-reclaim/u);
+    assert.match(svcHtml, /<section data-service-export aria-label="Export">/u);
+    assert.match(svcHtml, /data-export-service="sqlite"/u);
+    assert.match(svcHtml, /data-export-service="digest-tar"/u);
+    assert.match(svcHtml, /unredacted prompts and outputs/u);
     assert.match(svcHtml, /<ul data-entity-list="flat" data-workspaces-rows><\/ul>/u);
     assert.match(svcHtml, /data-scope-segment="session" data-scope-active="false" hidden/u);
     assert.doesNotMatch(svcHtml, /<dl\b|id="workspace-create"|data-active-workspace-card/u);

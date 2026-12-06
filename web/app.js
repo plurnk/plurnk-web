@@ -10,7 +10,6 @@ import {
     onDaemonSurfaces,
     resolveSurfaceHref,
 } from "./endpoints.js";
-import initStorageIndicator from "./storage-indicator.js";
 import { navigateTo } from "./page-lifetime.js";
 import {
     completeOidcCallback,
@@ -83,7 +82,6 @@ function syncModuleSurfaces(surfaces = daemonSurfaces()) {
 if (isActiveAppView) {
     syncSignOutControl();
     syncModuleSurfaces();
-    initStorageIndicator(page);
     onOidcGrantChange(() => {
         syncSignOutControl();
         syncModuleSurfaces();
@@ -141,6 +139,14 @@ function afterDocumentLoad(start) {
         return;
     }
     on.target(window, "load", () => { start(); }, { once: true });
+}
+
+if (isActiveAppView && page !== "callback") {
+    afterDocumentLoad(() => {
+        void import("./storage-indicator.js").then(({ default: initStorageIndicator }) => {
+            initStorageIndicator(page);
+        });
+    });
 }
 
 if (main instanceof HTMLElement && isArrivalHome) {

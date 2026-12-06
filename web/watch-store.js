@@ -11,7 +11,7 @@ import {
     reduceWatchNotification as reduceBaseWatchNotification,
     watchSessionKey,
 } from "@plurnk/plurnk-contracts";
-import { parseStorageSummary } from "./storage-format.js";
+import { parseStorageSummary } from "@plurnk/plurnk-contracts";
 
 export {
     isActiveLoopLifecycle,
