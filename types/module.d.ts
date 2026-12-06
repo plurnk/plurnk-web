@@ -11,4 +11,8 @@ export interface WebModulePort {
     readonly credentials?: MermaidCredentialVerifier | null;
 }
 
-export default function createModule(): DaemonModule<unknown, WebModulePort>;
+export interface WebDaemonModule extends DaemonModule<unknown, WebModulePort> {
+    reload(): Promise<void>;
+}
+
+export default function createModule(): WebDaemonModule;

@@ -1,7 +1,10 @@
+import { createHash } from "node:crypto";
 import { readFile, stat } from "node:fs/promises";
-import { extname, isAbsolute } from "node:path";
+import { homedir } from "node:os";
+import { extname, isAbsolute, join } from "node:path";
 import { promisify } from "node:util";
 import { brotliCompress, gzip } from "node:zlib";
+import { errnoCode } from "@plurnk/plurnk-contracts";
 import { ConfigurationError, Knob } from "@plurnk/plurnk-meta";
 
 const compressBrotli = promisify(brotliCompress);
@@ -76,6 +79,7 @@ const SETTINGS_TAB_ID_PATTERN = /^[a-z0-9][a-z0-9-]{0,31}$/u;
  *   readonly themeColor: string,
  *   readonly aboutLinks: readonly AboutLink[],
  *   readonly themeCssFile: string | null,
+ *   readonly themeCssExplicit?: boolean,
  *   readonly themeCssHref: string | null,
  *   readonly icon: BrandIconAsset | null,
  *   readonly maskableIcon: BrandIconAsset | null,
@@ -95,6 +99,7 @@ export const DEFAULT_BRAND = Object.freeze({
     themeColor: DEFAULT_THEME_COLOR,
     aboutLinks: DEFAULT_ABOUT_LINKS,
     themeCssFile: null,
+    themeCssExplicit: false,
     themeCssHref: null,
     icon: null,
     maskableIcon: null,
@@ -349,6 +354,23 @@ function parseSettingsTabs(raw) {
 }
 
 /**
+ * Resolve `$XDG_CONFIG_HOME/plurnk/theme.css` (falling back to `~/.config/plurnk/theme.css`) when absolute.
+ * @param {NodeJS.ProcessEnv} [env]
+ * @returns {string | null}
+ */
+export function resolveDefaultXdgThemeCssFile(env = process.env) {
+    const xdg = (env.XDG_CONFIG_HOME ?? "").trim();
+    if (xdg !== "" && isAbsolute(xdg)) {
+        return join(xdg, "plurnk", "theme.css");
+    }
+    const homeCandidate = (env.HOME ?? "").trim() || homedir();
+    if (homeCandidate !== "" && isAbsolute(homeCandidate)) {
+        return join(homeCandidate, ".config", "plurnk", "theme.css");
+    }
+    return null;
+}
+
+/**
  * {§web-configuration} {§web-brand} {§web-settings-extensions} Validate brand identity, theme stylesheet, icon files, About links, and Settings extension tabs strictly.
  * @param {NodeJS.ProcessEnv} [env]
  * @returns {BrandConfig}
@@ -362,7 +384,9 @@ export function parseBrandConfig(env = process.env) {
     );
     const themeColor = parseThemeColor(Knob.text("PLURNK_WEB_THEME_COLOR", env));
     const aboutLinks = parseAboutLinks(Knob.text("PLURNK_WEB_ABOUT_LINKS", env));
-    const themeCssFile = parseOptionalAbsoluteCssFile(env.PLURNK_WEB_THEME_CSS_FILE, "PLURNK_WEB_THEME_CSS_FILE");
+    const explicitThemeCssFile = parseOptionalAbsoluteCssFile(env.PLURNK_WEB_THEME_CSS_FILE, "PLURNK_WEB_THEME_CSS_FILE");
+    const themeCssFile = explicitThemeCssFile ?? resolveDefaultXdgThemeCssFile(env);
+    const themeCssExplicit = explicitThemeCssFile !== null;
     const icon = parseOptionalIconFile(env.PLURNK_WEB_ICON_FILE, "PLURNK_WEB_ICON_FILE", "icon");
     const maskableIcon = parseOptionalIconFile(env.PLURNK_WEB_MASKABLE_ICON_FILE, "PLURNK_WEB_MASKABLE_ICON_FILE", "maskable");
     const settingsTabs = parseSettingsTabs(Knob.text("PLURNK_WEB_SETTINGS_TABS", env));
@@ -373,10 +397,32 @@ export function parseBrandConfig(env = process.env) {
         themeColor,
         aboutLinks,
         themeCssFile,
-        themeCssHref: themeCssFile === null ? null : BRAND_THEME_CSS_PATH,
+        themeCssExplicit,
+        themeCssHref: explicitThemeCssFile === null ? null : BRAND_THEME_CSS_PATH,
         icon,
         maskableIcon,
         settingsTabs,
+    });
+}
+
+/**
+ * Re-parse reloadable theme settings (`PLURNK_WEB_THEME_COLOR`, `PLURNK_WEB_THEME_CSS_FILE`, and XDG fallback) over an admitted `BrandConfig`.
+ * @param {BrandConfig} baseBrand
+ * @param {NodeJS.ProcessEnv} [env]
+ * @returns {BrandConfig}
+ */
+export function parseReloadableThemeBrand(baseBrand, env = process.env) {
+    const rawColor = env.PLURNK_WEB_THEME_COLOR;
+    const themeColor = rawColor !== undefined ? parseThemeColor(rawColor) : baseBrand.themeColor;
+    const explicitThemeCssFile = parseOptionalAbsoluteCssFile(env.PLURNK_WEB_THEME_CSS_FILE, "PLURNK_WEB_THEME_CSS_FILE");
+    const themeCssFile = explicitThemeCssFile ?? resolveDefaultXdgThemeCssFile(env);
+    const themeCssExplicit = explicitThemeCssFile !== null;
+    return Object.freeze({
+        ...baseBrand,
+        themeColor,
+        themeCssFile,
+        themeCssExplicit,
+        themeCssHref: explicitThemeCssFile === null ? null : BRAND_THEME_CSS_PATH,
     });
 }
 
@@ -541,37 +587,101 @@ async function readBrandFile(key, filePath, mediaType) {
 }
 
 /**
- * {§web-brand} {§web-settings-extensions} {§web-assets} Load configured brand CSS/icon files and Settings extension tabs once at startup, and synthesize `/manifest.webmanifest` when customized.
+ * Compute a lightweight stat signature (`dev:ino:size:mtimeMs`) for live theme change detection.
+ * @param {string | null} filePath
+ * @returns {Promise<string>}
+ */
+export async function statThemeSignature(filePath) {
+    if (filePath === null) return "none";
+    try {
+        const info = await stat(filePath);
+        return `${info.dev}:${info.ino}:${info.size}:${info.mtimeMs}`;
+    } catch (cause) {
+        if (errnoCode(cause) === "ENOENT") return "absent";
+        return "error";
+    }
+}
+
+/**
+ * {§web-brand} Load or clear `/brand/theme.css` (with SHA-256 content-digest query `?v=<hash>`) and update `/manifest.webmanifest`.
  * @param {BrandConfig} brand
  * @param {Map<string, import("./module.js").LoadedAsset>} resources
- * @returns {Promise<readonly LoadedSettingsTab[]>}
+ * @param {import("./module.js").LoadedAsset | undefined} [defaultManifestAsset]
+ * @returns {Promise<{ readonly brand: BrandConfig, readonly themeSignature: string }>}
+ */
+export async function loadThemeStylesheet(brand, resources, defaultManifestAsset) {
+    let resolvedHref = null;
+    let signature = "none";
+    if (brand.themeCssFile !== null) {
+        let info = null;
+        try {
+            info = await stat(brand.themeCssFile);
+        } catch (cause) {
+            if (errnoCode(cause) !== "ENOENT" || brand.themeCssExplicit === true) {
+                throw cause;
+            }
+        }
+        if (info === null) {
+            signature = "absent";
+            resources.delete(BRAND_THEME_CSS_PATH);
+        } else {
+            const bytes = await readRegularFileBytes(
+                brand.themeCssExplicit === true ? "PLURNK_WEB_THEME_CSS_FILE" : "theme.css",
+                brand.themeCssFile,
+            );
+            try {
+                UTF8_STRICT.decode(bytes);
+            } catch (cause) {
+                throw new Error(
+                    `${brand.themeCssExplicit === true ? "PLURNK_WEB_THEME_CSS_FILE" : "theme.css"}: '${brand.themeCssFile}' is not valid UTF-8.`,
+                    { cause },
+                );
+            }
+            const digest = createHash("sha256").update(bytes).digest("hex").slice(0, 12);
+            resolvedHref = `${BRAND_THEME_CSS_PATH}?v=${digest}`;
+            signature = `${info.dev}:${info.ino}:${info.size}:${info.mtimeMs}`;
+            resources.set(BRAND_THEME_CSS_PATH, await encodeBrandAsset(bytes, "text/css"));
+        }
+    } else {
+        resources.delete(BRAND_THEME_CSS_PATH);
+    }
+    const nextBrand = Object.freeze({
+        ...brand,
+        themeCssHref: resolvedHref,
+    });
+    if (!isDefaultManifestBrand(nextBrand)) {
+        const manifestBytes = Buffer.from(buildWebManifest(nextBrand), "utf8");
+        resources.set("/manifest.webmanifest", await encodeBrandAsset(manifestBytes, "application/manifest+json"));
+    } else if (defaultManifestAsset !== undefined) {
+        resources.set("/manifest.webmanifest", defaultManifestAsset);
+    }
+    return { brand: nextBrand, themeSignature: signature };
+}
+
+/**
+ * {§web-brand} {§web-settings-extensions} {§web-assets} Load configured brand CSS/icon files and Settings extension tabs, and synthesize `/manifest.webmanifest` when customized.
+ * @param {BrandConfig} brand
+ * @param {Map<string, import("./module.js").LoadedAsset>} resources
+ * @returns {Promise<{ readonly brand: BrandConfig, readonly settingsTabs: readonly LoadedSettingsTab[], readonly themeSignature: string }>}
  */
 export async function loadBrandAssets(brand, resources) {
-    if (brand.themeCssFile !== null && brand.themeCssHref !== null) {
+    const defaultManifest = resources.get("/manifest.webmanifest");
+    const { brand: nextBrand, themeSignature } = await loadThemeStylesheet(brand, resources, defaultManifest);
+    if (nextBrand.icon !== null) {
         resources.set(
-            brand.themeCssHref,
-            await readBrandFile("PLURNK_WEB_THEME_CSS_FILE", brand.themeCssFile, "text/css"),
+            nextBrand.icon.href,
+            await readBrandFile("PLURNK_WEB_ICON_FILE", nextBrand.icon.filePath, nextBrand.icon.mediaType),
         );
     }
-    if (brand.icon !== null) {
+    if (nextBrand.maskableIcon !== null) {
         resources.set(
-            brand.icon.href,
-            await readBrandFile("PLURNK_WEB_ICON_FILE", brand.icon.filePath, brand.icon.mediaType),
+            nextBrand.maskableIcon.href,
+            await readBrandFile("PLURNK_WEB_MASKABLE_ICON_FILE", nextBrand.maskableIcon.filePath, nextBrand.maskableIcon.mediaType),
         );
-    }
-    if (brand.maskableIcon !== null) {
-        resources.set(
-            brand.maskableIcon.href,
-            await readBrandFile("PLURNK_WEB_MASKABLE_ICON_FILE", brand.maskableIcon.filePath, brand.maskableIcon.mediaType),
-        );
-    }
-    if (!isDefaultManifestBrand(brand)) {
-        const manifestBytes = Buffer.from(buildWebManifest(brand), "utf8");
-        resources.set("/manifest.webmanifest", await encodeBrandAsset(manifestBytes, "application/manifest+json"));
     }
     /** @type {LoadedSettingsTab[]} */
     const loadedTabs = [];
-    for (const tab of brand.settingsTabs) {
+    for (const tab of nextBrand.settingsTabs) {
         const html = await readUtf8TextFile(`PLURNK_WEB_SETTINGS_TABS[${tab.id}].htmlFile`, tab.htmlFile);
         validateSettingsTabHtml(tab.id, html);
         if (tab.scriptFile !== null && tab.scriptHref !== null) {
@@ -588,5 +698,9 @@ export async function loadBrandAssets(brand, resources) {
             scriptHref: tab.scriptHref,
         }));
     }
-    return Object.freeze(loadedTabs);
+    return {
+        brand: nextBrand,
+        settingsTabs: Object.freeze(loadedTabs),
+        themeSignature,
+    };
 }

@@ -1,7 +1,14 @@
 import { readFile } from "node:fs/promises";
 import { ConfigurationError, Knob } from "@plurnk/plurnk-meta";
 import { Problems } from "@plurnk/plurnk-contracts";
-import { loadBrandAssets, parseBrandConfig } from "./brand.js";
+import {
+    BRAND_THEME_CSS_PATH,
+    loadBrandAssets,
+    loadThemeStylesheet,
+    parseBrandConfig,
+    parseReloadableThemeBrand,
+    statThemeSignature,
+} from "./brand.js";
 import indexDocument from "./index-document.js";
 import { parseDirectory, parseSettingsSection } from "./directory-addresses.js";
 import Documents from "./documents.js";
@@ -33,6 +40,7 @@ import Diagrams from "./diagrams.js";
 /**
  * @typedef {{
  *   start: (knobs: DocumentKnobs) => Promise<void>,
+ *   reload?: () => Promise<void> | void,
  *   snapshot: () => Promise<{ documents: Documents, resources: ReadonlyMap<string, LoadedAsset> }>,
  *   close?: () => Promise<void> | void,
  * }} ModuleAssetSource
@@ -49,10 +57,75 @@ function parseBearerToken(header) {
     return match ? match[1] : null;
 }
 
-/** {§web-assets} @returns {ModuleAssetSource} */
+/** {§web-assets} {§web-brand} @returns {ModuleAssetSource} */
 function productionAssets() {
-    /** @type {{ documents: Documents, resources: ReadonlyMap<string, LoadedAsset> } | null} */
+    /** @type {{
+     *   documents: Documents,
+     *   resources: Map<string, LoadedAsset>,
+     *   rootHtml: string,
+     *   acpUrl: string | null,
+     *   overviewSessions: number | null,
+     *   overviewExcerptChars: number | null,
+     *   baseBrand: import("./brand.js").BrandConfig,
+     *   activeBrand: import("./brand.js").BrandConfig,
+     *   settingsTabs: readonly import("./brand.js").LoadedSettingsTab[],
+     *   auth: import("./http.js").AuthConfig,
+     *   defaultManifest: LoadedAsset | undefined,
+     *   themeSignature: string,
+     * } | null} */
     let loaded = null;
+    /** @type {Promise<void> | null} */
+    let refreshing = null;
+
+    /** @param {{ force: boolean }} opts */
+    const refreshTheme = async ({ force }) => {
+        if (loaded === null) return;
+        const current = loaded;
+        try {
+            const candidateBrand = force
+                ? parseReloadableThemeBrand(current.baseBrand, process.env)
+                : current.activeBrand;
+            if (!force) {
+                const sig = await statThemeSignature(candidateBrand.themeCssFile);
+                if (sig === current.themeSignature) return;
+            }
+            const nextResources = new Map(current.resources);
+            const { brand: nextBrand, themeSignature } = await loadThemeStylesheet(
+                candidateBrand,
+                nextResources,
+                current.defaultManifest,
+            );
+            const documents = new Documents(current.rootHtml, {
+                acpUrl: current.acpUrl,
+                overviewSessions: current.overviewSessions,
+                overviewExcerptChars: current.overviewExcerptChars,
+                brand: nextBrand,
+                settingsTabs: current.settingsTabs,
+                auth: current.auth,
+            });
+            loaded = {
+                ...current,
+                documents,
+                resources: nextResources,
+                activeBrand: nextBrand,
+                themeSignature,
+            };
+        } catch (error) {
+            console.error(
+                "plurnk-web: retained previous theme snapshot after reload error:",
+                error instanceof Error ? error.message : String(error),
+            );
+        }
+    };
+
+    const serializeRefresh = (/** @type {boolean} */ force) => {
+        const task = (refreshing ?? Promise.resolve()).then(() => refreshTheme({ force }));
+        refreshing = task.finally(() => {
+            if (refreshing === task) refreshing = null;
+        });
+        return task;
+    };
+
     return {
         async start({ acpUrl, overviewSessions, overviewExcerptChars, brand, auth }) {
             // {§web-assets} Requests select entries, never filesystem paths.
@@ -70,27 +143,45 @@ function productionAssets() {
             if (!stylesheetAsset || stylesheetAsset.mediaType !== "text/css") {
                 throw new Error("The application stylesheet is absent from the web asset inventory.");
             }
-            const settingsTabs = await loadBrandAssets(brand, resources);
+            const defaultManifest = resources.get("/manifest.webmanifest");
+            const { brand: activeBrand, settingsTabs, themeSignature } = await loadBrandAssets(brand, resources);
             const documents = new Documents(rootHtml, {
                 acpUrl,
                 overviewSessions,
                 overviewExcerptChars,
-                brand,
+                brand: activeBrand,
                 settingsTabs,
                 auth,
             });
-            loaded = { documents, resources };
+            loaded = {
+                documents,
+                resources,
+                rootHtml,
+                acpUrl,
+                overviewSessions,
+                overviewExcerptChars,
+                baseBrand: brand,
+                activeBrand,
+                settingsTabs,
+                auth,
+                defaultManifest,
+                themeSignature,
+            };
+        },
+        async reload() {
+            await serializeRefresh(true);
         },
         async snapshot() {
             if (loaded === null) throw new Error("Web assets must be loaded before serving requests.");
-            return loaded;
+            await serializeRefresh(false);
+            return { documents: loaded.documents, resources: loaded.resources };
         },
     };
 }
 
 /** {§web-host} {§web-configuration} {§web-package}
  * @param {ModuleAssetSource} [assets]
- * @returns {import("@plurnk/plurnk-modules").DaemonModule<unknown, WebModulePort>}
+ * @returns {import("../types/module.js").WebDaemonModule}
  */
 export default function createModule(assets = productionAssets()) {
     /** @type {import("@plurnk/plurnk-modules").ContainedConfiguration[]} */
@@ -219,7 +310,13 @@ export default function createModule(assets = productionAssets()) {
                         } else {
                             throw new RequestError(404, "The requested page does not exist.");
                         }
-                        res.writeHead(200, { ...headers, "content-type": "text/html; charset=utf-8", "content-length": body.byteLength });
+                        res.writeHead(200, {
+                            ...headers,
+                            "content-type": "text/html; charset=utf-8",
+                            "content-length": body.byteLength,
+                            "x-plurnk-theme-color": documents.themeColor,
+                            ...(documents.themeCssHref !== null ? { "x-plurnk-theme-stylesheet": documents.themeCssHref } : {}),
+                        });
                         res.end(req.method === "HEAD" ? undefined : body);
                         return;
                     }
@@ -230,6 +327,9 @@ export default function createModule(assets = productionAssets()) {
                     }
                     const resource = resources.get(indexDocument(pathname));
                     if (resource === undefined) throw new RequestError(404, "The requested page or resource does not exist.");
+                    if (pathname === BRAND_THEME_CSS_PATH) {
+                        res.setHeader("cache-control", "no-cache");
+                    }
                     await sendAsset(req, res, resource);
                 } catch (error) {
                     if (!(error instanceof RequestError)) throw error;
@@ -261,6 +361,9 @@ export default function createModule(assets = productionAssets()) {
                 try { await request; }
                 finally { requests.delete(request); }
             });
+        },
+        async reload() {
+            await assets.reload?.();
         },
         stop,
         async close() {

@@ -51,7 +51,7 @@
         gap: 0.2ch;
         padding: 0.12rem 0.45rem;
         border: var(--otm-border-width) solid var(--otm-muted-border-color);
-        border-radius: 999px;
+        border-radius: calc(var(--otm-border-radius) * 999);
         background-color: var(--plurnk-pill-surface);
         font-family: var(--otm-font-family-monospace);
         font-size: 0.8125em;
@@ -173,7 +173,7 @@
         margin: 0;
         padding: 0.3rem 0.7rem;
         border: var(--otm-border-width) solid var(--otm-primary);
-        border-radius: 999px;
+        border-radius: calc(var(--otm-border-radius) * 999);
         box-shadow: var(--otm-card-box-shadow);
         font-size: 0.85em;
         font-weight: 700;

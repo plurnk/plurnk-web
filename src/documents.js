@@ -236,6 +236,16 @@ export default class Documents {
         return this.#settingsSections;
     }
 
+    /** @returns {string} */
+    get themeColor() {
+        return this.#brand.themeColor;
+    }
+
+    /** @returns {string | null} */
+    get themeCssHref() {
+        return this.#brand.themeCssHref;
+    }
+
     #htmlBootAttributes() {
         const acpAttr = this.#acpUrl === null ? "invalid" : this.#acpUrl;
         const sessionsAttr = this.#overviewSessions === null ? "invalid" : String(this.#overviewSessions);

@@ -6,7 +6,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseEnv, promisify } from "node:util";
 import { brotliCompress, gzip } from "node:zlib";
 import { build } from "vite";
-import { DEFAULT_BRAND, loadBrandAssets } from "../src/brand.js";
+import { DEFAULT_BRAND, loadBrandAssets, parseReloadableThemeBrand, statThemeSignature } from "../src/brand.js";
 import { DEFAULT_AUTH_CONFIG } from "../src/http.js";
 import createModule from "../src/module.js";
 import { readAssetBytes } from "../src/static-assets.js";
@@ -97,8 +97,13 @@ export default function createDevModule(options = {}) {
     let building = null;
 
     async function sourceSignature() {
-        const [webSig, docStat] = await Promise.all([treeSignature(webDir), stat(documentsPath)]);
-        return { signature: `${webSig}\n@documents:${docStat.size}:${docStat.mtimeMs}`, docMtime: docStat.mtimeMs };
+        const themeFile = knobs?.brand?.themeCssFile ?? null;
+        const [webSig, docStat, themeSig] = await Promise.all([
+            treeSignature(webDir),
+            stat(documentsPath),
+            statThemeSignature(themeFile),
+        ]);
+        return { signature: `${webSig}\n@documents:${docStat.size}:${docStat.mtimeMs}\n@theme:${themeSig}`, docMtime: docStat.mtimeMs };
     }
 
     async function ensureCurrent() {
@@ -151,8 +156,8 @@ export default function createDevModule(options = {}) {
                 brand: DEFAULT_BRAND,
                 auth: DEFAULT_AUTH_CONFIG,
             };
-            const settingsTabs = await loadBrandAssets(activeKnobs.brand, resources);
-            const documents = new DocumentsClass(rootHtml, { ...activeKnobs, settingsTabs });
+            const { brand: activeBrand, settingsTabs } = await loadBrandAssets(activeKnobs.brand, resources);
+            const documents = new DocumentsClass(rootHtml, { ...activeKnobs, brand: activeBrand, settingsTabs });
             compiled = { documents, resources, stylesheetPath };
             currentSignature = (await sourceSignature()).signature;
         })();
@@ -179,12 +184,22 @@ export default function createDevModule(options = {}) {
                 await ensureCurrent();
                 return;
             }
-            const settingsTabs = await loadBrandAssets(initialKnobs.brand, compiled.resources);
+            const { brand: activeBrand, settingsTabs } = await loadBrandAssets(initialKnobs.brand, compiled.resources);
             const rootHtml = (await readAssetBytes(root)).toString("utf8");
             compiled = {
                 ...compiled,
-                documents: new DocumentsClass(rootHtml, { ...initialKnobs, settingsTabs }),
+                documents: new DocumentsClass(rootHtml, { ...initialKnobs, brand: activeBrand, settingsTabs }),
             };
+        },
+        async reload() {
+            if (knobs !== null) {
+                try {
+                    knobs = { ...knobs, brand: parseReloadableThemeBrand(knobs.brand, process.env) };
+                    currentSignature = "";
+                } catch {
+                    // Retain last-known-good knobs on reload error.
+                }
+            }
         },
         async snapshot() {
             const state = await ensureCurrent();
