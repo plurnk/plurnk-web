@@ -8,6 +8,8 @@ import {
     formatStorageUsageLine,
     parseStorageSummary,
 } from "../web/storage-format.js";
+import { shareUrl } from "../web/endpoints.js";
+import { parseShareFilename } from "../web/share-download.js";
 import {
     createWatchState,
     isActiveLoopLifecycle,
@@ -219,4 +221,20 @@ test("{§web-search} {§web-workspace-settings} {§web-page-shell} watch-store h
     assert.match(formatStorageBreakdownLine(statusRaw), /Files 62\.0 MiB · Extended 12\.0 MiB · Sessions 8\.0 MiB · Other 3\.0 MiB · Reclaimable 4\.0 MiB/u);
     assert.match(formatStorageReport(statusRaw), /Storage: 85\.0 MiB \/ 100\.0 MiB \(85%\) \[pressure\]/u);
     assert.match(formatStorageReport(statusRaw), /beta: 62\.0 MiB/u);
+
+    // shareUrl and Content-Disposition filename parsing
+    assert.equal(shareUrl({ format: "sqlite" }), "http://127.0.0.1/share?format=sqlite");
+    assert.equal(
+        shareUrl({ format: "digest-tar", workspaceId: 7 }),
+        "http://127.0.0.1/share?format=digest-tar&workspaceId=7",
+    );
+    assert.equal(
+        shareUrl({ format: "digest-tar", workspace: "alpha" }),
+        "http://127.0.0.1/share?format=digest-tar&workspace=alpha",
+    );
+    assert.equal(
+        parseShareFilename('attachment; filename="plurnk-20261206T030000Z.db"', "fallback.db"),
+        "plurnk-20261206T030000Z.db",
+    );
+    assert.equal(parseShareFilename(null, "plurnk.db"), "plurnk.db");
 });

@@ -1,9 +1,10 @@
 import { $, on, the } from "on_the_money";
 import { directoryPath, settingsPath } from "../src/directory-addresses.js";
 import describeFailure from "./failure.js";
-import { authLogoutMethod, authLogoutUrl, recordStorageSummary } from "./endpoints.js";
+import { authLogoutMethod, authLogoutUrl } from "./endpoints.js";
 import { hasActiveOidcGrant, signOut } from "./oidc.js";
-import { formatBytes, formatStorageReport } from "./storage-format.js";
+import downloadShareExport from "./share-download.js";
+import { formatBytes, formatStorageReport, recordStorageSummary } from "./storage-format.js";
 import {
     expandPromptCommand,
     extractOpenPaths,
@@ -322,6 +323,18 @@ export default function sessionCommands(main, actions) {
                 return true;
             }
             if (name === "share") {
+                if (!rest) {
+                    const ctx = actions.getContext?.();
+                    const saved = await downloadShareExport(
+                        {
+                            format: "digest-tar",
+                            ...(ctx?.workspaceName ? { workspace: ctx.workspaceName } : {}),
+                        },
+                        signal,
+                    );
+                    showStatus(`Downloaded ${saved.filename} (${formatBytes(saved.sizeBytes)}, unredacted).`);
+                    return true;
+                }
                 const res = await call("workspace.share", { folder: rest });
                 const folder = isRecord(res) && typeof res.folder === "string" ? res.folder : rest;
                 showStatus(`Shared digest: ${folder}.`);

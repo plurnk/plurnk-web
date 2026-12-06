@@ -237,8 +237,7 @@ export function parseCommand(text) {
         || (singleRequiredArg.has(name) && args.length !== 1)
         || (name === "rename" && rest.length === 0)
         || (name === "model" && args.length > 2)
-        || (name === "loop" && args[0] !== undefined && !/^[1-9]\d*$/u.test(args[0]))
-        || (name === "share" && rest.length === 0)) {
+        || (name === "loop" && args[0] !== undefined && !/^[1-9]\d*$/u.test(args[0]))) {
         throw new Error(`Invalid arguments for /${name}. Use /help ${name}.`);
     }
     return { name, rest, args };

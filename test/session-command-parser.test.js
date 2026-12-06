@@ -134,7 +134,16 @@ test("{§web-session-commands} isCommand and parseCommand enforce arity, shell-s
     assert.throws(() => parseCommand("/effort low high"), /Invalid arguments for \/effort/u);
     assert.throws(() => parseCommand("/rollback"), /Invalid arguments for \/rollback/u);
     assert.throws(() => parseCommand("/rename   "), /Invalid arguments for \/rename/u);
-    assert.throws(() => parseCommand("/share"), /Invalid arguments for \/share/u);
+    assert.deepEqual(parseCommand("/share"), {
+        name: "share",
+        rest: "",
+        args: [],
+    });
+    assert.deepEqual(parseCommand("/share /tmp/out"), {
+        name: "share",
+        rest: "/tmp/out",
+        args: ["/tmp/out"],
+    });
     assert.throws(() => parseCommand("/loop 0"), /Invalid arguments for \/loop/u);
     assert.throws(() => parseCommand("/loop abc"), /Invalid arguments for \/loop/u);
     assert.throws(() => parseCommand('/schedule add "unterminated'), /Unclosed double quote/u);

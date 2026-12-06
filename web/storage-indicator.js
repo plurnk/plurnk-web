@@ -1,8 +1,8 @@
 // {§web-page-shell} Quiet header storage badge shown strictly when storage is in pressure or exceeded state.
 import { $, the } from "on_the_money";
-import { onDaemonSurfaces, onStorageSummary, storageSummary } from "./endpoints.js";
+import { onDaemonSurfaces } from "./endpoints.js";
 import { onOidcGrantChange } from "./oidc.js";
-import { formatStorageIndicator } from "./storage-format.js";
+import { formatStorageIndicator, onStorageSummary, storageSummary } from "./storage-format.js";
 
 /**
  * Mount the reactive quiet storage indicator inside `<header><nav aria-label="Main navigation"><ul>`.

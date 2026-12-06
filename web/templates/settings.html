@@ -28,6 +28,12 @@
                 <form id="workspace-delete" data-workspace-delete-form>
                     <input type="hidden" name="workspace" value="">
                 </form>
+                <div data-workspace-export>
+                    <div data-export-actions>
+                        <button type="button" data-export-workspace="digest-tar" data-bind="disabled:ws-settings-busy" data-i18n="export-workspace-digest">Export workspace digest (.tar.gz)</button>
+                    </div>
+                    <small data-export-notice data-i18n="share-unredacted-notice">Exports contain unredacted prompts and outputs (encrypted credentials stay outside plurnk.db); review before sharing.</small>
+                </div>
             </section>
             <div data-workspace-sessions-section hidden>
                 <h3 data-i18n="sessions">Sessions</h3>
