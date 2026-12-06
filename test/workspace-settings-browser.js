@@ -25,11 +25,10 @@ export default async function verifyWorkspaceSettings({ t, withDaemon }) {
         model.reset();
         const workspace = `ws-settings-${crypto.randomUUID()}`;
 
-        // Create a zero-session workspace via workspace.env.list (creates workspace without creating a session)
+        // Create a zero-session workspace explicitly via workspace.create (without creating a session).
         const wsCreator = createAgent(base);
         const createdWs = await wsCreator.send({
-            workspace,
-            action: { kind: "workspace.env.list", params: {} },
+            action: { kind: "workspace.create", params: { name: workspace } },
         });
         assert.equal(createdWs.result.ok, true, JSON.stringify(createdWs.result));
         wsCreator.close();
