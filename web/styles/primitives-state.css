@@ -191,7 +191,7 @@
         padding: 0.1rem 0.5rem;
         overflow: hidden;
         border: var(--otm-border-width) solid var(--plurnk-badge-muted-border);
-        border-radius: 999px;
+        border-radius: calc(var(--otm-border-radius) * 999);
         background-color: var(--plurnk-badge-muted-bg);
         color: var(--plurnk-badge-muted-ink);
         font-size: 0.75rem;

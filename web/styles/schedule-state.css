@@ -251,7 +251,7 @@
     [data-receipt-badge] {
         padding: 0.05rem 0.45rem;
         border: var(--otm-border-width) solid var(--otm-muted-border-color);
-        border-radius: 999px;
+        border-radius: calc(var(--otm-border-radius) * 999);
         font-size: 0.82em;
     }
 

@@ -1,14 +1,21 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
-import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, readFile, rm, unlink, writeFile } from "node:fs/promises";
 import { createServer, request } from "node:http";
-import { test } from "node:test";
+import { join } from "node:path";
+import { after, test } from "node:test";
 import { pathToFileURL } from "node:url";
+import { chromium } from "playwright";
 import createModule from "../src/module.js";
 import { resolveIssuerOrigin } from "../src/http.js";
 import { readAsset } from "../src/static-assets.js";
+import { createAcpServerFixture } from "./acp-server-fixture.js";
+import browserDiagnostics from "./browser-diagnostics.js";
 import verifyDirectories from "./directories.js";
+import { closeSharedBrowsers, launchBrowser } from "./engines.js";
 import verifyStaticAssets from "./static-assets.js";
+
+after(() => closeSharedBrowsers());
 
 test("{§web-host} {§web-configuration} installed module claims root on the assembled floor", () => {
     const enabled = createModule();
@@ -452,7 +459,7 @@ test("{§web-brand} {§web-configuration} brand knobs fail hard on missing/inval
     assert.ok(html.includes('<meta name="description" content="Acme hosted workspace.">'));
     assert.ok(html.includes('<link rel="icon" href="/brand/icon.svg" type="image/svg+xml" sizes="any">'));
     assert.ok(!html.includes("apple-touch-icon"), "custom SVG brand icon omits default Plurnk apple-touch-icon");
-    assert.ok(html.includes('<link rel="stylesheet" href="/brand/theme.css">'));
+    assert.match(html, /<link rel="stylesheet" href="\/brand\/theme\.css\?v=[0-9a-f]{12}">/u);
     assert.ok(html.includes('<dt data-about-link-term>Docs</dt><dd data-about-link-value><a href="https://docs.acme.example/" target="_blank" rel="noopener noreferrer">docs.acme.example/</a></dd>'));
     assert.ok(html.includes('<dt data-about-link-term>Terms</dt><dd data-about-link-value><a href="/terms?v=1#top">/terms?v=1#top</a></dd>'));
     assert.ok(html.includes('<dt data-about-link-term>Support</dt><dd data-about-link-value><a href="mailto:support@acme.example">support@acme.example</a></dd>'));
@@ -800,4 +807,226 @@ test("{§web-browser-security} resolveIssuerOrigin honors loopback X-Forwarded-H
     assert.equal(crossOriginRes.status, 200);
     assert.match(crossOriginRes.headers.get("content-security-policy") ?? "", /connect-src 'self' https:\/\/bot\.example\.com;/u);
     await crossOriginRes.text();
+});
+
+test("{§web-brand} {§web-document} default XDG theme.css discovery, live reload + Watch retint without draft loss, error containment, and zero-radius pill scaling (#227)", async (t) => {
+    const keys = ["XDG_CONFIG_HOME", "PLURNK_WEB_THEME_CSS_FILE", "PLURNK_WEB_THEME_COLOR"];
+    const original = Object.fromEntries(keys.map((key) => [key, process.env[key]]));
+    const scratchUrl = await mkdtemp(new URL("../.xdg-theme-test-", import.meta.url));
+    const scratchPath = new URL(".", pathToFileURL(`${scratchUrl}/`)).pathname;
+    const xdgConfigHome = join(scratchPath, "xdg-config");
+    const xdgThemeFile = join(xdgConfigHome, "plurnk", "theme.css");
+    await mkdir(join(xdgConfigHome, "plurnk"), { recursive: true });
+
+    t.after(async () => {
+        for (const [key, value] of Object.entries(original)) {
+            if (value === undefined) delete process.env[key];
+            else process.env[key] = value;
+        }
+        await rm(scratchPath, { recursive: true, force: true });
+    });
+
+    process.env.XDG_CONFIG_HOME = xdgConfigHome;
+    process.env.PLURNK_WEB_THEME_CSS_FILE = "";
+    process.env.PLURNK_WEB_THEME_COLOR = "#148800";
+
+    const acp = createAcpServerFixture({ defaultWorkspaces: [], defaultSessions: [] });
+    acp.onAcp((msg) => {
+        if (msg.method === "session/list") return { result: { sessions: [] } };
+        return { result: { workspaces: [], sessions: [] } };
+    });
+    /** @type {Set<import("node:http").ServerResponse>} */
+    const watchClients = new Set();
+    let eventSeq = 1;
+
+    const sendSseEvent = (/** @type {import("node:http").ServerResponse} */ res, /** @type {string} */ event, /** @type {Record<string, unknown>} */ envelope) => {
+        const id = envelope.id;
+        res.write(`id: ${id}\nevent: ${event}\ndata: ${JSON.stringify(envelope)}\n\n`);
+    };
+
+    const broadcastConfigReload = () => {
+        eventSeq += 1;
+        const envelope = {
+            id: eventSeq,
+            event: "config/changed",
+            timestamp: Date.now(),
+            workspaceId: null,
+            sessionId: null,
+            data: { workspaceId: null, scope: "service", key: "*" },
+        };
+        for (const client of watchClients) {
+            if (!client.writableEnded) sendSseEvent(client, "config/changed", envelope);
+        }
+    };
+
+    const mod = createModule();
+    /** @type {import("node:http").RequestListener | undefined} */
+    let webHandler;
+    await mod.start({ registerHttpRoute(_prefix, serve) { webHandler = serve; } });
+
+    const server = createServer((req, res) => {
+        const url = req.url ?? "/";
+        if (url === "/acp" || url.startsWith("/acp?")) {
+            acp.handleHttp(req, res);
+            return;
+        }
+        if (url === "/notifications" || url.startsWith("/notifications?")) {
+            res.writeHead(200, {
+                "content-type": "text/event-stream; charset=utf-8",
+                "cache-control": "no-cache",
+                connection: "keep-alive",
+            });
+            sendSseEvent(res, "notifications/snapshot", {
+                id: eventSeq,
+                event: "notifications/snapshot",
+                timestamp: Date.now(),
+                workspaceId: null,
+                sessionId: null,
+                data: {
+                    reason: "initial",
+                    epoch: "epoch-227",
+                    latestId: eventSeq,
+                    workspaces: [{ id: 7, name: "conversation", projectRoot: null, projectLabel: null, archived: false, order: 1 }],
+                    sessions: [{
+                        workspaceId: 7,
+                        workspaceName: "conversation",
+                        projectRoot: null,
+                        projectLabel: null,
+                        id: 9,
+                        name: "session1",
+                        origin: "model",
+                        kind: "root",
+                        lifecycle: "idle",
+                        gates: 0,
+                        archived: false,
+                    }],
+                    proposals: [],
+                    interactions: [],
+                    omitted: 0,
+                },
+            });
+            watchClients.add(res);
+            req.on("close", () => watchClients.delete(res));
+            return;
+        }
+        webHandler?.(req, res);
+    });
+    t.after(async () => {
+        for (const client of watchClients) client.end();
+        watchClients.clear();
+        await acp.close();
+        await mod.close();
+        server.closeAllConnections();
+        await new Promise((resolve, reject) => server.close((err) => err ? reject(err) : resolve(undefined)));
+    });
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    const base = `http://127.0.0.1:${server.address().port}`;
+
+    // Initially XDG theme.css is absent -> 404 on /brand/theme.css and no theme link in HTML.
+    assert.equal((await fetch(`${base}/brand/theme.css`)).status, 404);
+    const initialHtml = await (await fetch(`${base}/`)).text();
+    assert.equal(initialHtml.includes("/brand/theme.css"), false);
+
+    const browser = await launchBrowser(chromium);
+    const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    const checkBrowser = browserDiagnostics(context);
+    try {
+        const page = await context.newPage();
+        await page.goto(`${base}/settings/search`);
+        const draftInput = page.locator('#search-controls input[name="q"]');
+        await draftInput.waitFor();
+        // Wait for Watch SSE subscriber to connect before triggering live reload
+        const waitForWatchClient = async () => {
+            for (let i = 0; i < 100 && watchClients.size === 0; i += 1) {
+                await new Promise((r) => setTimeout(r, 25));
+            }
+            assert.ok(watchClients.size > 0, "browser Watch SSE connected");
+        };
+        await waitForWatchClient();
+
+        // Type an unsent draft and inject pill/badge probes so we verify zero state loss & 0px pill scaling
+        await draftInput.fill("unsent draft across live theme reload");
+
+        // 1. Create $XDG_CONFIG_HOME/plurnk/theme.css with --otm-border-radius: 0px -> reload + Watch broadcast retints live!
+        await writeFile(
+            xdgThemeFile,
+            ":root { --otm-border-radius: 0px; --xdg-live-probe: 17px; }\n",
+            "utf8",
+        );
+        process.env.PLURNK_WEB_THEME_COLOR = "#224488";
+        await mod.reload();
+        broadcastConfigReload();
+
+        await page.waitForFunction(
+            () => getComputedStyle(document.documentElement).getPropertyValue("--xdg-live-probe").trim() === "17px",
+        );
+        assert.equal(await page.locator('meta[name="theme-color"]').getAttribute("content"), "#224488");
+        assert.equal(await draftInput.inputValue(), "unsent draft across live theme reload", "unsent input draft preserved");
+
+        // Verify --otm-border-radius: 0px collapses button, textarea, article, [data-badge], [data-operation-tally], and button[data-jump-bottom] to 0px
+        const radii = await page.evaluate(() => {
+            const probeHost = document.createElement("div");
+            probeHost.innerHTML = '<article data-probe-card><textarea data-probe-textarea></textarea><button type="button" data-probe-button>Go</button><span data-badge="ok">ok</span><div data-prompt-pills><span data-operation-tally>1</span></div><button type="button" data-jump-bottom></button></article>';
+            document.body.append(probeHost);
+            try {
+                return {
+                    card: getComputedStyle(probeHost.querySelector("[data-probe-card]")).borderRadius,
+                    textarea: getComputedStyle(probeHost.querySelector("[data-probe-textarea]")).borderRadius,
+                    button: getComputedStyle(probeHost.querySelector("[data-probe-button]")).borderRadius,
+                    badge: getComputedStyle(probeHost.querySelector("[data-badge]")).borderRadius,
+                    tally: getComputedStyle(probeHost.querySelector("[data-operation-tally]")).borderRadius,
+                    jump: getComputedStyle(probeHost.querySelector("[data-jump-bottom]")).borderRadius,
+                };
+            } finally {
+                probeHost.remove();
+            }
+        });
+        assert.deepEqual(radii, {
+            card: "0px",
+            textarea: "0px",
+            button: "0px",
+            badge: "0px",
+            tally: "0px",
+            jump: "0px",
+        });
+
+        // 2. Modify XDG theme.css -> live update swaps ?v=<hash> cleanly with single active brand link
+        await writeFile(
+            xdgThemeFile,
+            ":root { --otm-border-radius: 6px; --xdg-live-probe: 31px; }\n",
+            "utf8",
+        );
+        await mod.reload();
+        broadcastConfigReload();
+
+        await page.waitForFunction(
+            () => getComputedStyle(document.documentElement).getPropertyValue("--xdg-live-probe").trim() === "31px",
+        );
+        assert.equal(await page.locator('link[rel="stylesheet"][href^="/brand/theme.css"]').count(), 1);
+
+        // 3. Mid-flight empty/corrupt theme file retains last-known-good snapshot
+        await writeFile(xdgThemeFile, "", "utf8");
+        await mod.reload();
+        const retainedCss = await (await fetch(`${base}/brand/theme.css`)).text();
+        assert.match(retainedCss, /--xdg-live-probe: 31px/u);
+
+        // 4. Deleting optional XDG theme.css + reload removes /brand/theme.css from snapshot and open page
+        await unlink(xdgThemeFile);
+        await mod.reload();
+        broadcastConfigReload();
+
+        await page.waitForFunction(
+            () => document.querySelectorAll('link[rel="stylesheet"][href^="/brand/theme.css"]').length === 0,
+        );
+        assert.equal(
+            await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--xdg-live-probe").trim()),
+            "",
+        );
+        assert.equal((await fetch(`${base}/brand/theme.css`)).status, 404);
+        assert.equal(await draftInput.inputValue(), "unsent draft across live theme reload");
+        checkBrowser();
+    } finally {
+        await context.close();
+    }
 });

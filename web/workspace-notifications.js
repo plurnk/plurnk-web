@@ -1,4 +1,4 @@
-import { $, on } from "on_the_money";
+import { $, $$, on } from "on_the_money";
 import { buildNotificationsUrl, parseSseByteStream } from "@plurnk/plurnk-contracts";
 import accessHeaders from "./access-headers.js";
 import { boundedFetch } from "./deadline.js";
@@ -42,6 +42,86 @@ const FOLLOWER_AUTH_SETTLE_MS = 250;
 const LEASE_TTL_MS = 8_000;
 const LEASE_RENEW_MS = 3_000;
 const WATCH_OPEN_TIMEOUT_MS = 10_000;
+
+/** @type {Promise<void> | null} */
+let themeSyncInFlight = null;
+let themeSyncQueued = false;
+
+async function applyLiveBrandThemeOnce() {
+    if (typeof window !== "object" || typeof document !== "object") return;
+    const protocol = window.location?.protocol ?? "";
+    if (protocol !== "http:" && protocol !== "https:") return;
+    let fetched;
+    try {
+        fetched = await boundedFetch(
+            "/index.html",
+            {
+                method: "HEAD",
+                credentials: "same-origin",
+                cache: "no-store",
+            },
+            {
+                signals: [visitSignal()],
+                openTimeoutMs: WATCH_OPEN_TIMEOUT_MS,
+            },
+        );
+    } catch {
+        return;
+    }
+    try {
+        if (!fetched.response.ok) return;
+        const nextColor = fetched.response.headers.get("x-plurnk-theme-color");
+        if (nextColor) {
+            const meta = $('meta[name="theme-color"]');
+            if (meta && meta.getAttribute("content") !== nextColor) {
+                meta.setAttribute("content", nextColor);
+            }
+        }
+        const nextHref = fetched.response.headers.get("x-plurnk-theme-stylesheet");
+        const existingLinks = $$('link[rel="stylesheet"][href^="/brand/theme.css"]');
+        if (!nextHref) {
+            for (const link of existingLinks) link.remove();
+            return;
+        }
+        if (existingLinks.length === 1 && existingLinks[0].getAttribute("href") === nextHref) {
+            return;
+        }
+        const anchor = existingLinks.at(-1) ?? $$('link[rel="stylesheet"]').at(-1) ?? null;
+        if (!anchor?.parentNode) return;
+        const nextLink = /** @type {HTMLLinkElement} */ (anchor.cloneNode(false));
+        nextLink.removeAttribute("crossorigin");
+        nextLink.removeAttribute("integrity");
+        nextLink.setAttribute("rel", "stylesheet");
+        nextLink.setAttribute("href", nextHref);
+        const removePrior = () => {
+            for (const link of existingLinks) {
+                if (link !== nextLink) link.remove();
+            }
+        };
+        nextLink.onload = removePrior;
+        nextLink.onerror = () => {
+            nextLink.remove();
+        };
+        anchor.after(nextLink);
+    } finally {
+        fetched.cleanup();
+    }
+}
+
+function syncLiveBrandTheme() {
+    if (themeSyncInFlight !== null) {
+        themeSyncQueued = true;
+        return;
+    }
+    themeSyncInFlight = (async () => {
+        do {
+            themeSyncQueued = false;
+            await applyLiveBrandThemeOnce();
+        } while (themeSyncQueued);
+    })().finally(() => {
+        themeSyncInFlight = null;
+    });
+}
 
 /** @typedef {"connecting" | "connected" | "disconnected" | "signed-out" | "closed"} NotificationState */
 
@@ -253,6 +333,13 @@ export function subscribeWorkspaceNotifications({ workspaceId, onNotification, o
             }
             if (payload.event === "storage/changed" && isRecord(payload.data)) {
                 recordStorageSummary(payload.data);
+            }
+            if (
+                payload.event === "config/changed"
+                && payload.workspaceId == null
+                && (!isRecord(payload.data) || payload.data.scope !== "workspace")
+            ) {
+                syncLiveBrandTheme();
             }
             for (const listener of listeners) {
                 if (!matchesListenerWorkspace(payload, listener.workspaceId)) continue;
