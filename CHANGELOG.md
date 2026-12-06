@@ -1,5 +1,14 @@
 # @plurnk/plurnk-web
 
+## 6.2.0
+
+> Bare `#N` issue citations reference our development forge rather than GitHub issues; open bug reports and questions on [GitHub issues](https://github.com/plurnk/plurnk/issues).
+
+### Minor Changes
+
+- Add consistent whole-database (`.db` and `.tar.gz`) and per-workspace (`.tar.gz`) export downloads in `/settings/service`, `/settings/workspaces`, and interactive `/share` over authenticated `GET /share` alongside the unredacted-data notice, and deduplicate storage quota formatters onto `@plurnk/plurnk-contracts` `^12.2.0` (`#221`).
+- Admit `mailto:` and origin-relative `PLURNK_WEB_ABOUT_LINKS` entries alongside `https://`, point `bugs.url` and default About issue links to `https://github.com/plurnk/plurnk/issues`, and upgrade `on_the_money` (`^0.18.0`), `@plurnk/plurnk-meta` (`^4.3.0`), and `@plurnk/plurnk-acp` (`^5.3.0`) (`#222`, `#223`, `#224`).
+
 ## 6.1.0
 
 > Bare `#N` issue citations reference our development forge rather than GitHub issues; open bug reports and questions on [GitHub issues](https://github.com/plurnk/plurnk-web/issues).
