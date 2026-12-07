@@ -91,8 +91,9 @@ export default async function verifySemanticContent(t) {
                     await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
                     assert.equal(await row("read").locator("[data-body-reference], details").count(), 0);
                     assert.deepEqual(requests, [], "a read summary never fetches its readback body");
-                    await present([read, result("read", { status: 404, problem: { title: "Entry not found", detail: "README.md is missing.", recovery: "Choose an existing path." } })]);
-                    assert.equal(await field(row("read"), "outcome").textContent(), "Entry not found — README.md is missing. — Choose an existing path.");
+                    await present([read, result("read", { status: 404, problem: { title: "Entry not found", detail: "No file exists at 'AGENTS.local.md'." } })]);
+                    assert.equal(await field(row("read"), "outcome").textContent(), "No file exists at 'AGENTS.local.md'.");
+                    assert.equal(await row("read").locator("details").count(), 0, "a 404 without recovery has no disclosure body or chevron");
                     for (const colorScheme of /** @type {const} */ (["light", "dark"])) {
                         await page.emulateMedia({ colorScheme });
                         const appearance = await field(row("read"), "outcome").evaluate((element) => ({
@@ -108,6 +109,44 @@ export default async function verifySemanticContent(t) {
                     assert.ok(operandsBox.y >= outcomeBox.y + outcomeBox.height, "the rendered operands start below the diagnostic row");
                     assert.equal(await row("read").getAttribute("data-plurnk-status"), "404");
                     assert.equal(await field(row("read"), "count").count(), 0, "replacement snapshot removes a stale count");
+
+                    await present([read, result("read", {
+                        status: 404,
+                        problem: { title: "Entry not found", detail: "No file exists at 'AGENTS.local.md'.", diagnostic: "Closest member: 'AGENTS.md'." },
+                    })]);
+                    assert.equal(await field(row("read"), "outcome").textContent(), "No file exists at 'AGENTS.local.md'. — Closest member: 'AGENTS.md'.");
+                    assert.equal(await row("read").locator("details").count(), 0, "a single-line diagnostic already in the summary creates no duplicate disclosure");
+
+                    const invalidEdit = call("edit-invalid", "edit", selection("src/app.js", null, null));
+                    await present([invalidEdit, result("edit-invalid", {
+                        status: 400,
+                        problem: { title: "Invalid argument", detail: "edit requires range or pattern.", recovery: "mcp({ ... })" },
+                    })]);
+                    await list.locator("[data-operations] > details > summary").click();
+                    assert.equal(await field(row("edit-invalid"), "outcome").textContent(), "edit requires range or pattern.");
+                    assert.equal(await row("edit-invalid").locator("article > details").evaluate((node) => node.open), false, "recovery disclosure starts closed");
+                    assert.equal(await row("edit-invalid").locator("article > details > pre").isVisible(), false);
+                    await row("edit-invalid").locator("article > details > summary").click();
+                    assert.equal(await row("edit-invalid").locator("article > details > pre").isVisible(), true);
+                    assert.equal(await row("edit-invalid").locator("article > details > pre").textContent(), "Recovery: mcp({ ... })");
+
+                    const bodiedEdit = call("edit-bodied", "edit", { ...selection("src/app.js", null, null), body: "const x = 1;" });
+                    await present([bodiedEdit, result("edit-bodied", {
+                        status: 400,
+                        problem: {
+                            title: "Invalid argument",
+                            detail: "edit requires range or pattern.",
+                            diagnostic: "1 | edit(\"src/app.js\")\n  | ^",
+                            recovery: "mcp({ ... })",
+                        },
+                    })]);
+                    await list.locator("[data-operations] > details > summary").click();
+                    assert.equal(await field(row("edit-bodied"), "outcome").textContent(), "edit requires range or pattern.");
+                    assert.equal(
+                        await row("edit-bodied").locator("article > details > pre").textContent(),
+                        'const x = 1;\n\n1 | edit("src/app.js")\n  | ^\n\nRecovery: mcp({ ... })',
+                        "authored body, multi-line diagnostic, and wire recovery separate cleanly in disclosure",
+                    );
 
                     await present([call("copy", "copy", { source: selection("a.txt", [2, 4], "/source/"), destination: selection("b.txt", [9], null) })]);
                     await list.locator("[data-operations] > details > summary").click();

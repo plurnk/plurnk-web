@@ -652,9 +652,9 @@ export default async function verifySessionPage({ t, withDaemon }) {
                         })));
                         const reads = calls.filter(({ name }) => name === "read");
                         assert.equal(reads.length, 2);
-                        assert.ok(reads.every(({ body }) => body === ""), "bodyless read calls are semantic entries, not argument envelopes");
                         const readRows = page.locator('[data-call-id][data-plurnk-type="read"]');
                         const successful = readRows.filter({ has: page.locator('[data-plurnk-field="count"]') });
+                        assert.equal(await successful.locator("details").count(), 0, "successful read calls are semantic entries, not argument envelopes");
                         assert.equal(await successful.locator('[data-plurnk-field="path"]').textContent(), "witness.txt");
                         assert.equal(await successful.locator('[data-plurnk-field="scope"]').textContent(), "L1");
                         assert.equal(await successful.locator('[data-plurnk-field="pattern"]').textContent(), "/cobalt/");
@@ -666,7 +666,14 @@ export default async function verifySessionPage({ t, withDaemon }) {
                         const missing = run.messages.filter(({ role }) => role === "tool")
                             .flatMap(({ content }) => typeof content === "string" ? [JSON.parse(content)] : []).find(({ problem }) => problem?.title === "Entry not found");
                         assert.ok(missing, "the fixture actually produced a missing-entry Problem");
-                        assert.ok((await readRows.locator('[data-plurnk-field="outcome"]').allTextContents()).some((text) => text.includes(missing.problem.detail)), "the real operation diagnostic is visible content");
+                        const missingCall = reads.find(({ id }) => id !== successfulId);
+                        assert.equal(
+                            missingCall?.body,
+                            missing.problem.recovery ? `Recovery: ${missing.problem.recovery}` : "",
+                            "failed read discloses only supplied wire recovery, never rawInput arguments",
+                        );
+                        const readOutcomes = await readRows.locator('[data-plurnk-field="outcome"]').allTextContents();
+                        assert.ok(readOutcomes.some((text) => text.includes(missing.problem.detail) && !text.includes("Entry not found")), "the real operation diagnostic is visible content without title stuttering");
                         assert.equal(requests.filter((request) => entryRequest(request, "log")).length, 0, "the browser does not fetch read bodies for its summary");
                         assert.equal(await readRows.locator("a, button, [data-body-reference]").count(), 0);
                         for (const colorScheme of /** @type {const} */ (["light", "dark"])) {

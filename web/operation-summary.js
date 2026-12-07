@@ -105,15 +105,36 @@ function formatCount(op, count) {
 }
 
 /** @param {RecordValue | null} receipt @param {unknown} status @param {string} error */
-function outcomeOf(receipt, status, error) {
+export function outcomeOf(receipt, status, error) {
     const problem = record(receipt?.problem);
     const parts = [error];
-    if (typeof status === "number" && status >= 400) parts.push(
-        textOf(problem?.title), textOf(problem?.detail), textOf(problem?.recovery), textOf(receipt?.detail),
-    );
-    else if (status === 204) parts.push(textOf(receipt?.detail));
+    if (typeof status === "number" && status >= 400) {
+        const problemHead = textOf(problem?.detail) || textOf(problem?.title);
+        const diagnostic = textOf(problem?.diagnostic);
+        const receiptDetail = textOf(receipt?.detail);
+        parts.push(
+            problemHead,
+            diagnostic && !diagnostic.includes("\n") && !problemHead.includes(diagnostic) ? diagnostic : "",
+            receiptDetail && receiptDetail !== problemHead ? receiptDetail : "",
+        );
+    } else if (status === 204) parts.push(textOf(receipt?.detail));
     const outcome = [...new Set(parts.filter(Boolean))].join(" — ");
     return outcome || (typeof status === "number" && status >= 400 ? String(status) : "");
+}
+
+/** @param {RecordValue | null} receipt @param {unknown} status @param {string} error */
+export function problemDisclosureOf(receipt, status, error) {
+    if (typeof status !== "number" || status < 400) return "";
+    const problem = record(receipt?.problem);
+    if (!problem) return "";
+    const summary = outcomeOf(receipt, status, error);
+    const diagnostic = textOf(problem.diagnostic);
+    const recovery = textOf(problem.recovery);
+    /** @type {string[]} */
+    const parts = [];
+    if (diagnostic && !summary.includes(diagnostic)) parts.push(diagnostic);
+    if (recovery) parts.push(recovery.startsWith("Recovery:") ? recovery : `Recovery: ${recovery}`);
+    return parts.join("\n\n");
 }
 
 /** @param {Element} outlet @param {Field[]} fields */

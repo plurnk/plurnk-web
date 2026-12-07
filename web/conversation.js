@@ -13,7 +13,7 @@ import {
 } from "./conversation-prepare.js";
 import { SAFE_RASTER_IMAGE_MIMES, mountRasterImage } from "./inline-images.js";
 import markdown from "./markdown.js";
-import operationSummary, { bodyOf, record } from "./operation-summary.js";
+import operationSummary, { bodyOf, problemDisclosureOf, record } from "./operation-summary.js";
 
 /** @typedef {import("./session-translator.js").Message} Message */
 /** @typedef {import("./session-translator.js").MessagePart} MessagePart */
@@ -169,6 +169,7 @@ export default function conversation(root, readBody) {
         const actorDescription = actor
             ? (actorDirection === "inbound" ? `From ${actor.actor}` : `To ${actor.actor}`)
             : null;
+        const status = typeof receipt?.status === "number" ? receipt.status : typeof facts?.status === "number" ? facts.status : null;
         the(row, {
             "message-id": message.id,
             "message-role": message.role,
@@ -183,7 +184,7 @@ export default function conversation(root, readBody) {
             "loop-seq": loopSeq ?? 1,
             "plurnk-type": typeof op === "string" ? op : null,
             "plurnk-session": typeof facts?.sessionId === "number" ? facts.sessionId : null,
-            "plurnk-status": typeof receipt?.status === "number" ? receipt.status : typeof facts?.status === "number" ? facts.status : null,
+            "plurnk-status": status,
             "plurnk-signal": typeof receipt?.completion === "number" ? receipt.completion : typeof facts?.signal === "number" ? facts.signal : null,
             "plurnk-state": typeof facts?.state === "string" ? facts.state : null,
         });
@@ -191,19 +192,23 @@ export default function conversation(root, readBody) {
         if (linked !== undefined && (typeof linked?.url !== "string" || typeof linked?.mimeType !== "string")) {
             throw new TypeError("Reasoning body reference must supply its URL and MIME type.");
         }
+        const problemDisclosure = summarized && !conversational ? problemDisclosureOf(receipt, status, error) : "";
         /** @type {string | readonly MessagePart[] | undefined} */
         let content;
         if (call) {
             const authored = bodyOf(args, op);
+            const combinedText = [authored, problemDisclosure].filter(Boolean).join("\n\n");
             const toolImages = !isReplyOp(op)
                 ? extractToolImageParts({ rawContent: ownResult?.content, callContent: call.content, op, receipt, facts, answeredFacts, call, args, error })
                 : [];
             content = toolImages.length > 0
-                ? [...(authored ? [{ type: /** @type {const} */ ("text"), text: authored }] : []), ...toolImages]
-                : authored;
+                ? [...(combinedText ? [{ type: /** @type {const} */ ("text"), text: combinedText }] : []), ...toolImages]
+                : combinedText;
         } else if (summarized && message.role === "tool" && !isReplyOp(op)) {
             const toolImages = extractToolImageParts({ rawContent: message.content, callContent: undefined, op, receipt, facts, answeredFacts, call: undefined, args, error });
-            content = toolImages.length > 0 ? toolImages : "";
+            content = toolImages.length > 0
+                ? [...(problemDisclosure ? [{ type: /** @type {const} */ ("text"), text: problemDisclosure }] : []), ...toolImages]
+                : problemDisclosure;
         } else if (linked) {
             content = [{ type: /** @type {const} */ ("resource_link"), uri: linked.url, mimeType: linked.mimeType }];
         } else if (message.role === "user") {
