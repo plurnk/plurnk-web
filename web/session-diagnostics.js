@@ -10,12 +10,21 @@ const noticeFields = (notice) => ({
 });
 
 /** @param {import("@plurnk/plurnk-contracts").ProblemDetails} problem */
-const problemFields = (problem) => ({
-    diagnosticLevel: "error",
-    diagnosticTitle: problem.title,
-    heading: problem.title,
-    body: [...new Set([problem.detail, problem.recovery].filter((text) => typeof text === "string" && text && text !== problem.title))].join("\n\n"),
-});
+const problemFields = (problem) => {
+    const diagnostic = typeof problem.diagnostic === "string"
+        && problem.diagnostic
+        && problem.diagnostic !== problem.title
+        && problem.diagnostic !== problem.detail
+        && !problem.detail.includes(problem.diagnostic)
+        ? problem.diagnostic
+        : "";
+    return {
+        diagnosticLevel: /** @type {const} */ ("error"),
+        diagnosticTitle: problem.title,
+        heading: problem.title,
+        body: [...new Set([problem.detail, diagnostic, problem.recovery].filter((text) => typeof text === "string" && text && text !== problem.title))].join("\n\n"),
+    };
+};
 
 /** {§web-session-diagnostics} Distinct observations belong to the page, never the SDK conversation.
  * @param {HTMLElement} root

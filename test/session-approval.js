@@ -449,7 +449,7 @@ export default async function verifySessionApproval({ t, withDaemon: startDaemon
         assert.equal(requests.length, 3);
         assert.notEqual(requests[1].result?.outcome?.optionId, requests[2].result?.outcome?.optionId);
         const outcome = page.locator('[data-call-id][data-plurnk-type="sh"] [data-plurnk-field="outcome"]');
-        assert.equal(await outcome.textContent(), "Rejected — The proposal was rejected (rejected).");
+        assert.equal(await outcome.textContent(), "The proposal was rejected (rejected).");
         checkBrowser();
     }));
 

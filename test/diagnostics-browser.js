@@ -64,11 +64,24 @@ export default async function verifyDiagnostics(t) {
                     assert.equal(await rows.last().locator("pre").isVisible(), true);
                     await receive(structuredClone(problem));
                     assert.equal(await rows.last().locator("details").evaluate((node) => node.open), true, "repeated diagnostic preserves inspection");
+                    const parseProblem = {
+                        sessionUpdate: "notice", severity: "error", title: "Parse error",
+                        _meta: { plurnk: { problem: {
+                            type: "https://problems.plurnk.xyz/fixture/parse", title: "Parse error", status: 400,
+                            detail: "Invalid statement.", diagnostic: "1:12 unexpected EOF", recovery: "Pass valid JSON.", retryable: false,
+                        } } },
+                    };
+                    await receive(parseProblem);
+                    assert.equal(
+                        await rows.last().locator("pre").textContent(),
+                        "Invalid statement.\n\n1:12 unexpected EOF\n\nPass valid JSON.",
+                        "distinct problem.diagnostic renders between detail and recovery",
+                    );
                     assert.equal(await list.locator("img, script, form, a").count(), 0, "diagnostic data cannot create actions or network requests");
                     assert.equal(await page.locator("[data-messages] > li").count(), 0, "diagnostics never fabricate conversation messages");
                     await assert.rejects(receive({ ...notice, _meta: { plurnk: { notice: { source: "broken" } } } }), /invalid Notice/u);
                     await assert.rejects(receive({ ...problem, _meta: { plurnk: { problem: { title: "broken" } } } }), /invalid RFC 9457 Problem Details/u);
-                    assert.equal(await rows.count(), 6, "invalid data cannot displace valid diagnostics");
+                    assert.equal(await rows.count(), 7, "invalid data cannot displace valid diagnostics");
                     checkBrowser();
                 } finally { await browser.close(); }
             });
