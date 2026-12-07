@@ -1,5 +1,15 @@
 # @plurnk/plurnk-web
 
+## 6.3.0
+
+> Bare `#N` issue citations reference our development forge rather than GitHub issues; open bug reports and questions on [GitHub issues](https://github.com/plurnk/plurnk/issues).
+
+### Minor Changes
+
+- Add `$XDG_CONFIG_HOME/plurnk/theme.css` discovery, live stylesheet retinting on reload, and `0px` square-corner pill scaling (`#227`).
+- Drop `ProblemDetails.title` stuttering on inline operation summary headers while exposing `problem.recovery` and multi-line `problem.diagnostic` inside expandable card disclosures (`#230`).
+- Remove retired `PLURNK_SERVICE_MEMBERS_MODEL_SCOPE` enum hints (`#226`), create zero-session workspaces via `workspace.create` (`#225`), and upgrade `on_the_money` (`^0.19.0`), `@plurnk/plurnk-meta` (`^4.3.1`), `@plurnk/plurnk-acp` (`^5.4.0`), and `@plurnk/plurnk-contracts` (`^12.3.0`) (`#228`, `#229`).
+
 ## 6.2.0
 
 > Bare `#N` issue citations reference our development forge rather than GitHub issues; open bug reports and questions on [GitHub issues](https://github.com/plurnk/plurnk/issues).
