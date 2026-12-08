@@ -1,4 +1,5 @@
 import { $, $$, on, the } from "on_the_money";
+import { attachModelCombobox } from "./combobox.js";
 import {
     listConfigEntries,
     listModelProviders,
@@ -81,6 +82,16 @@ export function mountModelsSection(article, {
     /** @type {SettingsScope} */
     let lastModelsScope = getScope();
     let lastModelEditable = true;
+    /** @type {Map<string, string>} */
+    const aliasRouteByName = new Map();
+
+    const aliasRouteBox = $(article, '[data-model-alias-save-form] [data-model-combobox="aliasRoute"]');
+    const aliasRouteCombobox = aliasRouteBox instanceof HTMLElement
+        ? attachModelCombobox(aliasRouteBox, {
+            getCache: () => modelSearchCache,
+            signal: getContext().signal,
+        })
+        : null;
 
     const providersPanel = mountModelProvidersPanel(article, {
         invoke,
@@ -189,13 +200,18 @@ export function mountModelsSection(article, {
             }
             const emptyMessage = hasFilter
                 ? "No matching configured models."
-                : "No configured models available. Set a provider API key in Service › Models or the daemon environment.";
+                : activeScope === "service"
+                    ? "No catalog models match ready providers yet. Add a provider API key above or check configured aliases."
+                    : "No catalog models match ready providers yet. Configure provider API keys under Service › Models.";
+            const rangeStart = catalog.items.length === 0 ? 0 : catalog.offset + 1;
+            const rangeEnd = catalog.offset + catalog.items.length;
+            const rangeText = catalog.items.length === 0
+                ? "Showing 0 of 0"
+                : `Showing ${rangeStart}–${rangeEnd} of ${catalog.total}`;
             the(modelsPanel, {
                 "catalog-count": catalog.items.length,
                 "model-empty": emptyMessage,
-                "model-offset": catalog.offset,
-                "model-count": catalog.items.length,
-                "model-total": catalog.total,
+                "model-range": rangeText,
                 "model-more": catalog.nextOffset === undefined ? "" : "More matches are available; narrow the search.",
             });
         }
@@ -326,15 +342,25 @@ export function mountModelsSection(article, {
                         ? ctx.workspaceId > 0 && modelEditable
                         : modelEditable;
                 const usableFlag = rowUsable ? "true" : "false";
+                aliasRouteByName.clear();
+                for (const item of aliases) {
+                    aliasRouteByName.set(item.alias, `${item.provider}/${item.model}`);
+                }
+                const effectiveModelKey = activeScope === "service"
+                    ? null
+                    : configEntries?.get("PLURNK_MODEL")?.value?.trim() || null;
                 $.cloneEach(aliasBody, "#workspace-model-alias-row", aliases, (itemEl, item) => {
                     const aliasEditable = configEntries === null || configEntries.get(`PLURNK_MODEL_${item.alias}`)?.editable !== false;
+                    const isScopedActive = activeScope === "service"
+                        ? item.active
+                        : effectiveModelKey === item.alias;
                     the(itemEl, {
                         "alias-name": item.alias,
                         "alias-route": `${item.provider}/${item.model}`,
                         "alias-effort": item.effort ?? "Unspecified",
-                        "alias-active": item.active ? "Default" : "Configured",
-                        "alias-badge": item.active ? "accent" : "muted",
-                        "alias-default": item.active ? "true" : "false",
+                        "alias-active": isScopedActive ? "Default" : "Configured",
+                        "alias-badge": isScopedActive ? "accent" : "muted",
+                        "alias-default": isScopedActive ? "true" : "false",
                         "alias-removable": activeScope === "service" && aliasEditable ? "true" : "false",
                         "alias-primary-label": labels.primary,
                         "alias-child-label": labels.child,
@@ -447,6 +473,23 @@ export function mountModelsSection(article, {
         const alias = String(new FormData(form).get("alias") ?? "").trim();
         if (!alias) return;
         const scope = getScope();
+        if (operation === "edit") {
+            const disclosure = $(article, 'details[data-family-disclosure="model-alias"]');
+            const saveForm = $(article, "form[data-model-alias-save-form]");
+            if (disclosure instanceof HTMLDetailsElement) disclosure.open = true;
+            if (saveForm instanceof HTMLFormElement) {
+                const aliasInput = $(saveForm, 'input[name="alias"]');
+                const routeInput = $(saveForm, 'input[name="route"]');
+                if (aliasInput instanceof HTMLInputElement) aliasInput.value = alias;
+                if (routeInput instanceof HTMLInputElement) routeInput.value = aliasRouteByName.get(alias) ?? "";
+                saveForm.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
+                const focusTarget = routeInput instanceof HTMLElement
+                    ? routeInput
+                    : aliasInput instanceof HTMLElement ? aliasInput : null;
+                focusTarget?.focus();
+            }
+            return;
+        }
         void runMutation(async () => {
             if (operation === "remove") {
                 const callTarget = (/** @type {string} */ kind, /** @type {Record<string, unknown>} */ params = {}) => invoke(kind, params);
@@ -478,6 +521,7 @@ export function mountModelsSection(article, {
             catalogLookup?.abort();
             providersPanel.dispose();
             formsController.dispose();
+            aliasRouteCombobox?.dispose();
         },
     };
 }

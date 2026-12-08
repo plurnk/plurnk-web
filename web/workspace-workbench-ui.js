@@ -77,9 +77,12 @@ export function createWorkbenchTabs({
                         ? (settingsPath("sessions", { workspace: currentWorkspaceName, session: session.name }) ?? sessionHash)
                         : sessionHash;
                     if (link.getAttribute("href") !== nextHref) link.setAttribute("href", nextHref);
-                    const hoverTitle = titleText !== null
+                    const baseHoverTitle = titleText !== null
                         ? `${titleText} (#${session.name} · ${session.lifecycle})`
                         : `#${session.name} (${session.lifecycle})`;
+                    const hoverTitle = session.name === selectedSessionName
+                        ? `${baseHoverTitle} — click for session settings`
+                        : baseHoverTitle;
                     if (link.getAttribute("title") !== hoverTitle) link.setAttribute("title", hoverTitle);
                     if (session.name === selectedSessionName) link.setAttribute("aria-current", "true");
                     else link.removeAttribute("aria-current");

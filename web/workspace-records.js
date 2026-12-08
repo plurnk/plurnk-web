@@ -197,20 +197,21 @@ export function renderScopeBarDom(hostEl, scopeBar, {
     if (wsSegment instanceof HTMLElement) {
         wsSegment.dataset.scopeActive = projected.wsSegmentActive ? "true" : "false";
     }
+    const wsLabel = explicitScopeLinks ? (projected.wsParam ?? (workspaceName || null)) : projected.wsParam;
     if (wsLink instanceof HTMLAnchorElement) {
-        wsLink.hidden = projected.wsParam === null;
+        wsLink.hidden = wsLabel === null;
         wsLink.href = explicitScopeLinks
-            ? (scopeTargetHref("workspace", section, { workspace: workspaceName || null }) ?? projected.workspaceHref)
+            ? (scopeTargetHref("workspace", section, { workspace: wsLabel }) ?? projected.workspaceHref)
             : projected.workspaceHref;
         if (projected.wsCurrent) wsLink.setAttribute("aria-current", "true");
         else wsLink.removeAttribute("aria-current");
         the(wsLink, {
-            "scope-workspace-label": projected.wsParam ?? "",
+            "scope-workspace-label": wsLabel ?? "",
             ...(workspaceGlyph ? { "scope-workspace-glyph": workspaceGlyph } : {}),
         });
     }
     if (wsSelect instanceof HTMLSelectElement) {
-        wsSelect.setAttribute("aria-label", projected.wsParam !== null ? "Switch workspace" : "Select workspace");
+        wsSelect.setAttribute("aria-label", wsLabel !== null ? "Switch workspace" : "Select workspace");
     }
 
     const showSess = showSessionOverride !== undefined ? showSessionOverride : projected.showSessionSegment;

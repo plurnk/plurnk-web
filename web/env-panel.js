@@ -251,6 +251,7 @@ export function populateEnvPanel(panel, res, listScope, {
                 "env-readonly": row.readOnly ? "true" : "false",
                 "env-value": row.displayValue,
                 "env-status": row.statusText,
+                "env-status-title": row.statusText,
                 "env-badge": badgeTone,
                 "env-overridable": row.overridable ? "true" : "false",
                 "env-editable-here": row.editableHere ? "true" : "false",
@@ -347,6 +348,15 @@ export function mountEnvSectionController(article, {
             editingTarget: editingEnvTarget,
             busy: isBusy(),
         });
+        const envSection = $(article, '[data-settings-panel="env"]');
+        if (envSection instanceof HTMLElement) {
+            const emptyMsg = envFilterQuery.trim()
+                ? "No matching environment variables."
+                : !showReadOnlyEnv
+                    ? "No editable overrides at this scope. Enable Show read-only to inspect inherited variables."
+                    : "No environment variables configured at this scope.";
+            the(envSection, { "env-empty-message": emptyMsg });
+        }
         if (focusEditor && editingEnvTarget !== null) {
             for (const rowEl of $$(envPanel, 'li[data-env-editing="true"]')) {
                 if (!(rowEl instanceof HTMLElement)) continue;
@@ -537,6 +547,13 @@ export function mountEnvSectionController(article, {
         on(article, "click", "[data-env-inline-cancel]", () => {
             editingEnvTarget = null;
             rerenderEnvPanel(false);
+        }),
+        on(article, "keydown", "[data-env-inline-form]", (event) => {
+            if (event instanceof KeyboardEvent && event.key === "Escape") {
+                event.preventDefault();
+                editingEnvTarget = null;
+                rerenderEnvPanel(false);
+            }
         }),
         on(article, "submit", "[data-env-row-form]", (event, form) => {
             event.preventDefault();

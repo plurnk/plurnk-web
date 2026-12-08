@@ -546,8 +546,21 @@ test("{§web-workspace-files} {§web-companion-pane} collaborative project files
                         await page.locator('#companion-pane a[data-scope-link="service"]').click();
                         await page.locator('#companion-pane [data-service-scope-bar][data-active-scope="service"]').waitFor({ state: "visible" });
                         assert.match(page.url(), /\?pane=models&scope=service#session1$/u);
+                        assert.equal(await page.locator('#companion-pane a[data-scope-link="workspace"]').isVisible(), true, "Docked Service scope retains visible workspace breadcrumb link");
+                        assert.equal(
+                            await page.evaluate(() => {
+                                const closeBtn = document.querySelector("#companion-pane [data-companion-close]")?.getBoundingClientRect();
+                                return Boolean(closeBtn && closeBtn.right <= window.innerWidth + 1);
+                            }),
+                            true,
+                            "Companion close control stays within viewport bounds",
+                        );
                         await page.locator('#companion-pane button[data-companion-tab="help"]').click();
                         await page.locator("#companion-pane [data-about-section]").waitFor({ state: "visible" });
+                        await page.locator('#companion-pane [data-help-filter]').fill("nonexistent-command-xyz");
+                        await page.locator('#companion-pane [data-help-empty]').waitFor({ state: "visible" });
+                        await page.locator('#companion-pane [data-help-filter]').fill("");
+                        await page.locator('#companion-pane [data-help-empty]').waitFor({ state: "hidden" });
                         assert.equal(wsConnectCount, beforeBackWs);
 
                         await page.locator("#header-companion").click();

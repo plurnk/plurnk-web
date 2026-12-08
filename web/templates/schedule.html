@@ -168,7 +168,7 @@
             <ol data-schedule-receipt-steps hidden></ol>
         </article>
         <div data-collection-bar-outlet></div>
-        <p data-family-empty data-i18n="ws-settings-schedule-empty">No schedules or macros configured.</p>
+        <p data-family-empty data-text="family-empty-message" data-i18n="ws-settings-schedule-empty">No schedules or macros configured.</p>
         <ul data-entity-list="disclosure" data-family-rows></ul>
     </section>
 </template>
@@ -181,7 +181,7 @@
                     <span data-badge="muted" data-bind="data-badge:sched-kind-badge" data-schedule-kind-pill data-text="sched-kind">Prompt</span>
                 </span>
                 <span data-entity-subtitle><span data-text="sched-rule-text"></span> · <span data-text="sched-action"></span></span>
-                <span data-entity-status><span data-badge="ok" data-bind="data-badge:sched-status-badge" data-text="sched-status">open</span></span>
+                <span data-entity-status><span data-badge="ok" data-bind="data-badge:sched-status-badge title:sched-status-title" data-text="sched-status">open</span></span>
             </summary>
             <div data-entity-body>
                 <dl data-entity-facts>
@@ -230,14 +230,14 @@
         </header>
         <div data-step-tool-grid>
             <div data-field data-schedule-combobox-wrap>
-                <span data-schedule-field-label data-i18n="ws-settings-step-server">Server</span>
+                <label data-schedule-field-label="server" data-i18n="ws-settings-step-server">Server</label>
                 <div data-schedule-combobox="server">
                     <input type="text" name="stepServer" role="combobox" data-otm-dynamic aria-autocomplete="list" aria-expanded="false" aria-label="Step server" placeholder="plurnk or MCP alias…" autocomplete="off" spellcheck="false">
                     <ul role="listbox" aria-label="Step server choices" data-combobox-list hidden></ul>
                 </div>
             </div>
             <div data-field data-schedule-combobox-wrap>
-                <span data-schedule-field-label data-i18n="ws-settings-step-tool">Tool</span>
+                <label data-schedule-field-label="tool" data-i18n="ws-settings-step-tool">Tool</label>
                 <div data-schedule-combobox="tool">
                     <input type="text" name="stepTool" role="combobox" data-otm-dynamic aria-autocomplete="list" aria-expanded="false" aria-label="Step tool" placeholder="Search tool…" autocomplete="off" spellcheck="false">
                     <ul role="listbox" aria-label="Step tool choices" data-combobox-list hidden></ul>

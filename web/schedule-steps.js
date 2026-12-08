@@ -55,6 +55,7 @@ export function createScheduleStepList(stepsList, { getContext, invoke, invokeFo
      */
     /** @type {StepRowController[]} */
     let stepControllers = [];
+    let stepIdSeq = 0;
 
     /** @param {string} server */
     async function hydrateServerCatalog(server) {
@@ -143,6 +144,22 @@ export function createScheduleStepList(stepsList, { getContext, invoke, invokeFo
             || !(descEl instanceof HTMLElement)
         ) {
             throw new Error("Schedule step card controls are incomplete.");
+        }
+
+        const stepSeq = ++stepIdSeq;
+        const serverLabel = $(li, 'label[data-schedule-field-label="server"]');
+        const serverInput = $(serverBox, 'input[name="stepServer"]');
+        if (serverLabel instanceof HTMLLabelElement && serverInput instanceof HTMLInputElement) {
+            const id = `schedule-step-server-${stepSeq}`;
+            serverInput.id = id;
+            serverLabel.htmlFor = id;
+        }
+        const toolLabel = $(li, 'label[data-schedule-field-label="tool"]');
+        const toolInput = $(toolBox, 'input[name="stepTool"]');
+        if (toolLabel instanceof HTMLLabelElement && toolInput instanceof HTMLInputElement) {
+            const id = `schedule-step-tool-${stepSeq}`;
+            toolInput.id = id;
+            toolLabel.htmlFor = id;
         }
 
         const findSelf = () => stepControllers.find((c) => c.li === li);

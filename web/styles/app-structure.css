@@ -337,6 +337,7 @@
 
     /* {§web-workspace-settings} Full-bleed settings hub layout. */
     #workspace-settings {
+        container: settings / inline-size;
         position: relative;
         padding-block: 0.35rem 2rem;
     }
@@ -437,11 +438,20 @@
     }
 
     figure:has(> table) {
+        max-inline-size: 100%;
         overflow-x: auto;
     }
 
     table {
-        overflow-wrap: normal;
+        overflow-wrap: break-word;
+    }
+
+    table :where(code, a) {
+        overflow-wrap: anywhere;
+    }
+
+    #session-conversation table :where(th, td) {
+        padding: calc(var(--otm-spacing) * 0.45) calc(var(--otm-spacing) * 0.6);
     }
 
     /* {§web-session-conversation} {§web-session-history} Native main scroller; stream updates do not move focus. */

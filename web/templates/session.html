@@ -136,8 +136,8 @@
                 <span data-model-modality="pdf" role="img" aria-label="PDF input" title="PDF input">📄</span>
             </span>
         </td>
-        <td data-col="context" data-numeric data-mono data-text="model-context">0</td>
-        <td data-col="price" data-numeric data-mono data-bind="title:model-price-title" data-text="model-price">—</td>
+        <td data-col="context" data-numeric data-mono><span data-col-label data-i18n="model-context">Context</span><span data-text="model-context">0</span></td>
+        <td data-col="price" data-numeric data-mono data-bind="title:model-price-title"><span data-col-label data-i18n="model-price">Price (/1M)</span><span data-text="model-price">—</span></td>
         <td data-col="actions">
             <form data-model-catalog-row-form>
                 <fieldset data-bind="disabled:ws-settings-busy">
@@ -154,8 +154,14 @@
         <div data-env-groups></div>
         <form data-env-set-form>
             <fieldset data-bind="disabled:env-busy">
-                <input type="text" name="alias" placeholder="NAME" aria-label="Variable name" autocomplete="off" spellcheck="false" required>
-                <input type="password" name="value" placeholder="Value" aria-label="Variable value" autocomplete="off" spellcheck="false">
+                <label>
+                    <span data-i18n="env-name-label">Variable name</span>
+                    <input type="text" name="alias" placeholder="e.g. API_BASE_URL" aria-label="Variable name" autocomplete="off" spellcheck="false" required>
+                </label>
+                <label>
+                    <span data-i18n="env-value-label">Value</span>
+                    <input type="password" name="value" placeholder="Value" aria-label="Variable value" autocomplete="off" spellcheck="false">
+                </label>
                 <button type="submit" data-i18n="env-set">Set</button>
             </fieldset>
         </form>
@@ -178,12 +184,12 @@
                     <input type="hidden" name="kind" data-bind="value:env-kind">
                     <select name="enumValue" data-env-inline-select aria-label="Variable value"></select>
                     <input type="text" name="value" data-env-inline-input placeholder="Value" aria-label="Variable value" autocomplete="off" spellcheck="false">
-                    <button type="submit" data-env-inline-save data-i18n="save">Save</button>
                     <button type="button" data-env-inline-cancel data-i18n="cancel">Cancel</button>
+                    <button type="submit" data-env-inline-save data-i18n="save">Save</button>
                 </fieldset>
             </form>
         </div>
-        <div data-entity-status><span data-badge="muted" data-bind="data-badge:env-badge" data-text="env-status">active</span></div>
+        <div data-entity-status><span data-badge="muted" data-bind="data-badge:env-badge title:env-status-title" data-text="env-status">active</span></div>
         <div data-entity-actions>
             <form data-env-row-form>
                 <fieldset data-bind="disabled:env-busy">

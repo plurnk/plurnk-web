@@ -227,11 +227,19 @@ export function mountWorkspaceFilesPanel(panel, {
             deleteBtn.dataset.fileDelete = file.path;
             deleteBtn.hidden = !file.writable;
         }
-        const originLabel = !file.writable ? "ro" : file.origin === "git" ? "git" : file.origin === "create" ? "created" : "member";
+        const originLabel = !file.writable ? "read-only" : file.origin === "git" ? "git" : file.origin === "create" ? "created" : "member";
+        const originTitle = !file.writable
+            ? "Read-only file (workspace policy does not allow editing)"
+            : file.origin === "git"
+                ? "Tracked by Git"
+                : file.origin === "create"
+                    ? "Created in workspace"
+                    : "Matched by workspace member rule";
         the(row, {
             "file-name": displayName,
             "file-size": formatFileSize(file.sizeBytes),
             "file-origin": originLabel,
+            "file-origin-title": originTitle,
         });
     }
 

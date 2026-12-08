@@ -29,6 +29,38 @@ import {
 /** @typedef {import("./workspace-records.js").WorkspaceSummary} WorkspaceSummary */
 /** @typedef {import("./workspace-records.js").SessionDirectoryRow} SessionDirectoryRow */
 
+const SETTINGS_RETURN_KEY = "plurnk_settings_return";
+
+/**
+ * @param {string} workspace
+ * @param {string | null} session
+ */
+function rememberSettingsReturn(workspace, session) {
+    if (!workspace) return;
+    try {
+        globalThis.sessionStorage?.setItem(SETTINGS_RETURN_KEY, JSON.stringify({ workspace, session }));
+    } catch {
+        // Ignore restricted storage environments.
+    }
+}
+
+/** @returns {{ readonly workspace: string, readonly session: string | null } | null} */
+function readSettingsReturn() {
+    try {
+        const raw = globalThis.sessionStorage?.getItem(SETTINGS_RETURN_KEY);
+        if (!raw) return null;
+        const parsed = /** @type {unknown} */ (JSON.parse(raw));
+        if (typeof parsed !== "object" || parsed === null) return null;
+        const rec = /** @type {Record<string, unknown>} */ (parsed);
+        const ws = typeof rec.workspace === "string" ? rec.workspace : "";
+        const sess = typeof rec.session === "string" && rec.session.length > 0 ? rec.session : null;
+        if (!ws || directoryPath({ kind: "workspace", workspace: ws }) === null) return null;
+        return { workspace: ws, session: sess };
+    } catch {
+        return null;
+    }
+}
+
 /**
  * {§web-workspace-settings} {§web-search} Path-based `/settings/<section>` hub entrypoint loaded over `/acp`.
  * @param {HTMLElement} main
@@ -135,6 +167,7 @@ export default async function observeWorkspaceSettings(main) {
         const backLink = $("[data-settings-back]");
         const closeLink = $(article, "[data-settings-close]");
         if (wsName) {
+            rememberSettingsReturn(wsName, sessName);
             const backPath = sessName !== null
                 ? directoryPath({ kind: "session", workspace: wsName, session: sessName })
                 : directoryPath({ kind: "workspace", workspace: wsName });
@@ -156,6 +189,7 @@ export default async function observeWorkspaceSettings(main) {
                         workspace: wsName,
                         session: sessName,
                         pane: activeSection,
+                        scope: resolvedScope,
                         file: activeSection === "members" ? openFilePath : null,
                     });
                     if (dockPath !== null) {
@@ -169,6 +203,24 @@ export default async function observeWorkspaceSettings(main) {
                 the(backSess, "active-session-name", sessName);
             } else if (backSess instanceof HTMLElement) {
                 backSess.hidden = true;
+            }
+        } else {
+            const saved = readSettingsReturn();
+            if (saved !== null) {
+                const returnPath = saved.session !== null
+                    ? directoryPath({ kind: "session", workspace: saved.workspace, session: saved.session })
+                    : directoryPath({ kind: "workspace", workspace: saved.workspace });
+                if (returnPath !== null) {
+                    if (backLink) {
+                        the(backLink, {
+                            "workspace-name": saved.workspace,
+                            "workspace-back-path": returnPath,
+                        });
+                    }
+                    if (closeLink) {
+                        the(closeLink, { "workspace-back-path": returnPath });
+                    }
+                }
             }
         }
     }

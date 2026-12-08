@@ -152,7 +152,7 @@
         }
 
         body[data-companion-open="true"]:has(> main:is([data-page="workspace"], [data-page="session"])) {
-            grid-template-columns: minmax(26rem, calc(var(--plurnk-split-ratio, 0.5) * 100%)) 0.375rem minmax(26rem, 1fr);
+            grid-template-columns: minmax(24rem, min(calc(var(--plurnk-split-ratio, 0.5) * 100%), calc(100% - 26.375rem))) 0.375rem minmax(26rem, 1fr);
         }
 
         body[data-companion-open="true"][data-split-ratio="30"] { --plurnk-split-ratio: 0.3; }

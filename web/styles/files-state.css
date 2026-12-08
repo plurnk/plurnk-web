@@ -325,6 +325,14 @@
         display: none;
     }
 
+    @container companion (width < 52rem) {
+        [data-files-editor-view]:has([data-file-editor-surface][data-editor-mode="split"]) [data-editor-mode-controls] > button[data-editor-mode-btn="edit"] {
+            border-color: var(--otm-primary);
+            color: var(--otm-primary);
+            font-weight: 600;
+        }
+    }
+
     [data-file-editor-header] > button[data-file-back] {
         display: inline-flex;
         align-items: center;
@@ -425,6 +433,10 @@
         border: var(--otm-border-width) solid var(--otm-muted-border-color);
         border-radius: var(--otm-border-radius);
         overflow: auto;
+    }
+
+    article[data-file-preview] table :where(th, td) {
+        padding: calc(var(--otm-spacing) * 0.45) calc(var(--otm-spacing) * 0.6);
     }
 
     [data-file-editor-surface][data-editor-mode="edit"] > article[data-file-preview],

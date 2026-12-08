@@ -62,6 +62,27 @@ export function formatScheduleAction(def) {
 }
 
 /**
+ * Format the complete untruncated action description for an expanded schedule disclosure panel.
+ * @param {Record<string, unknown>} def
+ * @returns {string}
+ */
+export function formatScheduleActionFull(def) {
+    if (Array.isArray(def.run)) {
+        const calls = def.run.filter(isRecord).map((step) => {
+            const srv = typeof step.server === "string" ? step.server : "?";
+            const tool = typeof step.tool === "string" ? step.tool : "?";
+            return `${srv}.${tool}`;
+        });
+        if (calls.length === 0) return "0 steps";
+        return `${calls.length} ${calls.length === 1 ? "step" : "steps"}: ${calls.join(" → ")}`;
+    }
+    const target = typeof def.target === "string" ? def.target : "";
+    const persona = typeof def.persona === "string" && def.persona ? ` (${def.persona})` : "";
+    const prompt = typeof def.prompt === "string" ? def.prompt.trim() : "";
+    return [target ? `${target}${persona}` : "", prompt].filter(Boolean).join("\n");
+}
+
+/**
  * {§web-workspace-settings} Render the schedule inventory disclosure list from a `workspace.schedule.list` response.
  * @param {HTMLElement} panel
  * @param {HTMLUListElement} list
@@ -130,6 +151,7 @@ export function renderScheduleList(panel, list, res, scheduleByAlias, busy = fal
             : "active";
         const canRun = state !== "disabled" && !(ruleStr === "once" && obligation === "done");
         const actionText = formatScheduleAction(def);
+        const actionFullText = formatScheduleActionFull(def);
         the(rowEl, {
             "sched-alias": alias,
             "sched-kind": isRun ? "Macro" : "Prompt",
@@ -138,8 +160,9 @@ export function renderScheduleList(panel, list, res, scheduleByAlias, busy = fal
             "sched-rule-detail": ruleText,
             "sched-next": nextStr,
             "sched-action": actionText,
-            "sched-action-detail": actionText,
+            "sched-action-detail": actionFullText,
             "sched-status": statusText,
+            "sched-status-title": statusText,
             "sched-status-detail": statusText,
             "sched-status-badge": statusBadge,
             "sched-meta": metaParts.join(" · "),
@@ -159,7 +182,11 @@ export function renderScheduleList(panel, list, res, scheduleByAlias, busy = fal
     for (const fieldset of $$(list, 'fieldset[data-bind~="disabled:ws-settings-busy"]')) {
         if (fieldset instanceof HTMLFieldSetElement) fieldset.disabled = busy;
     }
-    the(panel, { "family-count": items.length });
+    const filtered = panel.getAttribute("data-collection-filtered") === "true";
+    the(panel, {
+        "family-count": items.length,
+        "family-empty-message": filtered ? "No matching schedules or macros." : "No schedules or macros configured.",
+    });
 }
 
 /**
