@@ -1,5 +1,13 @@
 # @plurnk/plurnk-web
 
+## 6.3.1
+
+> Bare `#N` issue citations reference our development forge rather than GitHub issues; open bug reports and questions on [GitHub issues](https://github.com/plurnk/plurnk/issues).
+
+### Patch Changes
+
+- Rebuild `dist/` browser ACP client bundle on `@agentclientprotocol/sdk` `^2.13.0` (`#231`).
+
 ## 6.3.0
 
 > Bare `#N` issue citations reference our development forge rather than GitHub issues; open bug reports and questions on [GitHub issues](https://github.com/plurnk/plurnk/issues).
