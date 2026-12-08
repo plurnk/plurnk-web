@@ -340,7 +340,7 @@ test("{§web-page-shell} /acp initialize _meta.plurnk.surfaces renders header la
 
     const acpFixture = createAcpServerFixture({
         serviceVersion: "10.0.1",
-        surfaces: [{ id: "xr", path: "/xr/", label: "Watch room", glyph: "🥽" }],
+        surfaces: [{ id: "status", path: "/status/", label: "Status board", glyph: "◉" }],
         defaultWorkspaces: [],
         defaultSessions: [],
     });
@@ -391,21 +391,21 @@ test("{§web-page-shell} /acp initialize _meta.plurnk.surfaces renders header la
             }));
         }, base);
         await page.reload();
-        const launcher = page.locator('header nav[aria-label="Main navigation"] li[data-module-surface="xr"] > a');
+        const launcher = page.locator('header nav[aria-label="Main navigation"] li[data-module-surface="status"] > a');
         await launcher.waitFor({ state: "visible" });
-        assert.equal(await launcher.getAttribute("href"), "/xr/");
+        assert.equal(await launcher.getAttribute("href"), "/status/");
         assert.equal(await launcher.getAttribute("target"), "_blank");
         assert.equal(await launcher.getAttribute("rel"), "noopener");
-        assert.equal(await launcher.getAttribute("aria-label"), "Watch room");
-        assert.match((await launcher.innerText()).trim(), /🥽\s*Watch room/u);
+        assert.equal(await launcher.getAttribute("aria-label"), "Status board");
+        assert.match((await launcher.innerText()).trim(), /◉\s*Status board/u);
 
         const navOrder = await page.locator('header nav[aria-label="Main navigation"] > ul > li').evaluateAll(
             (items) => items.map((li) => li.dataset.moduleSurface || (li.hasAttribute("data-oidc-sign-out") ? "sign-out" : "other")),
         );
-        assert.ok(navOrder.indexOf("xr") < navOrder.indexOf("sign-out"), "module surface launcher precedes Sign out");
+        assert.ok(navOrder.indexOf("status") < navOrder.indexOf("sign-out"), "module surface launcher precedes Sign out");
 
         await page.setViewportSize({ width: 320, height: 700 });
-        assert.equal((await launcher.innerText()).trim(), "🥽", "320px collapses surface label while keeping glyph visible");
+        assert.equal((await launcher.innerText()).trim(), "◉", "320px collapses surface label while keeping glyph visible");
         assert.equal(
             await page.evaluate(() => document.documentElement.scrollWidth > innerWidth),
             false,
