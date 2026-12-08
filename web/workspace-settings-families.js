@@ -2,6 +2,14 @@ import { $, $$, on, the } from "on_the_money";
 import { EFFORTS } from "@plurnk/plurnk-contracts";
 import { resolveSettingsScope } from "../src/directory-addresses.js";
 import { attachModelCombobox } from "./combobox.js";
+import {
+    formatConfigOrigin,
+    listConfigEntries,
+    setServiceConfig,
+    setWorkspaceConfig,
+    unsetServiceConfig,
+    unsetWorkspaceConfig,
+} from "./config-actions.js";
 import { createModelEffortSync } from "./effort-select.js";
 import { daemonPolicy } from "./endpoints.js";
 import { mountEnvSectionController } from "./env-panel.js";
@@ -25,7 +33,9 @@ import {
     FAMILY_SAVE_SPECS,
     applyFamilyDaemonPolicy,
     collapseEnclosingDisclosure,
+    extractFamilyBody,
     formatFamilyDetails,
+    formatFamilyDetailsFull,
     isDiscoverableFamily,
     isWorkspaceFamily,
 } from "./workspace-settings-families-policy.js";
@@ -35,6 +45,50 @@ import {
 /** @typedef {import("./workspace-settings-families-policy.js").DiscoverableFamily} DiscoverableFamily */
 /** @typedef {import("./workspace-settings-families-policy.js").FamilyScope} FamilyScope */
 /** @typedef {import("./workspace-records.js").WorkspaceSettingsContext} WorkspaceSettingsContext */
+
+/** @type {Readonly<Record<WorkspaceFamily, readonly { readonly value: string, readonly label: string }[]>>} */
+const FAMILY_STATE_OPTIONS = Object.freeze({
+    mcp: Object.freeze([
+        { value: "", label: "All states" },
+        { value: "active", label: "Active" },
+        { value: "disabled", label: "Disabled" },
+        { value: "unavailable", label: "Unavailable" },
+        { value: "authorization-required", label: "Authorization required" },
+    ]),
+    skills: Object.freeze([
+        { value: "", label: "All states" },
+        { value: "active", label: "Active" },
+        { value: "disabled", label: "Disabled" },
+        { value: "unavailable", label: "Unavailable" },
+    ]),
+    personas: Object.freeze([
+        { value: "", label: "All states" },
+        { value: "active", label: "Active" },
+        { value: "disabled", label: "Disabled" },
+        { value: "unavailable", label: "Unavailable" },
+    ]),
+    members: Object.freeze([
+        { value: "", label: "All states" },
+        { value: "active", label: "Active" },
+        { value: "disabled", label: "Disabled" },
+        { value: "unavailable", label: "Unavailable" },
+    ]),
+    schedule: Object.freeze([
+        { value: "", label: "All states" },
+        { value: "active", label: "Active" },
+        { value: "disabled", label: "Disabled" },
+        { value: "unavailable", label: "Unavailable" },
+    ]),
+});
+
+/** @type {Readonly<Record<WorkspaceFamily, { readonly empty: string, readonly filtered: string }>>} */
+const FAMILY_EMPTY_LABELS = Object.freeze({
+    mcp: { empty: "No MCP servers configured.", filtered: "No matching MCP servers." },
+    skills: { empty: "No skills configured.", filtered: "No matching skills." },
+    personas: { empty: "No personas configured.", filtered: "No matching personas." },
+    members: { empty: "No custom file member rules configured.", filtered: "No matching file member rules." },
+    schedule: { empty: "No schedules or macros configured.", filtered: "No matching schedules or macros." },
+});
 
 /**
  * {§web-workspace-settings} Mount table-driven `#mcp`, `#skills`, `#personas`, `#members`, and `#env` panels.
@@ -77,7 +131,12 @@ export function mountFamilyAndEnvSections(article, {
     const collectionBars = new Map();
     /** @type {Map<DiscoverableFamily, ReturnType<typeof mountCandidatePager>>} */
     const candidatePagers = new Map();
+    /** @type {Map<string, Record<string, unknown>>} */
+    const rowItems = new Map();
     let currentSessionPersona = "none";
+    let currentDefaultPersona = "";
+    /** @type {import("./config-actions.js").ConfigEntryView | null} */
+    let currentDefaultPersonaEntry = null;
 
     /** @param {BrowsableFamily} family @returns {readonly FamilyScope[]} */
     function availableScopesFor(family) {
@@ -169,6 +228,7 @@ export function mountFamilyAndEnvSections(article, {
         if (panel instanceof HTMLElement) {
             collectionBars.set(family, mountCollectionBar(panel, {
                 label: COLLECTION_LABELS[family],
+                stateOptions: FAMILY_STATE_OPTIONS[family],
                 onChange: () => {
                     void onRefreshSection(family);
                 },
@@ -220,6 +280,13 @@ export function mountFamilyAndEnvSections(article, {
         const hasSession = getContext().sessionName !== null;
         const rawItems = isRecord(res) && Array.isArray(res.definitions) ? res.definitions : [];
         const items = rawItems.filter(isRecord);
+        for (const key of [...rowItems.keys()]) {
+            if (key.startsWith(`${family}:`)) rowItems.delete(key);
+        }
+        for (const item of items) {
+            const alias = typeof item.alias === "string" ? item.alias : "";
+            if (alias) rowItems.set(`${family}:${alias}`, item);
+        }
         const openAliases = new Set(
             Array.from(list.querySelectorAll("li[data-family-alias]"))
                 .filter((el) => el.querySelector("details[data-entity-disclosure]")?.hasAttribute("open"))
@@ -235,16 +302,32 @@ export function mountFamilyAndEnvSections(article, {
                     : typeof item.problem.title === "string" ? item.problem.title : "")
                 : "";
             const isSelectedSessionPersona = family === "personas" && scope === "session" && alias === currentSessionPersona;
-            const statusText = isSelectedSessionPersona ? "active (selected)" : state;
-            const badgeTone = isSelectedSessionPersona
+            const isDefaultPersona = family === "personas"
+                && scope !== "session"
+                && currentDefaultPersona.length > 0
+                && alias === currentDefaultPersona
+                && state !== "disabled"
+                && state !== "unavailable";
+            const statusText = family === "personas"
+                ? (isSelectedSessionPersona
+                    ? "selected"
+                    : isDefaultPersona
+                        ? "default"
+                        : state === "disabled" || state === "unavailable"
+                            ? state
+                            : "available")
+                : state;
+            const badgeTone = isSelectedSessionPersona || isDefaultPersona
                 ? "accent"
-                : state === "active"
-                    ? "ok"
-                    : state === "authorization-required"
-                        ? "warn"
-                        : state === "unavailable"
-                            ? "danger"
-                            : "muted";
+                : family === "personas"
+                    ? (state === "unavailable" ? "danger" : "muted")
+                    : state === "active"
+                        ? "ok"
+                        : state === "authorization-required"
+                            ? "warn"
+                            : state === "unavailable"
+                                ? "danger"
+                                : "muted";
             const def = isRecord(item.definition) ? item.definition : null;
             const supportsOAuth = family === "mcp" && (
                 state === "authorization-required"
@@ -258,6 +341,7 @@ export function mountFamilyAndEnvSections(article, {
                 && hasSession
                 && state !== "disabled"
                 && !isSelectedSessionPersona;
+            const editableRow = scope !== "session" && (family === "personas" || family === "mcp" || family === "skills");
             const secretInfo = family === "mcp" ? mcpController.getServerSecretInfo(alias) : undefined;
             const localKeyCount = secretInfo?.keys.length ?? 0;
             const inheritedKeyCount = secretInfo?.inheritedKeys.length ?? 0;
@@ -266,17 +350,23 @@ export function mountFamilyAndEnvSections(article, {
                 : inheritedKeyCount > 0
                     ? `Keys (${inheritedKeyCount} svc)`
                     : "Keys";
-            const detailsText = formatFamilyDetails(family, item);
+            const detailsSummary = formatFamilyDetails(family, item);
+            const detailsFull = formatFamilyDetailsFull(family, item);
+            const bodyFull = extractFamilyBody(family, item);
             the(rowEl, {
                 "family-alias": alias,
                 "family-origin": origin,
                 "family-origin-detail": origin,
-                "family-summary": detailsText,
-                "family-details-full": detailsText || "—",
+                "family-summary": detailsSummary,
+                "family-details-full": detailsFull || "—",
+                "family-has-body": bodyFull ? "true" : "false",
+                "family-body-full": bodyFull,
                 "family-has-problem": problemDetail ? "true" : "false",
                 "family-problem-detail": problemDetail,
                 "family-status": statusText,
+                "family-status-title": problemDetail ? `${statusText}: ${problemDetail}` : statusText,
                 "family-badge": badgeTone,
+                "family-editable": editableRow ? "true" : "false",
                 "family-removable": scope !== "session" && origin === scope ? "true" : "false",
                 "family-state": rowState,
                 "family-auth": supportsOAuth ? "true" : "false",
@@ -290,7 +380,9 @@ export function mountFamilyAndEnvSections(article, {
             }
         });
         panel.setAttribute("data-panel-scope", scope);
-        the(panel, { "family-count": items.length });
+        const filtered = collectionBars.get(family)?.isFiltered() === true;
+        const emptyCopy = filtered ? FAMILY_EMPTY_LABELS[family].filtered : FAMILY_EMPTY_LABELS[family].empty;
+        the(panel, { "family-count": items.length, "family-empty-message": emptyCopy });
         const currentlyBusy = isBusy();
         for (const fieldset of $$(list, 'fieldset[data-bind~="disabled:ws-settings-busy"]')) {
             if (fieldset instanceof HTMLFieldSetElement) fieldset.disabled = currentlyBusy;
@@ -330,6 +422,174 @@ export function mountFamilyAndEnvSections(article, {
             }
         });
         the(panel, { "candidate-count": candidates.length });
+    }
+
+    /**
+     * {§web-workspace-settings} Render Service/Workspace default persona (`PLURNK_PERSONA`) selector.
+     * @param {FamilyScope} scope
+     * @param {unknown} personasListRes
+     * @param {import("./config-actions.js").ConfigEntryMap | null} configEntries
+     */
+    function renderDefaultPersonaForm(scope, personasListRes, configEntries) {
+        const form = $(article, "form[data-default-persona-form]");
+        const select = form ? $(form, 'select[name="persona"]') : null;
+        if (!(form instanceof HTMLFormElement) || !(select instanceof HTMLSelectElement)) return;
+        const entry = configEntries?.get("PLURNK_PERSONA") ?? null;
+        currentDefaultPersonaEntry = entry;
+        currentDefaultPersona = entry && typeof entry.value === "string" && entry.value !== "none"
+            ? entry.value.trim()
+            : "";
+        if (scope === "session" || configEntries === null) {
+            form.hidden = true;
+            return;
+        }
+        const rawItems = isRecord(personasListRes) && Array.isArray(personasListRes.definitions)
+            ? personasListRes.definitions.filter(isRecord)
+            : [];
+        const choices = [
+            { value: "", label: "None (no default persona)" },
+            ...rawItems
+                .filter((item) => typeof item.alias === "string" && item.alias && item.state !== "disabled" && item.state !== "unavailable")
+                .map((item) => {
+                    const alias = String(item.alias);
+                    const def = isRecord(item.definition) ? item.definition : null;
+                    const detail = isRecord(item.detail) ? item.detail : null;
+                    const desc = typeof def?.description === "string" && def.description
+                        ? def.description
+                        : typeof detail?.description === "string" && detail.description
+                            ? detail.description
+                            : "";
+                    return { value: alias, label: desc ? `${alias} — ${desc}` : alias };
+                }),
+        ];
+        if (currentDefaultPersona && !choices.some((c) => c.value === currentDefaultPersona)) {
+            choices.push({ value: currentDefaultPersona, label: `${currentDefaultPersona} (not active here)` });
+        }
+        $.cloneEach(select, "#setting-option", choices, (optEl, choice) => {
+            the(optEl, { "option-value": choice.value, "option-label": choice.label, "option-disabled": null });
+        });
+        select.value = currentDefaultPersona;
+        const editable = entry?.editable !== false;
+        select.disabled = !editable;
+        const applyBtn = $(form, "[data-personas-apply]");
+        if (applyBtn instanceof HTMLButtonElement) applyBtn.hidden = !editable;
+        const resetBtn = $(form, "[data-personas-default-reset]");
+        if (resetBtn instanceof HTMLButtonElement) {
+            resetBtn.hidden = !editable || entry?.origin !== scope;
+        }
+        the(form, {
+            "origin-default-persona": entry ? formatConfigOrigin(entry, scope) : "",
+        });
+        form.hidden = false;
+    }
+
+    /**
+     * Pre-populate a family's save form from an existing row for one-click editing.
+     * @param {"personas" | "mcp" | "skills"} family
+     * @param {string} alias
+     * @param {FamilyScope} scope
+     */
+    function openFamilyEditForm(family, alias, scope) {
+        const item = rowItems.get(`${family}:${alias}`);
+        if (!item) return;
+        const def = isRecord(item.definition) ? item.definition : {};
+        const detail = isRecord(item.detail) ? item.detail : {};
+        const origin = typeof item.origin === "string" ? item.origin : scope;
+        const disclosure = $(article, `details[data-family-disclosure="${family}"]`);
+        if (disclosure instanceof HTMLDetailsElement) {
+            disclosure.hidden = false;
+            disclosure.open = true;
+        }
+        if (family === "personas") {
+            const form = $(article, "form[data-personas-save-form]");
+            if (!(form instanceof HTMLFormElement)) return;
+            const aliasInput = $(form, 'input[name="alias"]');
+            const modeSelect = $(form, 'select[name="personaMode"]');
+            const descInput = $(form, 'input[name="description"]');
+            const bodyInput = $(form, 'textarea[name="body"]');
+            const sourceInput = $(form, 'input[name="source"]');
+            const modelInput = $(form, 'input[name="model"]');
+            const effortSelect = $(form, 'select[name="effort"]');
+            const isLocalOwnedSource = typeof def.source === "string" && origin === scope
+                && !(modeSelect instanceof HTMLSelectElement && modeSelect.querySelector('option[value="source"]')?.hasAttribute("disabled"));
+            const mode = isLocalOwnedSource ? "source" : "inline";
+            form.dataset.personaMode = mode;
+            if (modeSelect instanceof HTMLSelectElement) modeSelect.value = mode;
+            if (aliasInput instanceof HTMLInputElement) aliasInput.value = alias;
+            if (mode === "source") {
+                if (sourceInput instanceof HTMLInputElement) sourceInput.value = String(def.source ?? "");
+            } else {
+                const desc = typeof def.description === "string" ? def.description
+                    : typeof detail.description === "string" ? detail.description : "";
+                const body = extractFamilyBody("personas", item);
+                if (descInput instanceof HTMLInputElement) descInput.value = desc;
+                if (bodyInput instanceof HTMLTextAreaElement) bodyInput.value = body;
+            }
+            const model = typeof def.model === "string" ? def.model
+                : typeof detail.model === "string" ? detail.model : "";
+            const effort = typeof def.effort === "string" ? def.effort
+                : typeof detail.effort === "string" ? detail.effort : "";
+            if (modelInput instanceof HTMLInputElement) modelInput.value = model;
+            personaEffortSync.sync(model, effort);
+            if (effortSelect instanceof HTMLSelectElement) effortSelect.value = effort;
+            form.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
+            const focusTarget = mode === "inline" && bodyInput instanceof HTMLElement
+                ? bodyInput
+                : aliasInput instanceof HTMLElement ? aliasInput : null;
+            focusTarget?.focus();
+            return;
+        }
+        if (family === "mcp") {
+            const form = $(article, "form[data-mcp-save-form]");
+            if (!(form instanceof HTMLFormElement)) return;
+            const transport = def.type === "streamable-http" ? "streamable-http" : "stdio";
+            const transportSelect = $(form, 'select[name="transport"]');
+            if (transportSelect instanceof HTMLSelectElement) transportSelect.value = transport;
+            form.dataset.mcpTransport = transport;
+            const aliasInput = $(form, 'input[name="alias"]');
+            if (aliasInput instanceof HTMLInputElement) aliasInput.value = alias;
+            if (transport === "stdio") {
+                const cmdInput = $(form, 'input[name="command"]');
+                const argsInput = $(form, 'input[name="args"]');
+                const cwdInput = $(form, 'input[name="cwd"]');
+                if (cmdInput instanceof HTMLInputElement) cmdInput.value = typeof def.command === "string" ? def.command : "";
+                if (argsInput instanceof HTMLInputElement) {
+                    const args = Array.isArray(def.args) ? def.args.filter((a) => typeof a === "string") : [];
+                    argsInput.value = args.map((a) => (/\s/u.test(a) ? JSON.stringify(a) : a)).join(" ");
+                }
+                if (cwdInput instanceof HTMLInputElement) cwdInput.value = typeof def.cwd === "string" ? def.cwd : "";
+            } else {
+                const urlInput = $(form, 'input[name="url"]');
+                const authSelect = $(form, 'select[name="authMode"]');
+                const bearerInput = $(form, 'input[name="bearerToken"]');
+                if (urlInput instanceof HTMLInputElement) urlInput.value = typeof def.url === "string" ? def.url : "";
+                const auth = isRecord(def.authorization) ? def.authorization : null;
+                const authMode = auth?.type === "bearer" ? "bearer" : auth?.type === "oauth" ? "oauth" : "none";
+                if (authSelect instanceof HTMLSelectElement) authSelect.value = authMode;
+                form.dataset.mcpAuth = authMode;
+                if (bearerInput instanceof HTMLInputElement) {
+                    bearerInput.value = authMode === "bearer" && typeof auth?.token === "string" ? auth.token : "";
+                }
+            }
+            form.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
+            if (aliasInput instanceof HTMLElement) aliasInput.focus();
+            return;
+        }
+        if (family === "skills") {
+            const form = $(article, "form[data-skills-save-form]");
+            if (!(form instanceof HTMLFormElement)) return;
+            const aliasInput = $(form, 'input[name="alias"]');
+            const sourceInput = $(form, 'input[name="source"]');
+            const refInput = $(form, 'input[name="ref"]');
+            if (aliasInput instanceof HTMLInputElement) aliasInput.value = alias;
+            if (sourceInput instanceof HTMLInputElement) sourceInput.value = typeof def.source === "string" ? def.source : "";
+            if (refInput instanceof HTMLInputElement) refInput.value = typeof def.ref === "string" ? def.ref : "";
+            form.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
+            const focusTarget = sourceInput instanceof HTMLElement
+                ? sourceInput
+                : aliasInput instanceof HTMLElement ? aliasInput : null;
+            focusTarget?.focus();
+        }
     }
 
     /** @param {unknown} sessionRes */
@@ -385,10 +645,17 @@ export function mountFamilyAndEnvSections(article, {
                 const params = bar ? bar.getParams() : {};
                 const mcpScope = scope === "service" ? "service" : "workspace";
                 const listScope = family === "personas" && scope === "session" ? "workspace" : scope;
-                const [res, sessionRes] = await Promise.all([
+                const [res, sessionRes, personaConfigEntries] = await Promise.all([
                     invoke(`${listScope}.${family}.list`, params, { signal: req.signal }),
                     family === "personas" && scope === "session" && ctx.sessionName !== null
                         ? invoke("session/options", {}, { requireSession: true, signal: req.signal })
+                        : Promise.resolve(null),
+                    family === "personas" && scope !== "session"
+                        ? listConfigEntries(
+                            (kind, p = {}) => invoke(kind, p, { signal: req.signal }),
+                            scope,
+                            req.signal,
+                        ).catch(() => null)
                         : Promise.resolve(null),
                     family === "mcp" ? mcpController.loadSecretsMap(mcpScope, req.signal) : Promise.resolve(),
                 ]);
@@ -396,6 +663,7 @@ export function mountFamilyAndEnvSections(article, {
                 const applied = bar ? bar.applyResult(res) : { clamped: false };
                 if (applied.clamped && attempt === 0) continue;
                 if (family === "personas") {
+                    renderDefaultPersonaForm(scope, res, personaConfigEntries);
                     renderSessionPersonaForm(sessionRes);
                 }
                 renderFamilyList(family, res);
@@ -425,7 +693,11 @@ export function mountFamilyAndEnvSections(article, {
         const submitter = event instanceof SubmitEvent && event.submitter instanceof HTMLButtonElement ? event.submitter : null;
         const operation = submitter?.value ?? "";
         const alias = String(new FormData(form).get("alias") ?? "").trim();
-        if (!alias || !["enable", "disable", "remove", "oauth", "secrets", "select"].includes(operation)) return;
+        if (!alias || !["enable", "disable", "remove", "oauth", "secrets", "select", "edit"].includes(operation)) return;
+        if (operation === "edit" && (family === "personas" || family === "mcp" || family === "skills")) {
+            openFamilyEditForm(family, alias, scope);
+            return;
+        }
         if (operation === "secrets" && family === "mcp") {
             mcpController.toggleSecretsDrawer(alias);
             return;
@@ -530,6 +802,40 @@ export function mountFamilyAndEnvSections(article, {
             });
         });
     }
+
+    on(article, "submit", "[data-default-persona-form]", (event, form) => {
+        event.preventDefault();
+        if (!(form instanceof HTMLFormElement) || isBusy()) return;
+        const scope = resolvedScopeFor("personas");
+        if (scope === "session") return;
+        const selected = String(new FormData(form).get("persona") ?? "").trim();
+        void runMutation(async () => {
+            const callTarget = (/** @type {string} */ kind, /** @type {Record<string, unknown>} */ params = {}) => invoke(kind, params);
+            if (scope === "service") {
+                await setServiceConfig(callTarget, "PLURNK_PERSONA", selected);
+            } else {
+                await setWorkspaceConfig(callTarget, "PLURNK_PERSONA", selected);
+            }
+            await loadFamilySection("personas");
+            return selected ? `Default persona: ${selected}.` : "Default persona cleared.";
+        });
+    });
+
+    on(article, "click", "[data-personas-default-reset]", () => {
+        if (isBusy()) return;
+        const scope = resolvedScopeFor("personas");
+        if (scope === "session" || currentDefaultPersonaEntry?.origin !== scope) return;
+        void runMutation(async () => {
+            const callTarget = (/** @type {string} */ kind, /** @type {Record<string, unknown>} */ params = {}) => invoke(kind, params);
+            if (scope === "service") {
+                await unsetServiceConfig(callTarget, "PLURNK_PERSONA");
+            } else {
+                await unsetWorkspaceConfig(callTarget, "PLURNK_PERSONA");
+            }
+            await loadFamilySection("personas");
+            return "Default persona override reset.";
+        });
+    });
 
     on(article, "submit", "[data-session-persona-form]", (event, form) => {
         event.preventDefault();

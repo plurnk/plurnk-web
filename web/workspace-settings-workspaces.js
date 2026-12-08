@@ -1,6 +1,6 @@
 import { $, $$, on, the } from "on_the_money";
 import { assertWorkspaceName } from "@plurnk/plurnk-contracts";
-import { directoryPath } from "../src/directory-addresses.js";
+import { directoryPath, settingsPath } from "../src/directory-addresses.js";
 import { daemonPolicy } from "./endpoints.js";
 import managementAction from "./management-action.js";
 import { navigateTo } from "./page-lifetime.js";
@@ -261,6 +261,10 @@ export function mountWorkspacesSettingsController(article, {
         const wsUnarchBtn = $(workspacePanel, "[data-workspace-unarchive-btn]");
         if (wsArchBtn instanceof HTMLElement) wsArchBtn.hidden = wsArchived;
         if (wsUnarchBtn instanceof HTMLElement) wsUnarchBtn.hidden = !wsArchived;
+        const newSessionLink = $(workspacePanel, "a[data-new-session-link]");
+        if (newSessionLink instanceof HTMLAnchorElement) {
+            newSessionLink.href = settingsPath("sessions", { workspace: current.name, extra: { new: "1" } }) ?? "/settings/sessions?new=1";
+        }
     }
 
     on(article, "submit", "form#workspace-rename", (event, form) => {

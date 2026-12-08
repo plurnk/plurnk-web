@@ -446,11 +446,10 @@ export function mountWorkspaceAndSessionSettings(article, {
         event.preventDefault();
         if (!(form instanceof HTMLFormElement)) return;
         const rawTitle = String(new FormData(form).get("title") ?? "").trim();
-        if (!rawTitle) return;
         void runMutation(async () => {
             await invoke("session/set_title", { title: rawTitle }, { requireSession: true });
             await refreshSessionsSection();
-            return `Title: ${rawTitle}.`;
+            return rawTitle ? `Title: ${rawTitle}.` : "Title cleared.";
         });
     });
 

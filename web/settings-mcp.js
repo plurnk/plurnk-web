@@ -225,6 +225,12 @@ export function mountMcpSettingsController(article, {
             if (setForm) resetMcpSecretRows(setForm);
         }
         renderOpenSecretsBox();
+        if (openMcpSecretsTarget !== null) {
+            const box = $(article, "[data-mcp-secrets-box]");
+            if (box instanceof HTMLElement && !box.hidden) {
+                box.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
+            }
+        }
     }
 
     /** @param {string} alias */
@@ -254,6 +260,7 @@ export function mountMcpSettingsController(article, {
             if (oauthBox instanceof HTMLElement && /^https?:\/\//iu.test(url)) {
                 the(oauthBox, { "mcp-oauth-url": url, "mcp-oauth-alias": alias });
                 oauthBox.hidden = false;
+                oauthBox.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
             }
             return `${alias}: open authorization link and submit the callback URL.`;
         }

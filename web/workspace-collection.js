@@ -282,11 +282,16 @@ export function mountCollectionBar(panel, { label, onChange, signal, stateOption
             if (prevBtn instanceof HTMLButtonElement) prevBtn.disabled = !info.canPrev;
             if (nextBtn instanceof HTMLButtonElement) nextBtn.disabled = !info.canNext;
             const filtered = Boolean(query || state !== defaultState);
+            const emptyUnfiltered = info.total === 0 && !filtered;
+            if (bar instanceof HTMLElement) {
+                bar.dataset.emptyUnfiltered = defaultState === "" && emptyUnfiltered ? "true" : "false";
+            }
             if (pagerEl instanceof HTMLElement) {
                 pagerEl.dataset.singlePage = !info.canPrev && !info.canNext ? "true" : "false";
-                pagerEl.dataset.emptyUnfiltered = info.total === 0 && !filtered ? "true" : "false";
+                pagerEl.dataset.emptyUnfiltered = emptyUnfiltered ? "true" : "false";
             }
             the(bar, { "collection-summary": info.summary });
+            panel.dataset.collectionFiltered = filtered ? "true" : "false";
             the(panel, { "collection-filtered": filtered ? "true" : "false" });
             return { clamped: false };
         },

@@ -21,19 +21,27 @@ export function mountHelpAboutSection(article, { initialHelpFilter = "" } = {}) 
         $.clone(commandsOutlet, "#command-help");
     }
     const helpFilterInput = $(article, "[data-help-filter]");
-    if (helpFilterInput instanceof HTMLInputElement && helpFilterQuery) {
-        helpFilterInput.value = helpFilterQuery;
+    if (helpFilterInput instanceof HTMLInputElement) {
+        if (helpFilterQuery) helpFilterInput.value = helpFilterQuery;
+        else if (helpFilterInput.value) helpFilterQuery = helpFilterInput.value;
     }
 
     function applyHelpFilter() {
         const helpPanel = $(article, '[data-settings-panel="help"]');
         if (!helpPanel) return;
         const needle = helpFilterQuery.trim().replace(/^\//u, "").toLowerCase();
+        let visibleCount = 0;
         for (const item of $$(helpPanel, "[data-command-name]")) {
             if (!(item instanceof HTMLElement)) continue;
             const name = (item.getAttribute("data-command-name") ?? "").toLowerCase();
             const summary = (item.textContent ?? "").toLowerCase();
-            item.hidden = needle !== "" && !name.includes(needle) && !summary.includes(needle);
+            const hide = needle !== "" && !name.includes(needle) && !summary.includes(needle);
+            item.hidden = hide;
+            if (!hide) visibleCount += 1;
+        }
+        const emptyEl = $(helpPanel, "[data-help-empty]");
+        if (emptyEl instanceof HTMLElement) {
+            emptyEl.hidden = visibleCount > 0 || needle === "";
         }
     }
 

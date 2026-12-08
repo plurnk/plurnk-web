@@ -125,12 +125,25 @@ test("{§web-workspace-settings} {§web-session-commands} Models catalog, aliase
                         await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null);
                         const personasPanel = settingsArticle.locator('[data-settings-panel="personas"]');
                         assert.equal(await personasPanel.locator("form[data-session-persona-form]").isVisible(), false);
+                        const defaultPersonaForm = personasPanel.locator("form[data-default-persona-form]");
+                        await defaultPersonaForm.waitFor({ state: "visible" });
                         const wsAuditorRow = personasPanel.locator("[data-family-rows] > li").first();
+                        assert.equal((await wsAuditorRow.locator('[data-text="family-status"]').textContent() ?? "").trim(), "available");
                         await wsAuditorRow.locator("details[data-entity-disclosure] > summary").click();
                         assert.equal(await wsAuditorRow.locator("button[data-family-use-session]").isVisible(), false);
+                        assert.equal(await wsAuditorRow.locator("pre[data-family-body-preview]").isVisible(), true);
+                        assert.match(await wsAuditorRow.locator("pre[data-family-body-preview]").textContent() ?? "", /audit/iu);
+                        await defaultPersonaForm.locator('select[name="persona"]').selectOption("auditor");
+                        await defaultPersonaForm.getByRole("button", { name: "Apply", exact: true }).click();
+                        await page.waitForFunction(() => document.querySelector('#workspace-settings [data-settings-panel="personas"] [data-family-rows] > li [data-text="family-status"]')?.textContent?.trim() === "default");
+                        await defaultPersonaForm.locator("[data-personas-default-reset]").click();
+                        await page.waitForFunction(() => document.querySelector('#workspace-settings [data-settings-panel="personas"] [data-family-rows] > li [data-text="family-status"]')?.textContent?.trim() === "available");
 
                         const personasDisclosure = personasPanel.locator('details[data-family-disclosure="personas"]');
-                        await personasDisclosure.locator("> summary").click();
+                        await wsAuditorRow.locator("button[data-family-edit]").click();
+                        assert.equal(await personasDisclosure.evaluate((el) => /** @type {HTMLDetailsElement} */ (el).open), true);
+                        assert.equal(await personasDisclosure.locator('input[name="alias"]').inputValue(), "auditor");
+                        assert.match(await personasDisclosure.locator('textarea[name="body"]').inputValue(), /audit/iu);
                         const personaModelCombo = personasDisclosure.getByRole("combobox", { name: "Persona default model", exact: true });
                         const personaEffortSelect = personasDisclosure.getByRole("combobox", { name: "Persona default effort", exact: true });
                         await page.setViewportSize({ width: 1280, height: 740 });
@@ -184,7 +197,7 @@ test("{§web-workspace-settings} {§web-session-commands} Models catalog, aliase
                         }
                         await sessAuditorRow.getByRole("button", { name: "Use in session", exact: true }).click();
                         await page.waitForFunction(() => (document.querySelector("#workspace-settings [data-text='ws-settings-message']")?.textContent ?? "").includes("Persona: auditor"));
-                        assert.match(await personasPanel.locator('[data-family-rows] > li [data-text="family-status"]').first().textContent() ?? "", /active \(selected\)/u);
+                        assert.equal((await personasPanel.locator('[data-family-rows] > li [data-text="family-status"]').first().textContent() ?? "").trim(), "selected");
 
                         // Session entity tab (/settings/sessions): Save title & session dropdown switcher (#user -> #ops -> #user)
                         await settingsArticle.locator('[data-service-subnav] a[data-settings-section="sessions"]').click();
@@ -291,7 +304,10 @@ test("{§web-workspace-settings} {§web-session-commands} Models catalog, aliase
 
                         // Real catalog pagination, provider filter, sort, price filter, and stationary search input
                         assert.equal(await modelsPanel.locator("[data-models-catalog-rows] tr").count(), 10);
-                        const totalCatalogCount = Number(await modelsPanel.locator('[data-text="model-total"]').textContent());
+                        const initialRangeText = (await modelsPanel.locator('[data-text="model-range"]').textContent() ?? "").trim();
+                        const rangeMatch = /^Showing 1–10 of (\d+)$/u.exec(initialRangeText);
+                        assert.ok(rangeMatch !== null, `expected human-readable catalog range, got ${JSON.stringify(initialRangeText)}`);
+                        const totalCatalogCount = Number(rangeMatch[1]);
                         assert.ok(totalCatalogCount > 100, `expected > 100 real catalog models, got ${totalCatalogCount}`);
                         assert.equal(
                             await modelsPanel.locator('[data-text="model-more"]').textContent(),
@@ -302,10 +318,10 @@ test("{§web-workspace-settings} {§web-session-commands} Models catalog, aliase
                         const prevPageBtn = modelsPanel.locator("[data-models-prev]");
                         assert.equal(await prevPageBtn.isDisabled(), true);
                         await nextPageBtn.click();
-                        await page.waitForFunction(() => document.querySelector('#workspace-settings [data-settings-panel="models"] [data-text="model-offset"]')?.textContent === "10");
+                        await page.waitForFunction(() => (document.querySelector('#workspace-settings [data-settings-panel="models"] [data-text="model-range"]')?.textContent ?? "").startsWith("Showing 11–20 of "));
                         assert.equal(await prevPageBtn.isDisabled(), false);
                         await prevPageBtn.click();
-                        await page.waitForFunction(() => document.querySelector('#workspace-settings [data-settings-panel="models"] [data-text="model-offset"]')?.textContent === "0");
+                        await page.waitForFunction(() => (document.querySelector('#workspace-settings [data-settings-panel="models"] [data-text="model-range"]')?.textContent ?? "").startsWith("Showing 1–10 of "));
 
                         const providerSelect = modelsPanel.getByRole("combobox", { name: "Filter by provider", exact: true });
                         await providerSelect.selectOption("anthropic");
@@ -320,7 +336,7 @@ test("{§web-workspace-settings} {§web-session-commands} Models catalog, aliase
                         await anthropicRow.getByRole("button", { name: "Use as child", exact: true }).click();
                         await page.waitForFunction((sel) => (document.querySelector("#workspace-settings [data-text='ws-settings-message']")?.textContent ?? "").includes(`Child model: ${sel}`), anthropicSelector);
                         await providerSelect.selectOption("");
-                        await page.waitForFunction((expectedTotal) => document.querySelector('#workspace-settings [data-settings-panel="models"] [data-text="model-total"]')?.textContent === String(expectedTotal), totalCatalogCount);
+                        await page.waitForFunction((expectedTotal) => document.querySelector('#workspace-settings [data-settings-panel="models"] [data-text="model-range"]')?.textContent === `Showing 1–10 of ${expectedTotal}`, totalCatalogCount);
 
                         const sortSelect = modelsPanel.getByRole("combobox", { name: "Sort models", exact: true });
                         await sortSelect.selectOption("cost-desc");
@@ -419,8 +435,19 @@ test("{§web-workspace-settings} {§web-session-commands} Models catalog, aliase
                         await openrouterRow.locator("[data-provider-key-reset]").click();
                         await page.waitForFunction(() => (document.querySelector("#workspace-settings [data-text='ws-settings-message']")?.textContent ?? "").includes("Reset OPENROUTER_API_KEY"));
                         await providersDisc.locator("input[data-providers-filter]").fill("");
+                        await providersDisc.locator("> summary").click();
 
-                        for (const width of [320, 1280]) {
+                        const editableAliasBtn = modelsPanel.locator("[data-models-alias-rows] li [data-model-edit-alias]").first();
+                        if (await editableAliasBtn.isVisible()) {
+                            await editableAliasBtn.click();
+                            const aliasDisclosure = modelsPanel.locator('details[data-family-disclosure="model-alias"]');
+                            assert.equal(await aliasDisclosure.evaluate((el) => /** @type {HTMLDetailsElement} */ (el).open), true);
+                            assert.ok((await aliasDisclosure.locator('input[name="alias"]').inputValue()).length > 0);
+                            assert.ok((await aliasDisclosure.locator('input[name="route"]').inputValue()).includes("/"));
+                            await aliasDisclosure.locator("> summary").click();
+                        }
+
+                        for (const width of [320, 768, 1280]) {
                             await page.setViewportSize({ width, height: 800 });
                             const providersGeom = await page.evaluate(() => {
                                 const disc = document.querySelector("details[data-providers-disclosure]")?.getBoundingClientRect();

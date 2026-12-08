@@ -252,6 +252,12 @@
         margin-block-end: calc(var(--otm-spacing) * 0.65);
     }
 
+    #workspace-settings [data-models-service-note] {
+        margin-block: 0 calc(var(--otm-spacing) * 0.65);
+        color: var(--otm-muted-color);
+        font-size: 0.85rem;
+    }
+
     #workspace-settings [data-providers-empty] {
         margin: 0;
         color: var(--otm-muted-color);
@@ -426,8 +432,8 @@
         text-decoration: none;
     }
 
-    /* {§web-workspace-settings} Below 48rem, fold redundant brand mark to sr-only and keep scrollable labeled tabs touch-friendly. */
-    @media (width <= 48rem) {
+    /* {§web-workspace-settings} Below 48rem container width, fold redundant brand mark to sr-only and keep scrollable labeled tabs touch-friendly. */
+    @container settings (inline-size <= 48rem) {
         #workspace-settings > header[data-settings-chrome] > h1 {
             position: absolute;
             inline-size: 1px;
@@ -447,8 +453,14 @@
         #workspace-settings :is([data-settings-nav], [data-service-subnav]) a {
             padding-inline: 0.55rem;
         }
+    }
 
-        /* Responsive stacked cards for the comparative Model catalog numeric matrix below 48rem. */
+    #workspace-settings [data-models-catalog-wrap] [data-col-label] {
+        display: none;
+    }
+
+    /* Responsive stacked cards for the comparative Model catalog numeric matrix in narrow panes and tablets. */
+    @container settings (inline-size <= 54rem) {
         #workspace-settings [data-models-catalog-wrap] > table,
         #workspace-settings [data-models-catalog-wrap] tbody {
             display: block;
@@ -486,6 +498,7 @@
 
         #workspace-settings [data-models-catalog-wrap] th[data-col="selector"] {
             grid-column: 1 / -1;
+            max-inline-size: none;
             overflow-wrap: anywhere;
         }
 
@@ -501,24 +514,21 @@
             font-size: 0.85rem;
         }
 
-        #workspace-settings [data-models-catalog-wrap] td[data-col="context"]::before {
-            content: "Context: ";
-            color: var(--otm-muted-color);
-            font-family: var(--otm-font-family);
-            font-size: 0.8rem;
-        }
-
         #workspace-settings [data-models-catalog-wrap] td[data-col="price"] {
             grid-column: 2;
             text-align: end;
             font-size: 0.85rem;
         }
 
-        #workspace-settings [data-models-catalog-wrap] td[data-col="price"]::before {
-            content: "Price: ";
+        #workspace-settings [data-models-catalog-wrap] [data-col-label] {
+            display: inline;
             color: var(--otm-muted-color);
             font-family: var(--otm-font-family);
             font-size: 0.8rem;
+        }
+
+        #workspace-settings [data-models-catalog-wrap] [data-col-label]::after {
+            content: ": " / "";
         }
 
         #workspace-settings [data-models-catalog-wrap] td[data-col="actions"] {
@@ -527,11 +537,11 @@
         }
 
         #workspace-settings [data-models-catalog-wrap] [data-model-catalog-row-form] > fieldset {
-            flex-wrap: wrap;
+            justify-content: flex-start;
         }
     }
 
-    @media (width < 24rem) {
+    @container settings (inline-size < 24rem) {
         #workspace-settings [data-models-catalog-wrap] td:is([data-col="context"], [data-col="price"]) {
             grid-column: 1 / -1;
             text-align: start;
@@ -587,6 +597,59 @@
         margin-block-end: calc(var(--otm-spacing) * 0.75);
     }
 
+    #workspace-settings [data-disclosure-section-title] {
+        margin-block: calc(var(--otm-spacing) * 0.85) calc(var(--otm-spacing) * 0.4);
+        padding-block-start: calc(var(--otm-spacing) * 0.65);
+        border-block-start: var(--otm-border-width) solid var(--otm-muted-border-color);
+        color: var(--otm-muted-color);
+        font-size: 0.78rem;
+        font-weight: 600;
+        letter-spacing: 0.03em;
+        text-transform: uppercase;
+    }
+
+    #workspace-settings [data-family-disclosure] > :where(summary) + [data-disclosure-section-title],
+    #workspace-settings [data-family-disclosure] > [data-policy-note] + [data-disclosure-section-title] {
+        margin-block-start: 0;
+        padding-block-start: 0;
+        border-block-start: 0;
+    }
+
+    #workspace-settings [data-form-stack] {
+        display: flex;
+        flex-direction: column;
+        gap: calc(var(--otm-spacing) * 0.65);
+    }
+
+    #workspace-settings [data-form-stack] > footer {
+        margin-block-start: calc(var(--otm-spacing) * 0.25);
+    }
+
+    #workspace-settings footer[data-split-footer] {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: calc(var(--otm-spacing) * 0.5);
+        margin-block-start: calc(var(--otm-spacing) * 0.75);
+    }
+
+    #workspace-settings :is([data-footer-danger], [data-footer-primary]) {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: calc(var(--otm-spacing) * 0.45);
+    }
+
+    #workspace-settings :is([data-footer-danger], [data-footer-primary]) > button {
+        inline-size: auto;
+        margin: 0;
+    }
+
+    #workspace-settings [data-project-folder-field]:has(> [data-project-folder-input][hidden]) {
+        display: none;
+    }
+
     [data-policy-note] {
         display: block;
         margin-block: 0 calc(var(--otm-spacing) * 0.5);
@@ -631,7 +694,7 @@
 
     #workspace-settings [data-field] :is(input, select),
     #workspace-settings :is([data-models-apply], [data-personas-apply]),
-    #workspace-settings [data-models-defaults-actions] > button {
+    #workspace-settings :is([data-models-defaults-actions], [data-personas-default-actions]) > button {
         block-size: calc(1rem * var(--otm-line-height) + var(--otm-form-element-spacing-block) * 2 + var(--otm-border-width) * 2);
     }
 
@@ -652,7 +715,7 @@
         margin: 0;
     }
 
-    #workspace-settings [data-models-defaults-actions] {
+    #workspace-settings :is([data-models-defaults-actions], [data-personas-default-actions]) {
         display: flex;
         flex-wrap: wrap;
         align-items: center;
@@ -660,17 +723,50 @@
         gap: calc(var(--otm-spacing) * 0.5);
     }
 
-    #workspace-settings [data-models-defaults-actions] > button {
+    #workspace-settings :is([data-models-defaults-actions], [data-personas-default-actions]) > button {
         inline-size: auto;
         margin: 0;
     }
 
-    #workspace-settings [data-models-more-hint]:not(:empty)::before {
-        content: " · " / "";
+    #workspace-settings [data-section-header] {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.5rem;
+        margin-block: var(--otm-spacing) calc(var(--otm-spacing) * 0.5);
     }
 
-    #workspace-settings [data-models-catalog-stage] {
-        min-block-size: 28rem;
+    #workspace-settings [data-section-header] > :where(h3) {
+        margin: 0;
+    }
+
+    #workspace-settings [data-section-header] > :where(a[role="button"]) {
+        inline-size: auto;
+        margin: 0;
+        padding: 0.25rem 0.7rem;
+        font-size: 0.85rem;
+        line-height: 1.35;
+        white-space: nowrap;
+    }
+
+    #workspace-settings pre[data-family-body-preview] {
+        max-block-size: 16rem;
+        margin: 0;
+        padding: calc(var(--otm-spacing) * 0.55) calc(var(--otm-spacing) * 0.75);
+        overflow: auto;
+        border: var(--otm-border-width) solid var(--otm-muted-border-color);
+        border-radius: var(--otm-border-radius);
+        background-color: var(--otm-card-background-color);
+        font-family: var(--otm-font-family-monospace);
+        font-size: 0.84rem;
+        line-height: 1.45;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+    }
+
+    #workspace-settings [data-models-more-hint]:not(:empty)::before {
+        content: " · " / "";
     }
 
     #workspace-settings :where(th, td)[data-numeric] {
@@ -679,19 +775,14 @@
         white-space: nowrap;
     }
 
-    @media (width >= 48rem) {
+    @container settings (inline-size >= 44rem) {
         #workspace-settings [data-field-row="model-effort"] {
             grid-template-columns: minmax(0, 1fr) minmax(10.5rem, max-content);
             align-items: end;
         }
 
-        #workspace-settings :is([data-field-row="models-child-apply"], [data-field-row="persona-session-apply"]) {
+        #workspace-settings :is([data-field-row="models-child-apply"], [data-field-row="persona-session-apply"], [data-field-row="persona-default-apply"]) {
             grid-template-columns: minmax(0, 1fr) auto;
-            align-items: end;
-        }
-
-        #workspace-settings [data-models-session-form] > :where(fieldset) {
-            grid-template-columns: minmax(0, 1.35fr) minmax(9.5rem, max-content) minmax(0, 1fr) auto;
             align-items: end;
         }
 
@@ -709,6 +800,13 @@
 
         [data-settings-panel="help"] :where(dt, dd) {
             margin: 0;
+        }
+    }
+
+    @container settings (inline-size >= 52rem) {
+        #workspace-settings [data-models-session-form] > :where(fieldset) {
+            grid-template-columns: minmax(0, 1.35fr) minmax(9.5rem, max-content) minmax(0, 1fr) auto;
+            align-items: end;
         }
     }
 
@@ -751,18 +849,25 @@
 
     :is([data-model-catalog-row-form], [data-candidate-add-form]) > :where(fieldset) {
         display: inline-flex;
-        flex-wrap: nowrap;
+        flex-wrap: wrap;
         align-items: center;
+        justify-content: flex-end;
         gap: 0.35rem;
         margin: 0;
         padding: 0;
     }
 
-    #workspace-settings :where([data-models-catalog-wrap] th[scope="row"], [data-models-catalog-wrap] td[data-col="actions"]) {
-        white-space: nowrap;
+    #workspace-settings [data-models-catalog-wrap] th[scope="row"] {
+        max-inline-size: 24rem;
+        overflow-wrap: anywhere;
     }
 
-    :is(tr, li)[data-model-session-usable="false"] :is([data-model-catalog-row-form], [data-model-alias-row-form]),
+    #workspace-settings [data-models-catalog-wrap] td[data-col="name"] {
+        min-inline-size: 10rem;
+    }
+
+    tr[data-model-session-usable="false"] [data-model-catalog-row-form],
+    li[data-model-session-usable="false"] :is([data-model-use-session], [data-model-alias-child]),
     li[data-ws-row-archived="false"] [data-ws-row-unarchive],
     li[data-ws-row-archived="true"] [data-ws-row-archive],
     li[data-sess-row-archived="false"] [data-sess-row-unarchive],
@@ -807,8 +912,8 @@
     #workspace-settings [data-env-set-form] > fieldset {
         display: flex;
         flex-wrap: wrap;
-        align-items: center;
-        gap: 0.45rem;
+        align-items: end;
+        gap: 0.55rem;
         margin: 0;
         padding: 0;
     }
@@ -825,12 +930,21 @@
     #workspace-settings [data-env-set-form] > fieldset > button {
         flex: 0 0 auto;
         inline-size: auto;
+        block-size: calc(1rem * var(--otm-line-height) + var(--otm-form-element-spacing-block) * 2 + var(--otm-border-width) * 2);
         margin: 0;
     }
 
-    #workspace-settings [data-env-set-form] > fieldset > input[name] {
+    #workspace-settings [data-env-set-form] > fieldset > label {
+        display: flex;
         flex: 1 1 12ch;
-        inline-size: auto;
+        flex-direction: column;
+        gap: calc(var(--otm-spacing) * 0.2);
+        min-inline-size: 0;
+        margin: 0;
+    }
+
+    #workspace-settings [data-env-set-form] > fieldset > label > input[name] {
+        inline-size: 100%;
         min-inline-size: 0;
         margin: 0;
     }
@@ -845,7 +959,7 @@
         font-size: 0.875rem;
     }
 
-    @media (width >= 48rem) {
+    @container settings (inline-size >= 44rem) {
         #workspace-settings li[data-env-editing="true"] > [data-env-value-cell] {
             grid-column: 2 / -1;
         }
@@ -882,6 +996,7 @@
     #workspace-settings li:not([data-env-kind="subprocess"]) :is([data-env-enable], [data-env-disable]),
     #workspace-settings li[data-env-enabled="true"] [data-env-enable],
     #workspace-settings li[data-env-enabled="false"] [data-env-disable],
+    #workspace-settings [data-settings-panel="models"][data-panel-scope="service"] > [data-models-service-note],
     #workspace-settings [data-settings-panel="models"]:not([data-panel-scope="service"]) > :is(details[data-providers-disclosure], details[data-family-disclosure="model-alias"]),
     #workspace-settings [data-settings-panel="models"]:not([data-panel-scope="service"])[data-alias-count="0"] > :is([data-models-aliases-heading], [data-models-aliases-empty]),
     #workspace-settings [data-settings-panel="models"][data-alias-count="0"] > [data-models-alias-rows],
@@ -893,7 +1008,7 @@
     #workspace-settings tr[data-model-input-pdf="false"] [data-model-modality="pdf"],
     #workspace-settings tr[data-model-input-image="false"][data-model-input-audio="false"][data-model-input-pdf="false"] [data-model-modalities],
     #workspace-settings [data-settings-panel="models"][data-panel-scope="service"] li[data-alias-default="true"] [data-model-use-session],
-    #workspace-settings li[data-alias-removable="false"] [data-model-remove-alias],
+    #workspace-settings li[data-alias-removable="false"] :is([data-model-edit-alias], [data-model-remove-alias]),
     #workspace-settings [data-providers-disclosure][data-providers-count="0"] > [data-providers-rows],
     #workspace-settings [data-providers-disclosure]:not([data-providers-count="0"]) > [data-providers-empty],
     #workspace-settings li[data-provider-show-id="false"] [data-provider-id-tag],
@@ -905,7 +1020,7 @@
     #workspace-settings [data-provider-key-item][data-key-editable-here="false"] [data-provider-key-edit],
     #workspace-settings [data-provider-key-item][data-key-resettable="false"] [data-provider-key-reset],
     #workspace-settings [data-settings-panel="personas"][data-panel-scope="session"] > details[data-family-disclosure="personas"],
-    #workspace-settings [data-settings-panel="personas"][data-panel-scope="session"] :is([data-family-enable], [data-family-retry], [data-family-disable], [data-family-remove]),
+    #workspace-settings [data-settings-panel="personas"][data-panel-scope="session"] :is([data-family-edit], [data-family-enable], [data-family-retry], [data-family-disable], [data-family-remove]),
     #workspace-settings [data-family-count="0"] > [data-family-rows],
     #workspace-settings [data-settings-panel]:not([data-family-count="0"]) > [data-family-empty],
     #workspace-settings [data-settings-panel="env"]:has([data-env-panel]:not([data-env-count="0"])) > [data-env-empty],
@@ -913,6 +1028,8 @@
     #workspace-settings li[data-family-state]:not([data-family-state="disabled"]) [data-family-enable],
     #workspace-settings li[data-family-state]:not([data-family-state="retryable"]) [data-family-retry],
     #workspace-settings li[data-family-state="disabled"] [data-family-disable],
+    #workspace-settings li[data-family-editable="false"] [data-family-edit],
+    #workspace-settings li[data-family-has-body="false"] [data-family-body-fact],
     #workspace-settings li[data-family-removable="false"] [data-family-remove],
     #workspace-settings li[data-family-auth="false"] [data-family-authorize],
     #workspace-settings li[data-family-secrets-capable="false"] [data-family-secrets],
@@ -1005,6 +1122,10 @@
 
     [data-collection-bar] {
         margin-block: calc(var(--otm-spacing) * 0.5);
+    }
+
+    [data-collection-bar][data-empty-unfiltered="true"] {
+        display: none;
     }
 
     [data-collection-filter-form] {

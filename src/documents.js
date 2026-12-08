@@ -400,7 +400,10 @@ export default class Documents {
             + "</header>"
             + '<small data-export-notice data-i18n="share-unredacted-notice">Exports contain unredacted prompts and outputs (encrypted credentials stay outside plurnk.db); review before sharing.</small>'
             + "</section>"
+            + '<header data-section-header>'
             + '<h3 data-i18n="workspaces">Workspaces</h3>'
+            + '<a href="/settings/workspaces?new=1" role="button" data-new-workspace-link data-i18n="ws-settings-new-workspace">+ New workspace</a>'
+            + "</header>"
             + '<div data-collection-bar-outlet></div>'
             + '<p data-workspaces-empty data-i18n="no-workspaces">No matching workspaces.</p>'
             + '<ul data-entity-list="flat" data-workspaces-rows></ul>'
@@ -415,13 +418,19 @@ export default class Documents {
     #workspacesPanel(openCreate) {
         if (!openCreate) return '<div data-settings-subsystems></div>';
         const projectControls = '<label data-project-folder-toggle><input type="checkbox" name="useProjectFolder" value="1" data-toggle-project-folder> <span data-i18n="project-folder">Project folder</span></label>'
-            + '<input type="text" name="projectRoot" value="" placeholder="/path/to/project" aria-label="Project path" data-project-folder-input>'
+            + '<div data-field data-project-folder-field>'
+            + '<label for="ws-create-root-input" data-i18n="project-folder-path">Project folder path</label>'
+            + '<input id="ws-create-root-input" type="text" name="projectRoot" value="" placeholder="/path/to/project" aria-label="Project path" data-project-folder-input>'
+            + "</div>"
             + '<small data-project-folder-note hidden></small>';
         return '<section id="workspaces" data-settings-panel="workspaces" data-standalone-create="workspace" aria-label="New workspace">'
             + '<header data-panel-toolbar><h2 data-i18n="ws-settings-add-workspace">New workspace</h2></header>'
             + '<form id="workspace-create" data-workspace-create-form>'
-            + '<fieldset data-bind="disabled:ws-settings-busy">'
-            + '<input type="text" name="name" value="" placeholder="Workspace name (optional)" aria-label="Workspace name" autocomplete="off" spellcheck="false">'
+            + '<fieldset data-form-stack data-bind="disabled:ws-settings-busy">'
+            + '<div data-field>'
+            + '<label for="ws-create-name-input" data-i18n="workspace-name-optional">Workspace name (optional)</label>'
+            + '<input id="ws-create-name-input" type="text" name="name" value="" placeholder="Auto-generated if left blank" aria-label="Workspace name" autocomplete="off" spellcheck="false">'
+            + "</div>"
             + projectControls
             + '<footer><a href="/settings/service" data-create-cancel data-i18n="cancel">Cancel</a><button type="submit" data-i18n="create-workspace">Create workspace</button></footer>'
             + "</fieldset></form>"
@@ -440,10 +449,16 @@ export default class Documents {
         return '<section id="sessions" data-settings-panel="sessions" data-standalone-create="session" aria-label="New session">'
             + '<header data-panel-toolbar><h2 data-i18n="ws-settings-add-session">New session</h2></header>'
             + '<form id="session-create" data-session-create-form>'
-            + '<fieldset data-bind="disabled:ws-settings-busy">'
+            + '<fieldset data-form-stack data-bind="disabled:ws-settings-busy">'
             + `<input type="hidden" name="workspace" value="${escapeHtml(workspaceName)}" data-bind="value:workspace-name">`
-            + '<input type="text" name="name" value="" placeholder="Session name (optional)" aria-label="Session name" autocomplete="off" spellcheck="false">'
-            + '<input type="text" name="title" value="" placeholder="Session title (optional)" aria-label="Session title" autocomplete="off">'
+            + '<div data-field>'
+            + '<label for="sess-create-name-input" data-i18n="session-name-optional">Session name (optional)</label>'
+            + '<input id="sess-create-name-input" type="text" name="name" value="" placeholder="Auto-generated if left blank" aria-label="Session name" autocomplete="off" spellcheck="false">'
+            + "</div>"
+            + '<div data-field>'
+            + '<label for="sess-create-title-input" data-i18n="session-title-optional">Session title (optional)</label>'
+            + '<input id="sess-create-title-input" type="text" name="title" value="" placeholder="Optional display title" aria-label="Session title" autocomplete="off">'
+            + "</div>"
             + `<footer><a href="${escapeHtml(cancelHref)}" data-create-cancel data-i18n="cancel">Cancel</a><button type="submit" data-i18n="create-session">Create session</button></footer>`
             + "</fieldset></form>"
             + "</section>";
@@ -666,6 +681,7 @@ export default class Documents {
                 workspace: workspaceName,
                 session: sessionName || null,
                 pane: section,
+                scope: effectiveScope,
                 file: section === "members" && initialFile ? initialFile : null,
             })
             : null;

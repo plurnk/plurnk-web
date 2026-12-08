@@ -99,6 +99,77 @@ export function formatFamilyDetails(family, item) {
 }
 
 /**
+ * Format expanded full details for a Functionality row disclosure panel.
+ * @param {WorkspaceFamily} family
+ * @param {Record<string, unknown>} item
+ * @returns {string}
+ */
+export function formatFamilyDetailsFull(family, item) {
+    const summary = formatFamilyDetails(family, item);
+    const def = isRecord(item.definition) ? item.definition : null;
+    const detail = isRecord(item.detail) ? item.detail : null;
+    if (family === "mcp") {
+        /** @type {string[]} */
+        const extra = [];
+        if (def?.type === "stdio" && typeof def.cwd === "string" && def.cwd.trim()) {
+            extra.push(`cwd: ${def.cwd.trim()}`);
+        }
+        if (def?.type === "streamable-http" && isRecord(def.authorization) && def.authorization.type === "bearer" && typeof def.authorization.token === "string") {
+            extra.push(`bearer: ${def.authorization.token}`);
+        }
+        if (detail && Array.isArray(detail.tools) && detail.tools.length > 0) {
+            const names = detail.tools
+                .map((t) => (typeof t === "string" ? t : isRecord(t) && typeof t.name === "string" ? t.name : ""))
+                .filter(Boolean);
+            if (names.length > 0) extra.push(`tools: ${names.join(", ")}`);
+        }
+        return extra.length > 0 ? `${summary}\n${extra.join("\n")}` : summary;
+    }
+    if (family === "skills") {
+        /** @type {string[]} */
+        const extra = [];
+        if (detail && typeof detail.description === "string" && detail.description.trim()) {
+            extra.push(detail.description.trim());
+        }
+        if (detail && typeof detail.commit === "string" && detail.commit.trim()) {
+            extra.push(`commit: ${detail.commit.trim().slice(0, 12)}`);
+        }
+        return extra.length > 0 ? `${summary}\n${extra.join(" · ")}` : summary;
+    }
+    if (family === "personas") {
+        /** @type {string[]} */
+        const extra = [];
+        if (def && typeof def.source === "string" && def.source.trim()) {
+            extra.push(`source: ${def.source.trim()}`);
+        }
+        if (detail && typeof detail.description === "string" && detail.description.trim() && detail.description.trim() !== summary) {
+            extra.push(detail.description.trim());
+        }
+        return extra.length > 0 ? `${summary}\n${extra.join("\n")}` : summary;
+    }
+    return summary;
+}
+
+/**
+ * Extract full instruction text for display inside an expanded disclosure row (currently Personas).
+ * @param {WorkspaceFamily} family
+ * @param {Record<string, unknown>} item
+ * @returns {string}
+ */
+export function extractFamilyBody(family, item) {
+    if (family !== "personas") return "";
+    const def = isRecord(item.definition) ? item.definition : null;
+    if (def && typeof def.body === "string" && def.body.trim().length > 0) {
+        return def.body.trim();
+    }
+    const detail = isRecord(item.detail) ? item.detail : null;
+    if (detail && typeof detail.body === "string" && detail.body.trim().length > 0) {
+        return detail.body.trim();
+    }
+    return "";
+}
+
+/**
  * {§web-workspace-settings} Table-driven Functionality save contracts across workspace families.
  * @type {readonly {
  *   readonly family: WorkspaceFamily,

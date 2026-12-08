@@ -11,12 +11,19 @@
                 <form id="workspace-rename" data-workspace-rename-form>
                     <input type="hidden" name="workspace" value="">
                     <input type="hidden" name="session" value="">
-                    <input type="text" name="name" value="" placeholder="Workspace name" aria-label="Rename workspace" required>
-                    <footer>
-                        <button type="submit" form="workspace-delete" data-workspace-delete-btn data-i18n="delete">Delete</button>
-                        <button type="submit" form="workspace-archive" data-workspace-archive-btn data-i18n="archive">Archive</button>
-                        <button type="submit" form="workspace-unarchive" data-workspace-unarchive-btn hidden data-i18n="unarchive">Unarchive</button>
-                        <button type="submit" data-i18n="rename">Rename</button>
+                    <div data-field>
+                        <label for="workspace-rename-input" data-i18n="workspace-name-label">Workspace name</label>
+                        <input id="workspace-rename-input" type="text" name="name" value="" placeholder="Workspace name" aria-label="Rename workspace" required>
+                    </div>
+                    <footer data-split-footer>
+                        <div data-footer-danger>
+                            <button type="submit" form="workspace-delete" data-workspace-delete-btn data-i18n="delete">Delete</button>
+                            <button type="submit" form="workspace-archive" data-workspace-archive-btn data-i18n="archive">Archive</button>
+                            <button type="submit" form="workspace-unarchive" data-workspace-unarchive-btn hidden data-i18n="unarchive">Unarchive</button>
+                        </div>
+                        <div data-footer-primary>
+                            <button type="submit" data-i18n="rename">Rename</button>
+                        </div>
                     </footer>
                 </form>
                 <form id="workspace-archive" data-workspace-archive-form>
@@ -36,7 +43,10 @@
                 </div>
             </section>
             <div data-workspace-sessions-section hidden>
-                <h3 data-i18n="sessions">Sessions</h3>
+                <header data-section-header>
+                    <h3 data-i18n="sessions">Sessions</h3>
+                    <a data-new-session-link role="button" href="/settings/sessions?new=1" data-i18n="ws-settings-new-session">+ New session</a>
+                </header>
                 <div data-collection-bar-outlet></div>
                 <p data-sessions-empty data-i18n="no-sessions">No matching sessions.</p>
                 <ul data-entity-list="flat" data-sessions-rows></ul>
@@ -54,12 +64,19 @@
                 <form id="session-title" data-session-title-form hidden>
                     <input type="hidden" name="workspace" value="">
                     <input type="hidden" name="session" value="">
-                    <input type="text" name="title" value="" placeholder="Session title" aria-label="Session title" autocomplete="off" required>
-                    <footer>
-                        <button type="submit" form="session-archive" data-session-archive-btn data-i18n="archive">Archive</button>
-                        <button type="submit" form="session-unarchive" data-session-unarchive-btn hidden data-i18n="unarchive">Unarchive</button>
-                        <button type="button" data-session-fork data-i18n="fork">Fork</button>
-                        <button type="submit" data-i18n="save-title">Save title</button>
+                    <div data-field>
+                        <label for="session-title-input" data-i18n="session-title-label">Session title</label>
+                        <input id="session-title-input" type="text" name="title" value="" placeholder="Session title (leave blank to clear)" aria-label="Session title" autocomplete="off">
+                    </div>
+                    <footer data-split-footer>
+                        <div data-footer-danger>
+                            <button type="submit" form="session-archive" data-session-archive-btn data-i18n="archive">Archive</button>
+                            <button type="submit" form="session-unarchive" data-session-unarchive-btn hidden data-i18n="unarchive">Unarchive</button>
+                        </div>
+                        <div data-footer-primary>
+                            <button type="button" data-session-fork data-i18n="fork">Fork</button>
+                            <button type="submit" data-i18n="save-title">Save title</button>
+                        </div>
                     </footer>
                 </form>
                 <form id="session-archive" data-session-archive-form>
@@ -142,6 +159,7 @@
                     <button type="submit" data-models-apply data-i18n="apply">Apply</button>
                 </fieldset>
             </form>
+            <p data-models-service-note data-i18n="ws-settings-models-service-note">Provider API keys and model aliases are managed at Service scope.</p>
             <details data-providers-disclosure hidden data-providers-count="0">
                 <summary><span data-i18n="ws-settings-providers-heading">Providers &amp; API keys</span> <small data-text="providers-ready-summary"></small></summary>
                 <div data-providers-controls data-toolbar>
@@ -158,10 +176,20 @@
             <details data-family-disclosure="model-alias">
                 <summary data-i18n="ws-settings-add-alias">+ Add alias</summary>
                 <form data-model-alias-save-form>
-                    <fieldset data-bind="disabled:ws-settings-busy">
-                        <input type="text" name="alias" aria-label="Alias name" placeholder="alias (e.g. fast)" autocomplete="off" spellcheck="false" required>
-                        <input type="text" name="route" aria-label="Provider and model" placeholder="provider/model (e.g. openrouter/anthropic/claude-sonnet-4)" autocomplete="off" spellcheck="false" required>
+                    <fieldset data-form-stack data-bind="disabled:ws-settings-busy">
+                        <div data-field>
+                            <label for="model-alias-name-input" data-i18n="ws-settings-alias-name">Alias name</label>
+                            <input id="model-alias-name-input" type="text" name="alias" aria-label="Alias name" placeholder="e.g. fast, smart" autocomplete="off" spellcheck="false" required>
+                        </div>
+                        <div data-field data-model-field>
+                            <label for="model-alias-route-input" data-i18n="ws-settings-alias-route">Target model</label>
+                            <div data-model-combobox="aliasRoute">
+                                <input id="model-alias-route-input" type="text" name="route" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="alias-route-listbox" aria-label="Provider and model" placeholder="provider/model (e.g. openrouter/anthropic/claude-sonnet-4)" autocomplete="off" spellcheck="false" required>
+                                <ul id="alias-route-listbox" role="listbox" aria-label="Target model choices" data-combobox-list hidden></ul>
+                            </div>
+                        </div>
                         <footer>
+                            <button type="reset" data-i18n="clear">Clear</button>
                             <button type="submit" data-i18n="ws-settings-save-alias">Save alias</button>
                         </footer>
                     </fieldset>
@@ -176,8 +204,8 @@
                     <select name="provider" aria-label="Filter by provider">
                         <option value="" data-i18n="all-providers">All providers</option>
                     </select>
-                    <input type="number" name="minPrice" min="0" step="any" inputmode="decimal" aria-label="Minimum input price per 1M tokens (USD)" placeholder="Min $/1M" autocomplete="off">
-                    <input type="number" name="maxPrice" min="0" step="any" inputmode="decimal" aria-label="Maximum input price per 1M tokens (USD)" placeholder="Max $/1M" autocomplete="off">
+                    <input type="number" name="minPrice" min="0" step="any" inputmode="decimal" aria-label="Minimum input price per 1M tokens (USD)" title="Minimum input price per 1M tokens (USD)" placeholder="Min $/1M" autocomplete="off">
+                    <input type="number" name="maxPrice" min="0" step="any" inputmode="decimal" aria-label="Maximum input price per 1M tokens (USD)" title="Maximum input price per 1M tokens (USD)" placeholder="Max $/1M" autocomplete="off">
                     <select name="sort" aria-label="Sort models">
                         <option value="selector" data-i18n="model-sort-selector">Name (A–Z)</option>
                         <option value="cost-asc" data-i18n="model-sort-cost-asc">Price: low → high</option>
@@ -189,9 +217,7 @@
             </form>
             <div data-models-pagination data-pagination data-single-page="true" data-empty-unfiltered="false">
                 <p data-models-summary>
-                    <span data-i18n="model-offset">Offset:</span> <span data-text="model-offset">0</span>
-                    <span data-i18n="models-shown">Shown:</span> <span data-text="model-count">0</span>
-                    <span data-i18n="models-total">Total:</span> <span data-text="model-total">0</span>
+                    <span data-text="model-range">Showing 0 of 0</span>
                     <span data-models-more-hint data-text="model-more"></span>
                 </p>
                 <div data-models-page-controls data-page-controls>
@@ -223,6 +249,7 @@
             </header>
             <details data-family-disclosure="mcp">
                 <summary data-i18n="ws-settings-add-mcp">+ Add server</summary>
+                <h4 data-disclosure-section-title data-i18n="ws-settings-discover-registry">Discover from registry</h4>
                 <form data-family-discover-form data-family="mcp">
                     <fieldset data-toolbar data-bind="disabled:ws-settings-busy">
                         <input type="search" name="query" aria-label="Search MCP registry" placeholder="Search MCP registry (or leave blank to browse)…" autocomplete="off">
@@ -231,27 +258,52 @@
                 </form>
                 <ul data-candidate-rows></ul>
                 <div data-candidate-pager-outlet></div>
+                <h4 data-disclosure-section-title data-i18n="ws-settings-manual-config">Or configure manually</h4>
                 <form data-mcp-save-form data-mcp-transport="stdio" data-mcp-auth="none">
-                    <fieldset data-bind="disabled:ws-settings-busy">
-                        <select name="transport" aria-label="MCP transport">
-                            <option value="stdio" data-i18n="ws-settings-mcp-stdio">Local command (stdio)</option>
-                            <option value="streamable-http" data-i18n="ws-settings-mcp-http">Remote endpoint (Streamable HTTP)</option>
-                        </select>
-                        <input type="text" name="alias" aria-label="Server alias" placeholder="server-alias" autocomplete="off" spellcheck="false" required>
-                        <div data-mcp-stdio-fields>
-                            <input type="text" name="command" aria-label="Server command" placeholder="Command (e.g. npx)" autocomplete="off" spellcheck="false">
-                            <input type="text" name="args" aria-label="Server arguments" placeholder="Arguments (space-separated)" autocomplete="off" spellcheck="false">
-                            <input type="text" name="cwd" aria-label="Working directory" placeholder="Working directory (optional)" autocomplete="off" spellcheck="false">
-                        </div>
-                        <div data-mcp-http-fields>
-                            <small data-policy-note="mcp-http" hidden></small>
-                            <input type="url" name="url" aria-label="Endpoint URL" placeholder="https://mcp.example.com/mcp" autocomplete="off" spellcheck="false">
-                            <select name="authMode" aria-label="Endpoint authentication">
-                                <option value="none" data-i18n="ws-settings-auth-none">No authorization</option>
-                                <option value="bearer" data-i18n="ws-settings-auth-bearer">Bearer token reference</option>
-                                <option value="oauth" data-i18n="ws-settings-auth-oauth">OAuth 2.1</option>
+                    <fieldset data-form-stack data-bind="disabled:ws-settings-busy">
+                        <div data-field>
+                            <label for="mcp-transport-select" data-i18n="ws-settings-mcp-transport">Transport</label>
+                            <select id="mcp-transport-select" name="transport" aria-label="MCP transport">
+                                <option value="stdio" data-i18n="ws-settings-mcp-stdio">Local command (stdio)</option>
+                                <option value="streamable-http" data-i18n="ws-settings-mcp-http">Remote endpoint (Streamable HTTP)</option>
                             </select>
-                            <input type="text" name="bearerToken" data-mcp-bearer-field aria-label="Bearer token reference" placeholder="${MCP_TOKEN}" autocomplete="off" spellcheck="false">
+                        </div>
+                        <div data-field>
+                            <label for="mcp-alias-input" data-i18n="ws-settings-mcp-alias">Server alias</label>
+                            <input id="mcp-alias-input" type="text" name="alias" aria-label="Server alias" placeholder="e.g. github, postgres" autocomplete="off" spellcheck="false" required>
+                        </div>
+                        <div data-mcp-stdio-fields data-form-stack>
+                            <div data-field>
+                                <label for="mcp-command-input" data-i18n="ws-settings-mcp-command">Command</label>
+                                <input id="mcp-command-input" type="text" name="command" aria-label="Server command" placeholder="e.g. npx, uvx, /usr/local/bin/server" autocomplete="off" spellcheck="false">
+                            </div>
+                            <div data-field>
+                                <label for="mcp-args-input" data-i18n="ws-settings-mcp-args">Arguments (space-separated)</label>
+                                <input id="mcp-args-input" type="text" name="args" aria-label="Server arguments" placeholder="e.g. -y @modelcontextprotocol/server-filesystem /path" autocomplete="off" spellcheck="false">
+                            </div>
+                            <div data-field>
+                                <label for="mcp-cwd-input" data-i18n="ws-settings-mcp-cwd">Working directory (optional)</label>
+                                <input id="mcp-cwd-input" type="text" name="cwd" aria-label="Working directory" placeholder="/path/to/working-dir" autocomplete="off" spellcheck="false">
+                            </div>
+                        </div>
+                        <div data-mcp-http-fields data-form-stack>
+                            <small data-policy-note="mcp-http" hidden></small>
+                            <div data-field>
+                                <label for="mcp-url-input" data-i18n="ws-settings-mcp-url">Endpoint URL</label>
+                                <input id="mcp-url-input" type="url" name="url" aria-label="Endpoint URL" placeholder="https://mcp.example.com/mcp" autocomplete="off" spellcheck="false">
+                            </div>
+                            <div data-field>
+                                <label for="mcp-auth-select" data-i18n="ws-settings-mcp-auth">Authentication</label>
+                                <select id="mcp-auth-select" name="authMode" aria-label="Endpoint authentication">
+                                    <option value="none" data-i18n="ws-settings-auth-none">No authorization</option>
+                                    <option value="bearer" data-i18n="ws-settings-auth-bearer">Bearer token reference</option>
+                                    <option value="oauth" data-i18n="ws-settings-auth-oauth">OAuth 2.1</option>
+                                </select>
+                            </div>
+                            <div data-field data-mcp-bearer-field>
+                                <label for="mcp-bearer-input" data-i18n="ws-settings-mcp-bearer">Bearer token reference</label>
+                                <input id="mcp-bearer-input" type="text" name="bearerToken" aria-label="Bearer token reference" placeholder="${MCP_TOKEN}" autocomplete="off" spellcheck="false">
+                            </div>
                         </div>
                         <div data-mcp-secret-fields>
                             <div data-mcp-secret-rows></div>
@@ -259,13 +311,14 @@
                             <small data-mcp-secret-note data-i18n="ws-settings-mcp-secret-note">Encrypted for this MCP server only; falls back to Environment when unset.</small>
                         </div>
                         <footer>
+                            <button type="reset" data-i18n="clear">Clear</button>
                             <button type="submit" data-i18n="ws-settings-save-server">Save server</button>
                         </footer>
                     </fieldset>
                 </form>
             </details>
             <div data-collection-bar-outlet></div>
-            <p data-family-empty data-i18n="ws-settings-mcp-empty">No MCP servers configured.</p>
+            <p data-family-empty data-text="family-empty-message" data-i18n="ws-settings-mcp-empty">No MCP servers configured.</p>
             <ul data-entity-list="disclosure" data-family-rows></ul>
             <section data-mcp-secrets-box aria-label="MCP server secret keys" data-mcp-secrets-empty="true" hidden>
                 <header data-panel-toolbar>
@@ -289,9 +342,10 @@
             <section data-mcp-oauth-box aria-label="MCP OAuth authorization" hidden>
                 <p><span data-i18n="ws-settings-oauth-open">Authorize server:</span> <a data-mcp-oauth-link href="/" target="_blank" rel="noopener noreferrer" data-bind="href:mcp-oauth-url" data-text="mcp-oauth-url"></a></p>
                 <form data-mcp-oauth-complete-form>
+                    <label for="mcp-oauth-callback-input" data-i18n="ws-settings-oauth-callback-label">Callback URL</label>
                     <fieldset role="group" data-bind="disabled:ws-settings-busy">
                         <input type="hidden" name="alias" data-bind="value:mcp-oauth-alias">
-                        <input type="url" name="callbackUrl" aria-label="OAuth callback URL" placeholder="Callback URL from authorization" autocomplete="off" required>
+                        <input id="mcp-oauth-callback-input" type="url" name="callbackUrl" aria-label="OAuth callback URL" placeholder="Paste callback URL after authorizing" autocomplete="off" required>
                         <button type="submit" data-i18n="ws-settings-oauth-complete">Complete authorization</button>
                     </fieldset>
                 </form>
@@ -306,6 +360,7 @@
             <details data-family-disclosure="skills">
                 <summary data-i18n="ws-settings-add-skill">+ Add skill</summary>
                 <small data-policy-note="skills" hidden></small>
+                <h4 data-disclosure-section-title data-i18n="ws-settings-discover-skills">Discover from source</h4>
                 <form data-family-discover-form data-family="skills">
                     <fieldset data-toolbar data-bind="disabled:ws-settings-busy">
                         <input type="text" name="source" aria-label="Skill discovery source" placeholder="Git URL, folder, archive, or server:///skills" autocomplete="off" spellcheck="false" required>
@@ -315,19 +370,30 @@
                 </form>
                 <ul data-candidate-rows></ul>
                 <div data-candidate-pager-outlet></div>
+                <h4 data-disclosure-section-title data-i18n="ws-settings-manual-config">Or configure manually</h4>
                 <form data-skills-save-form>
-                    <fieldset data-bind="disabled:ws-settings-busy">
-                        <input type="text" name="alias" aria-label="Skill name" placeholder="skill-name" autocomplete="off" spellcheck="false" required>
-                        <input type="text" name="source" aria-label="Skill source" placeholder="https://git.example/skills.git or /path/to/skill" autocomplete="off" spellcheck="false" required>
-                        <input type="text" name="ref" aria-label="Git ref" placeholder="Branch or tag (optional)" autocomplete="off" spellcheck="false">
+                    <fieldset data-form-stack data-bind="disabled:ws-settings-busy">
+                        <div data-field>
+                            <label for="skill-alias-input" data-i18n="ws-settings-skill-name">Skill name</label>
+                            <input id="skill-alias-input" type="text" name="alias" aria-label="Skill name" placeholder="e.g. code-review" autocomplete="off" spellcheck="false" required>
+                        </div>
+                        <div data-field>
+                            <label for="skill-source-input" data-i18n="ws-settings-skill-source">Source (Git URL or path)</label>
+                            <input id="skill-source-input" type="text" name="source" aria-label="Skill source" placeholder="https://git.example/skills.git or /path/to/skill" autocomplete="off" spellcheck="false" required>
+                        </div>
+                        <div data-field>
+                            <label for="skill-ref-input" data-i18n="ws-settings-skill-ref">Git ref (optional)</label>
+                            <input id="skill-ref-input" type="text" name="ref" aria-label="Git ref" placeholder="Branch or tag (optional)" autocomplete="off" spellcheck="false">
+                        </div>
                         <footer>
+                            <button type="reset" data-i18n="clear">Clear</button>
                             <button type="submit" data-i18n="ws-settings-save-skill">Save skill</button>
                         </footer>
                     </fieldset>
                 </form>
             </details>
             <div data-collection-bar-outlet></div>
-            <p data-family-empty data-i18n="ws-settings-skills-empty">No skills configured.</p>
+            <p data-family-empty data-text="family-empty-message" data-i18n="ws-settings-skills-empty">No skills configured.</p>
             <ul data-entity-list="disclosure" data-family-rows></ul>
         </section>
 </template>
@@ -336,6 +402,23 @@
             <header data-panel-toolbar>
                 <h2 data-i18n="ws-settings-tab-personas">Personas</h2>
             </header>
+            <form data-default-persona-form hidden>
+                <fieldset data-bind="disabled:ws-settings-busy">
+                    <div data-field-row="persona-default-apply">
+                        <div data-field>
+                            <div data-field-header>
+                                <label for="personas-default-select" data-i18n="ws-settings-default-persona">Default persona for new sessions</label>
+                                <small data-text="origin-default-persona"></small>
+                            </div>
+                            <select id="personas-default-select" name="persona" aria-label="Default persona for new sessions"></select>
+                        </div>
+                        <div data-personas-default-actions>
+                            <button type="button" data-personas-default-reset hidden data-i18n="env-reset">Reset</button>
+                            <button type="submit" data-personas-apply data-i18n="apply">Apply</button>
+                        </div>
+                    </div>
+                </fieldset>
+            </form>
             <form data-session-persona-form hidden>
                 <fieldset data-bind="disabled:ws-settings-busy">
                     <div data-field-row="persona-session-apply">
@@ -349,6 +432,7 @@
             </form>
             <details data-family-disclosure="personas">
                 <summary data-i18n="ws-settings-add-persona">+ Add persona</summary>
+                <h4 data-disclosure-section-title data-i18n="ws-settings-discover-personas">Discover from files</h4>
                 <form data-family-discover-form data-family="personas">
                     <fieldset data-toolbar data-bind="disabled:ws-settings-busy">
                         <input type="text" name="source" aria-label="Persona discovery path" placeholder="Directory or file path (optional)" autocomplete="off" spellcheck="false">
@@ -358,20 +442,36 @@
                 </form>
                 <ul data-candidate-rows></ul>
                 <div data-candidate-pager-outlet></div>
+                <h4 data-disclosure-section-title data-i18n="ws-settings-persona-create-edit">Create or edit persona</h4>
                 <form data-personas-save-form data-persona-mode="inline">
-                    <fieldset data-bind="disabled:ws-settings-busy">
-                        <select name="personaMode" aria-label="Persona mode">
-                            <option value="inline" data-i18n="ws-settings-persona-inline">Inline instructions</option>
-                            <option value="source" data-i18n="ws-settings-persona-source">Markdown file path</option>
-                        </select>
-                        <input type="text" name="alias" aria-label="Persona name" placeholder="reviewer" autocomplete="off" spellcheck="false" required>
-                        <div data-persona-inline-fields>
-                            <input type="text" name="description" aria-label="Persona description" placeholder="Concise role summary" autocomplete="off">
-                            <textarea name="body" aria-label="Persona instructions" placeholder="System instructions for this persona" rows="3"></textarea>
+                    <fieldset data-form-stack data-bind="disabled:ws-settings-busy">
+                        <div data-field>
+                            <label for="persona-mode-select" data-i18n="ws-settings-persona-mode">Source type</label>
+                            <select id="persona-mode-select" name="personaMode" aria-label="Persona mode">
+                                <option value="inline" data-i18n="ws-settings-persona-inline">Inline instructions</option>
+                                <option value="source" data-i18n="ws-settings-persona-source">Markdown file path</option>
+                            </select>
                         </div>
-                        <div data-persona-source-fields>
+                        <div data-field>
+                            <label for="persona-alias-input" data-i18n="ws-settings-persona-alias">Persona name</label>
+                            <input id="persona-alias-input" type="text" name="alias" aria-label="Persona name" placeholder="e.g. reviewer, support-bot" autocomplete="off" spellcheck="false" required>
+                        </div>
+                        <div data-persona-inline-fields data-form-stack>
+                            <div data-field>
+                                <label for="persona-description-input" data-i18n="ws-settings-persona-description">Description (optional)</label>
+                                <input id="persona-description-input" type="text" name="description" aria-label="Persona description" placeholder="Short summary shown in persona picker" autocomplete="off">
+                            </div>
+                            <div data-field>
+                                <label for="persona-body-input" data-i18n="ws-settings-persona-instructions">System instructions</label>
+                                <textarea id="persona-body-input" name="body" aria-label="Persona instructions" placeholder="System instructions injected when this persona is active" rows="5"></textarea>
+                            </div>
+                        </div>
+                        <div data-persona-source-fields data-form-stack>
                             <small data-policy-note="personas-source" hidden></small>
-                            <input type="text" name="source" aria-label="Persona file path" placeholder="./personas/reviewer.md" autocomplete="off" spellcheck="false">
+                            <div data-field>
+                                <label for="persona-source-input" data-i18n="ws-settings-persona-source-path">Markdown file path</label>
+                                <input id="persona-source-input" type="text" name="source" aria-label="Persona file path" placeholder="./personas/reviewer.md" autocomplete="off" spellcheck="false">
+                            </div>
                         </div>
                         <div data-field-row="model-effort">
                             <div data-field data-model-field>
@@ -389,13 +489,14 @@
                             </div>
                         </div>
                         <footer>
+                            <button type="reset" data-i18n="clear">Clear</button>
                             <button type="submit" data-i18n="ws-settings-save-persona">Save persona</button>
                         </footer>
                     </fieldset>
                 </form>
             </details>
             <div data-collection-bar-outlet></div>
-            <p data-family-empty data-i18n="ws-settings-personas-empty">No personas configured.</p>
+            <p data-family-empty data-text="family-empty-message" data-i18n="ws-settings-personas-empty">No personas configured.</p>
             <ul data-entity-list="disclosure" data-family-rows></ul>
         </section>
 </template>
@@ -414,8 +515,11 @@
                     <button type="button" data-files-refresh aria-label="Refresh files" title="Refresh files">↻</button>
                 </div>
                 <form data-files-new-form hidden>
-                    <fieldset data-bind="disabled:ws-settings-busy">
-                        <input type="text" name="path" aria-label="New file path" placeholder="docs/notes.md" autocomplete="off" spellcheck="false" required>
+                    <fieldset data-form-stack data-bind="disabled:ws-settings-busy">
+                        <div data-field>
+                            <label for="files-new-path-input" data-i18n="ws-files-new-path">New file path</label>
+                            <input id="files-new-path-input" type="text" name="path" aria-label="New file path" placeholder="docs/notes.md" autocomplete="off" spellcheck="false" required>
+                        </div>
                         <footer>
                             <button type="button" data-files-new-cancel data-i18n="cancel">Cancel</button>
                             <button type="submit" data-i18n="create">Create</button>
@@ -423,9 +527,11 @@
                     </fieldset>
                 </form>
                 <form data-files-move-form hidden>
-                    <fieldset data-bind="disabled:ws-settings-busy">
-                        <p>Move <code data-text="move-from-path"></code> to:</p>
-                        <input type="text" name="to" aria-label="Destination path" placeholder="docs/renamed.md" autocomplete="off" spellcheck="false" required>
+                    <fieldset data-form-stack data-bind="disabled:ws-settings-busy">
+                        <div data-field>
+                            <label for="files-move-to-input">Move <code data-text="move-from-path"></code> to</label>
+                            <input id="files-move-to-input" type="text" name="to" aria-label="Destination path" placeholder="docs/renamed.md" autocomplete="off" spellcheck="false" required>
+                        </div>
                         <footer>
                             <button type="button" data-files-move-cancel data-i18n="cancel">Cancel</button>
                             <button type="submit" data-i18n="move">Move</button>
@@ -455,7 +561,7 @@
                     <div data-file-editor-actions>
                         <button type="button" data-file-revert disabled aria-label="Revert unsaved changes" title="Revert">↶</button>
                         <a href="#" download data-file-editor-download aria-label="Download file" title="Download">↓</a>
-                        <button type="submit" data-file-save disabled title="Save (Ctrl+S)" data-i18n="save">Save</button>
+                        <button type="button" data-file-save disabled title="Save (Ctrl+S)" data-i18n="save">Save</button>
                     </div>
                 </header>
                 <p role="status" data-file-sync-status data-text="editor-sync-status"></p>
@@ -479,8 +585,11 @@
                 <details data-family-disclosure="members">
                     <summary data-i18n="ws-settings-add-members">+ Add rules</summary>
                     <form data-members-save-form>
-                        <fieldset data-bind="disabled:ws-settings-busy">
-                            <input type="text" name="files" aria-label="Member globs" placeholder="docs/** !docs/drafts/**" autocomplete="off" spellcheck="false" required>
+                        <fieldset data-form-stack data-bind="disabled:ws-settings-busy">
+                            <div data-field>
+                                <label for="members-globs-input" data-i18n="ws-settings-members-globs">Glob patterns (space-separated, prefix ! to exclude)</label>
+                                <input id="members-globs-input" type="text" name="files" aria-label="Member globs" placeholder="docs/** !docs/drafts/**" autocomplete="off" spellcheck="false" required>
+                            </div>
                             <div data-members-preview data-members-preview-state="idle">
                                 <p role="status" data-members-preview-summary data-text="members-preview-summary"></p>
                                 <ul data-members-preview-list></ul>
@@ -492,7 +601,7 @@
                     </form>
                 </details>
                 <div data-collection-bar-outlet></div>
-                <p data-family-empty data-i18n="ws-settings-members-empty">No custom file member rules configured.</p>
+                <p data-family-empty data-text="family-empty-message" data-i18n="ws-settings-members-empty">No custom file member rules configured.</p>
                 <ul data-entity-list="disclosure" data-family-rows></ul>
             </details>
         </section>
@@ -504,6 +613,7 @@
             </header>
             <details data-family-disclosure="env">
                 <summary data-i18n="ws-settings-add-env">+ Set variable</summary>
+                <h4 data-disclosure-section-title data-i18n="ws-settings-discover-env">Discover declared variables</h4>
                 <form data-family-discover-form data-family="env">
                     <fieldset data-toolbar data-bind="disabled:ws-settings-busy">
                         <input type="search" name="query" aria-label="Discover environment variables" placeholder="Filter declared variables (optional)" autocomplete="off" spellcheck="false">
@@ -512,6 +622,7 @@
                 </form>
                 <ul data-candidate-rows></ul>
                 <div data-candidate-pager-outlet></div>
+                <h4 data-disclosure-section-title data-i18n="ws-settings-env-manual">Or set a variable</h4>
                 <div data-ws-env-form-outlet></div>
             </details>
             <div data-env-controls data-toolbar>
@@ -521,7 +632,7 @@
                     <span data-i18n="ws-settings-env-show-readonly">Show read-only</span>
                 </label>
             </div>
-            <p data-env-empty data-i18n="ws-settings-env-empty">No matching environment variables.</p>
+            <p data-env-empty data-text="env-empty-message" data-i18n="ws-settings-env-empty">No matching environment variables.</p>
             <div data-ws-env-outlet></div>
         </section>
 </template>
@@ -534,6 +645,7 @@
             <div data-help-shortcuts-outlet></div>
             <h3 data-i18n="slash-commands">Slash commands</h3>
             <input type="search" data-help-filter aria-label="Filter commands" placeholder="Filter commands…" autocomplete="off" spellcheck="false">
+            <p data-help-empty hidden data-i18n="ws-settings-help-empty">No matching commands.</p>
             <div data-help-commands-outlet></div>
         </section>
 </template>
@@ -594,8 +706,8 @@
                 <input type="hidden" name="provider" data-bind="value:provider-key-provider">
                 <input type="hidden" name="key" data-bind="value:provider-key-name">
                 <input type="password" name="value" data-provider-key-input data-bind="aria-label:provider-key-aria placeholder:provider-key-placeholder" autocomplete="off" spellcheck="false">
-                <button type="submit" name="operation" value="save" data-provider-key-save data-i18n="save">Save</button>
                 <button type="button" data-provider-key-cancel data-i18n="cancel">Cancel</button>
+                <button type="submit" name="operation" value="save" data-provider-key-save data-i18n="save">Save</button>
             </fieldset>
         </form>
     </li>
@@ -614,6 +726,7 @@
                     <input type="hidden" name="alias" data-bind="value:alias-name">
                     <button type="submit" name="operation" value="primary" data-model-use-session data-text="alias-primary-label">Use in session</button>
                     <button type="submit" name="operation" value="child" data-model-alias-child data-text="alias-child-label">Use as child</button>
+                    <button type="submit" name="operation" value="edit" data-model-edit-alias data-i18n="edit">Edit</button>
                     <button type="submit" name="operation" value="remove" data-model-remove-alias data-i18n="ws-settings-remove">Remove</button>
                 </fieldset>
             </form>
@@ -621,7 +734,7 @@
     </li>
 </template>
 <template id="workspace-family-row">
-    <li data-otm-scope data-entity-item data-family-removable="true" data-family-state="active" data-family-auth="false" data-family-secrets-capable="false" data-family-session-usable="false" data-family-has-problem="false">
+    <li data-otm-scope data-entity-item data-family-alias="" data-family-editable="false" data-family-has-body="false" data-family-removable="true" data-family-state="active" data-family-auth="false" data-family-secrets-capable="false" data-family-session-usable="false" data-family-has-problem="false">
         <details data-entity-disclosure>
             <summary>
                 <span data-entity-primary>
@@ -629,7 +742,7 @@
                     <small data-family-origin-pill data-text="family-origin">workspace</small>
                 </span>
                 <span data-entity-subtitle data-mono data-text="family-summary"></span>
-                <span data-entity-status><span data-badge="muted" data-bind="data-badge:family-badge" data-text="family-status">active</span></span>
+                <span data-entity-status><span data-badge="muted" data-bind="data-badge:family-badge title:family-status-title" data-text="family-status">active</span></span>
             </summary>
             <div data-entity-body>
                 <dl data-entity-facts>
@@ -641,6 +754,10 @@
                         <dt data-i18n="ws-settings-col-details">Details</dt>
                         <dd data-mono data-text="family-details-full"></dd>
                     </div>
+                    <div data-family-body-fact>
+                        <dt data-i18n="ws-settings-col-instructions">Instructions</dt>
+                        <dd><pre data-family-body-preview data-text="family-body-full"></pre></dd>
+                    </div>
                     <div data-family-problem-fact>
                         <dt data-i18n="ws-settings-col-problem">Problem</dt>
                         <dd data-text="family-problem-detail"></dd>
@@ -651,6 +768,7 @@
                         <fieldset data-bind="disabled:ws-settings-busy">
                             <input type="hidden" name="alias" data-bind="value:family-alias">
                             <button type="submit" name="operation" value="select" data-family-use-session data-i18n="ws-settings-use-in-session">Use in session</button>
+                            <button type="submit" name="operation" value="edit" data-family-edit data-i18n="edit">Edit</button>
                             <button type="submit" name="operation" value="enable" data-family-enable data-i18n="env-enable">Enable</button>
                             <button type="submit" name="operation" value="enable" data-family-retry data-i18n="retry-body">Retry</button>
                             <button type="submit" name="operation" value="disable" data-family-disable data-i18n="env-disable">Disable</button>
@@ -788,7 +906,7 @@
             <button type="button" data-file-open="" data-text="file-name"></button>
             <span data-file-static-name data-text="file-name" hidden></span>
             <span data-file-meta data-mono data-text="file-size"></span>
-            <span data-badge="muted" data-text="file-origin"></span>
+            <span data-badge="muted" data-bind="title:file-origin-title" data-text="file-origin"></span>
         </div>
         <div data-file-row-actions>
             <a href="#" download data-file-download aria-label="Download file" title="Download">↓</a>
