@@ -19,7 +19,7 @@ import {
     sessionConfigOption,
 } from "./session-models.js";
 import { isRecord } from "./session-translator.js";
-import { mountMcpSettingsController } from "./settings-mcp.js";
+import { mountMcpSettingsController, populateMcpHeaderRows, resetMcpHeaderRows } from "./settings-mcp.js";
 import {
     mountCandidatePager,
     mountCollectionBar,
@@ -558,6 +558,7 @@ export function mountFamilyAndEnvSections(article, {
                     argsInput.value = args.map((a) => (/\s/u.test(a) ? JSON.stringify(a) : a)).join(" ");
                 }
                 if (cwdInput instanceof HTMLInputElement) cwdInput.value = typeof def.cwd === "string" ? def.cwd : "";
+                resetMcpHeaderRows(form);
             } else {
                 const urlInput = $(form, 'input[name="url"]');
                 const authSelect = $(form, 'select[name="authMode"]');
@@ -570,6 +571,7 @@ export function mountFamilyAndEnvSections(article, {
                 if (bearerInput instanceof HTMLInputElement) {
                     bearerInput.value = authMode === "bearer" && typeof auth?.token === "string" ? auth.token : "";
                 }
+                populateMcpHeaderRows(form, def.headers);
             }
             form.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
             if (aliasInput instanceof HTMLElement) aliasInput.focus();
@@ -786,13 +788,6 @@ export function mountFamilyAndEnvSections(article, {
             }
             void runMutation(async () => {
                 await invoke(`${scope}.${spec.family}.${spec.verb}`, built.payload);
-                if (spec.family === "mcp" && built.secrets && Object.keys(built.secrets).length > 0) {
-                    const mcpScope = scope === "service" ? "service" : "workspace";
-                    await invoke(`${mcpScope}.mcp.secrets.set`, {
-                        alias: String(built.payload.alias ?? ""),
-                        secrets: built.secrets,
-                    });
-                }
                 await loadFamilySection(spec.family);
                 spec.clear(form);
                 if (spec.family === "personas") personaEffortSync.sync("", "");

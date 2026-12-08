@@ -330,13 +330,13 @@
         padding: 0;
     }
 
-    #workspace-settings [data-mcp-secret-note] {
+    #workspace-settings :is([data-mcp-secret-note], [data-mcp-header-note]) {
         display: block;
         margin-block: calc(var(--otm-spacing) * 0.35) calc(var(--otm-spacing) * 0.5);
         color: var(--otm-muted-color);
     }
 
-    #workspace-settings [data-mcp-secret-row] {
+    #workspace-settings :is([data-mcp-secret-row], [data-mcp-header-row]) {
         display: flex;
         flex-wrap: wrap;
         align-items: center;
@@ -344,13 +344,13 @@
         margin-block-end: calc(var(--otm-spacing) * 0.4);
     }
 
-    #workspace-settings [data-mcp-secret-row] > input {
+    #workspace-settings :is([data-mcp-secret-row], [data-mcp-header-row]) > input {
         flex: 1 1 12rem;
         min-inline-size: 0;
         margin: 0;
     }
 
-    #workspace-settings :is([data-mcp-remove-secret-row], [data-mcp-add-secret-row], [data-mcp-secrets-close]) {
+    #workspace-settings :is([data-mcp-remove-secret-row], [data-mcp-add-secret-row], [data-mcp-remove-header-row], [data-mcp-add-header-row], [data-mcp-secrets-close]) {
         inline-size: auto;
         margin: 0;
         padding: calc(var(--otm-form-element-spacing-block) * 0.35) calc(var(--otm-form-element-spacing-inline) * 0.65);

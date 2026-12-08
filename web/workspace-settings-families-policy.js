@@ -117,6 +117,12 @@ export function formatFamilyDetailsFull(family, item) {
         if (def?.type === "streamable-http" && isRecord(def.authorization) && def.authorization.type === "bearer" && typeof def.authorization.token === "string") {
             extra.push(`bearer: ${def.authorization.token}`);
         }
+        if (def?.type === "streamable-http" && isRecord(def.headers)) {
+            const headerPairs = Object.entries(def.headers)
+                .filter((entry) => typeof entry[1] === "string")
+                .map(([k, v]) => `${k}: ${String(v)}`);
+            if (headerPairs.length > 0) extra.push(`headers: ${headerPairs.join(", ")}`);
+        }
         if (detail && Array.isArray(detail.tools) && detail.tools.length > 0) {
             const names = detail.tools
                 .map((t) => (typeof t === "string" ? t : isRecord(t) && typeof t.name === "string" ? t.name : ""))

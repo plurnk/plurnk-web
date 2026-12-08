@@ -19,6 +19,8 @@ const run = promisify(execFile);
  */
 async function startLocalMcpAndRegistry() {
     let failMcp = false;
+    /** @type {import("node:http").IncomingHttpHeaders} */
+    let lastMcpHeaders = {};
     const server = createServer(async (req, res) => {
         const parsed = new URL(req.url ?? "/", "http://127.0.0.1");
         if (parsed.pathname === "/v0.1/servers" && req.method === "GET") {
@@ -69,6 +71,7 @@ async function startLocalMcpAndRegistry() {
         }
 
         if (parsed.pathname === "/mcp" && req.method === "POST") {
+            lastMcpHeaders = { ...req.headers };
             if (failMcp) {
                 res.writeHead(503, { "content-type": "text/plain" });
                 res.end("MCP server temporarily unavailable.");
@@ -133,6 +136,7 @@ async function startLocalMcpAndRegistry() {
         mcpUrl: `http://127.0.0.1:${port}/mcp`,
         registryUrl: `http://127.0.0.1:${port}`,
         setFailMcp(/** @type {boolean} */ next) { failMcp = next; },
+        getLastMcpHeaders() { return lastMcpHeaders; },
         async close() {
             const closed = once(server, "close");
             server.close();
@@ -352,7 +356,58 @@ test("{§web-workspace-settings} MCP registry, multi-key secrets, Skills Git dis
                         await edgeRow.getByRole("button", { name: "Remove", exact: true }).click();
                         await page.waitForFunction(() => document.querySelectorAll('#workspace-settings [data-settings-panel="mcp"] [data-family-rows] > li').length === 2);
 
-                        // Multi-key encrypted MCP secrets across Service & Workspace scopes
+                        // Workspace-scope inline secrets atomic staging, admission diagnostics, and custom HTTP headers (#237, #238)
+                        await mcpDisclosure.locator("> summary").click();
+                        await mcpDisclosure.locator('select[name="transport"]').selectOption("streamable-http");
+                        await mcpDisclosure.locator('input[name="alias"]').fill("copilot-api");
+                        await mcpDisclosure.getByLabel("Endpoint URL", { exact: true }).fill(mcpFixture.mcpUrl);
+                        await mcpDisclosure.locator('select[name="authMode"]').selectOption("bearer");
+                        await mcpDisclosure.locator('input[name="bearerToken"]').fill("${UNSET_LIVE_TOKEN}");
+                        await mcpDisclosure.getByRole("button", { name: "Save server", exact: true }).click();
+                        await page.waitForFunction(() => document.querySelector("#workspace-settings [data-settings-feedback]")?.getAttribute("data-feedback-level") === "error");
+                        assert.match(
+                            await settingsArticle.locator('[data-text="ws-settings-message"]').textContent() ?? "",
+                            /UNSET_LIVE_TOKEN/u,
+                            "MCP admission failure surfaces Problem diagnostic detail",
+                        );
+
+                        await mcpDisclosure.locator('[data-mcp-header-row] input[name="headerName"]').first().fill("Authorization");
+                        await mcpDisclosure.locator('[data-mcp-header-row] input[name="headerValue"]').first().fill("Bearer clash");
+                        await mcpDisclosure.getByRole("button", { name: "Save server", exact: true }).click();
+                        assert.match(
+                            await settingsArticle.locator('[data-text="ws-settings-message"]').textContent() ?? "",
+                            /Authorization header/u,
+                            "Explicit Authorization header is rejected when Bearer/OAuth auth mode is active",
+                        );
+
+                        await mcpDisclosure.locator('input[name="bearerToken"]').fill("${COPILOT_TOKEN}");
+                        await mcpDisclosure.locator('[data-mcp-header-row] input[name="headerName"]').first().fill("X-MCP-Toolsets");
+                        await mcpDisclosure.locator('[data-mcp-header-row] input[name="headerValue"]').first().fill("repos,issues");
+                        await mcpDisclosure.locator("[data-mcp-add-header-row]").click();
+                        await mcpDisclosure.locator('[data-mcp-header-row] input[name="headerName"]').nth(1).fill("X-MCP-Readonly");
+                        await mcpDisclosure.locator('[data-mcp-header-row] input[name="headerValue"]').nth(1).fill("true");
+                        await mcpDisclosure.locator('[data-mcp-secret-row] input[name="secretName"]').first().fill("COPILOT_TOKEN");
+                        await mcpDisclosure.locator('[data-mcp-secret-row] input[name="secretValue"]').first().fill("ghp-inline-secret-777");
+                        await mcpDisclosure.getByRole("button", { name: "Save server", exact: true }).click();
+                        await page.waitForFunction(() => [...document.querySelectorAll('#workspace-settings [data-settings-panel="mcp"] [data-family-rows] > li')].some((li) => li.textContent?.includes("copilot-api")));
+                        assert.equal(mcpFixture.getLastMcpHeaders().authorization, "Bearer ghp-inline-secret-777", "Inline secret stages atomically during workspace.mcp.replace admission");
+                        assert.equal(mcpFixture.getLastMcpHeaders()["x-mcp-toolsets"], "repos,issues");
+                        assert.equal(mcpFixture.getLastMcpHeaders()["x-mcp-readonly"], "true");
+                        assert.doesNotMatch(await mcpPanel.textContent() ?? "", /ghp-inline-secret-777/u);
+                        const copilotRow = mcpPanel.locator("[data-family-rows] > li", { hasText: "copilot-api" });
+                        await copilotRow.locator("details[data-entity-disclosure] > summary").click();
+                        assert.match(await copilotRow.locator('[data-text="family-details-full"]').textContent() ?? "", /headers: X-MCP-Toolsets: repos,issues, X-MCP-Readonly: true/u);
+                        await copilotRow.locator("button[data-family-edit]").click();
+                        assert.equal(await mcpDisclosure.evaluate((el) => /** @type {HTMLDetailsElement} */ (el).open), true);
+                        assert.equal(await mcpDisclosure.locator('[data-mcp-header-row] input[name="headerName"]').first().inputValue(), "X-MCP-Toolsets");
+                        assert.equal(await mcpDisclosure.locator('[data-mcp-header-row] input[name="headerValue"]').first().inputValue(), "repos,issues");
+                        assert.equal(await mcpDisclosure.locator('[data-mcp-header-row] input[name="headerName"]').nth(1).inputValue(), "X-MCP-Readonly");
+                        assert.equal(await mcpDisclosure.locator('[data-mcp-header-row] input[name="headerValue"]').nth(1).inputValue(), "true");
+                        await mcpDisclosure.locator("> summary").click();
+                        await copilotRow.getByRole("button", { name: "Remove", exact: true }).click();
+                        await page.waitForFunction(() => document.querySelectorAll('#workspace-settings [data-settings-panel="mcp"] [data-family-rows] > li').length === 2);
+
+                        // Multi-key encrypted MCP secrets across Service & Workspace scopes (inline on service.mcp.replace)
                         await settingsArticle.locator('[data-scope-link="service"]').click();
                         await page.waitForURL((url) => new URL(url).pathname === "/settings/mcp" && new URL(url).search === "");
                         await page.waitForFunction(() => document.querySelector('#workspace-settings [data-settings-panel="mcp"]')?.getAttribute("data-panel-scope") === "service" && document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null);
