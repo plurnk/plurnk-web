@@ -43,14 +43,14 @@
         "LICENSE"
     ],
     "dependencies": {
-        "@plurnk/plurnk-meta": "^4.3.1",
+        "@plurnk/plurnk-meta": "^4.3.2",
         "negotiator": "^1.1.0",
         "ondine": "0.0.2",
         "piscina": "^5.4.0"
     },
     "peerDependencies": {
-        "@plurnk/plurnk-acp": "^5.4.0",
-        "@plurnk/plurnk-contracts": "^12.3.0",
+        "@plurnk/plurnk-acp": "^5.4.1",
+        "@plurnk/plurnk-contracts": "^12.3.1",
         "@plurnk/plurnk-modules": "^5.0.0"
     },
     "devDependencies": {
