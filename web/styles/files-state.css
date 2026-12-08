@@ -151,7 +151,6 @@
         --otm-secondary-border: var(--otm-danger-border);
         --otm-secondary-hover-border: var(--otm-danger);
         --otm-secondary: var(--otm-danger);
-        --otm-secondary-focus: var(--otm-danger-focus);
     }
 
     [data-files-tree] {
@@ -433,10 +432,6 @@
         border: var(--otm-border-width) solid var(--otm-muted-border-color);
         border-radius: var(--otm-border-radius);
         overflow: auto;
-    }
-
-    article[data-file-preview] table :where(th, td) {
-        padding: calc(var(--otm-spacing) * 0.45) calc(var(--otm-spacing) * 0.6);
     }
 
     [data-file-editor-surface][data-editor-mode="edit"] > article[data-file-preview],

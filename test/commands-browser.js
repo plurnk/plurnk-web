@@ -97,9 +97,8 @@ export default async function verifyCommands(t) {
                                 ["--otm-primary-background", "--otm-secondary-background"],
                                 ["--otm-primary-hover-background", "--otm-secondary-hover-background"],
                                 ["--otm-primary-inverse", "--otm-secondary"],
-                                ["--otm-primary-focus", "--otm-secondary-focus"],
                             ].every(([primary, secondary]) => style.getPropertyValue(primary).trim() === style.getPropertyValue(secondary).trim());
-                        }), true, "Stop inherits the secondary control palette, including hover and focus");
+                        }), true, "Stop inherits the secondary control palette, including hover");
                     }
                     for (const width of [320, 1280]) {
                         await page.setViewportSize({ width, height: 700 });
@@ -122,11 +121,13 @@ export default async function verifyCommands(t) {
                         for (const draft of ["One line", "First line\nSecond line\nThird line"]) {
                             await field.fill(draft);
                             await field.focus();
-                            const focusShadow = await field.evaluate(async (element) => {
+                            const focusRing = await field.evaluate(async (element) => {
                                 await Promise.all(element.getAnimations().map((animation) => animation.finished));
-                                return getComputedStyle(element).boxShadow;
+                                const style = getComputedStyle(element);
+                                return { style: style.outlineStyle, offset: parseFloat(style.outlineOffset), width: parseFloat(style.outlineWidth) };
                             });
-                            assert.ok(focusShadow.includes("inset"), `${colorScheme}: textarea focus stays within its control`);
+                            assert.ok(focusRing.style === "solid" && focusRing.width > 0 && focusRing.offset < 0,
+                                `${colorScheme}: textarea focus is one opaque outline inside its control (${JSON.stringify(focusRing)})`);
                             const geometry = await actions.evaluate((group) => [...group.children]
                                 .filter((element) => getComputedStyle(element).display !== "none")
                                 .map((element) => {
@@ -138,7 +139,7 @@ export default async function verifyCommands(t) {
                                 "focus and multiline growth keep every composer control aligned");
                             assert.ok(geometry.every(({ lineHeight, fontSize }) => lineHeight / fontSize === 1.5),
                                 "the single substrate line-height token consistently sizes the composer");
-                            assert.equal(await field.evaluate((element) => getComputedStyle(element).boxShadow.includes("inset")), true,
+                            assert.equal(await field.evaluate((element) => parseFloat(getComputedStyle(element).outlineOffset) < 0), true,
                                 `${colorScheme}: textarea focus remains visible without projecting beyond the control`);
                         }
                         await field.fill("");

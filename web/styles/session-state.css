@@ -43,8 +43,8 @@
     }
 
     /* {§web-session-input} Native controls and document state own their presentation. */
-    #session-message:focus {
-        box-shadow: inset 0 0 0 var(--otm-outline-width) var(--otm-primary-focus);
+    #session-message:focus-visible {
+        outline-offset: calc(var(--otm-outline-width) * -1);
     }
 
     #session-status [data-status-line] button,
@@ -67,7 +67,6 @@
         --otm-secondary-border: var(--otm-primary-background);
         --otm-secondary-hover-border: var(--otm-primary-hover-background);
         --otm-secondary: var(--otm-primary-inverse);
-        --otm-secondary-focus: var(--otm-primary-focus);
     }
 
     button[data-attach-image]::before {
@@ -259,7 +258,7 @@
     }
 
     #session-compose [data-suggestion-item][data-suggestion-active="true"] > [data-accept-suggestion] {
-        outline: var(--otm-outline-width) solid var(--otm-primary-focus);
+        outline: var(--otm-outline-width) solid var(--otm-focus-ring-color);
         outline-offset: calc(var(--otm-outline-width) * -1);
     }
 

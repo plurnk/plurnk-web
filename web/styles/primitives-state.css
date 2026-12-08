@@ -1,4 +1,24 @@
 @layer state {
+    /* {§web-workspace-settings} {§web-session-history} Busy regions show the progress glyph OTM reserves for buttons. */
+    :is(#workspace-settings, form, [data-body-reference])[aria-busy="true"]::before {
+        content: "";
+        display: inline-block;
+        inline-size: 1em;
+        block-size: 1em;
+        margin-inline-end: 0.5em;
+        border: 0.15em solid currentcolor;
+        border-inline-end-color: transparent;
+        border-radius: 50%;
+        vertical-align: -0.125em;
+        animation: plurnk-busy-spin 0.75s linear infinite;
+    }
+
+    @keyframes plurnk-busy-spin {
+        to {
+            rotate: 1turn;
+        }
+    }
+
     /* {§web-document} {§web-workspace-settings} Shared semantic UI primitives: contextual action hierarchy, badges, toolbars, pagination, and responsive entity lists. */
 
     /* 1. Contextual & domain-semantic action hierarchy built on OTM 0.17.0 native <button type> + --otm-secondary-* / --otm-danger-* tokens. */
@@ -59,7 +79,6 @@
         --otm-secondary-border: var(--otm-danger-border);
         --otm-secondary-hover-border: var(--otm-danger);
         --otm-secondary: var(--otm-danger);
-        --otm-secondary-focus: var(--otm-danger-focus);
     }
 
     :is(
@@ -118,7 +137,6 @@
         --otm-primary-background: var(--otm-secondary-background);
         --otm-primary-hover-background: var(--otm-secondary-hover-background);
         --otm-primary-inverse: var(--otm-secondary);
-        --otm-primary-focus: var(--otm-secondary-focus);
 
         border-color: var(--otm-secondary-border);
         color: var(--otm-secondary);
@@ -129,7 +147,6 @@
         --otm-primary-background: transparent;
         --otm-primary-hover-background: var(--otm-danger-hover-background);
         --otm-primary-inverse: var(--otm-danger);
-        --otm-primary-focus: var(--otm-danger-focus);
 
         border-color: var(--otm-danger-border);
         color: var(--otm-danger);
@@ -165,7 +182,6 @@
         --otm-primary-background: transparent;
         --otm-primary-hover-background: var(--plurnk-surface-hover);
         --otm-primary-inverse: var(--otm-color);
-        --otm-primary-focus: var(--otm-secondary-focus);
 
         border-color: var(--otm-secondary-border);
         color: var(--otm-color);
