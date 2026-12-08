@@ -92,7 +92,7 @@ test("{§web-page-shell} compact header stays on one row and long workspace plac
                     await page.locator("#session-workspace").focus();
                     assert.equal(await page.locator("#session-workspace").evaluate((btn) => {
                         const style = getComputedStyle(btn);
-                        return document.activeElement === btn && style.boxShadow.includes("inset");
+                        return document.activeElement === btn && style.outlineStyle === "solid" && parseFloat(style.outlineOffset) < 0;
                     }), true, "keyboard focus stays visible inside the header place scroll area");
                     if (name.length > 100) {
                         assert.equal(scrollable, true, "long names are retained in a locally scrollable header place");

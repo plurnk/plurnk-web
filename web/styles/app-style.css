@@ -5,7 +5,6 @@
         --otm-primary-underline: light-dark(rgb(20 136 0 / 50%), rgb(78 179 27 / 50%));
         --otm-primary-background: #148800;
         --otm-primary-hover-background: #106d00;
-        --otm-primary-focus: rgb(20 136 0 / 50%);
         --otm-primary-inverse: #fff;
         --otm-text-selection-color: rgb(20 136 0 / 25%);
 
@@ -135,7 +134,6 @@
         --otm-primary-background: var(--otm-secondary-background);
         --otm-primary-hover-background: var(--otm-secondary-hover-background);
         --otm-primary-inverse: var(--otm-secondary);
-        --otm-primary-focus: var(--otm-secondary-focus);
 
         border-color: var(--otm-secondary-border);
     }
