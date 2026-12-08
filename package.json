@@ -54,7 +54,7 @@
         "@plurnk/plurnk-modules": "^5.0.0"
     },
     "devDependencies": {
-        "@agentclientprotocol/sdk": "^2.12.1",
+        "@agentclientprotocol/sdk": "^2.13.0",
         "@eslint/js": "^10.0.1",
         "@plurnk/plurnk-spec-check": "^0.3.0",
         "@types/negotiator": "^0.6.5",
