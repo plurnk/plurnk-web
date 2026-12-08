@@ -1,5 +1,16 @@
 # @plurnk/plurnk-web
 
+## 6.4.0
+
+> Bare `#N` issue citations reference our development forge rather than GitHub issues; open bug reports and questions on [GitHub issues](https://github.com/plurnk/plurnk/issues).
+
+### Minor Changes
+
+- **Responsive Container Queries & Tables:** Migrate `#workspace-settings`, `ul[data-entity-list]`, Model Catalog cards (`<= 54rem`), and Schedule step grids from viewport `@media` to `@container` inline-size queries, clamp Companion Pane `70%` split so `↗`/`✕` stay in bounds, and delegate table overflow containment and cell padding tokens to `on_the_money` (`#234`, `#235`).
+- **Personas Cascade Default, Instructions Preview & 1-Click Edit Symmetry:** Add the Service/Workspace `PLURNK_PERSONA` default persona selector with origin provenance and reset, render full inline persona instructions previews (`<pre data-family-body-preview>`), add 1-click `Edit` pre-fill across Personas, MCP, Skills, and Model Aliases (with target-model combobox), show untruncated Schedule details, add `+ New workspace` / `+ New session` CTAs, allow clearing session titles, and add `Escape` cancel on inline Env edit (`#234`).
+- **Scope Breadcrumbs, Honest Status/Filters & Form Clarity:** Retain the Workspace link on docked `Service` scope breadcrumbs, preserve scope on `◫ Dock beside chat` and return context across `Service` scope, replace misleading Personas `active` badges with `selected`/`default`/`available`, tailor per-family state filters and empty states, add visible `<label for>` associations and section dividers across all settings forms, standardize `[Cancel] [Save]` order and destructive footer separation, and unify Companion Pane tab order with Full-Page Settings (`#234`).
+- **Dependencies & OTM 0.21 Adoption:** Adopt `on_the_money` `^0.21.0` (single opaque `--otm-focus-ring-color` outline, app-owned busy-region spinner, `--otm-measure: none`, and `--otm-table-cell-spacing-*` tokens), and upgrade `@agentclientprotocol/sdk` (`^2.13.2`), `marked` (`^18.4.1`), `vite` (`^8.4.2`), and `@plurnk/*` floors (`#233`, `#234`, `#235`).
+
 ## 6.3.1
 
 > Bare `#N` issue citations reference our development forge rather than GitHub issues; open bug reports and questions on [GitHub issues](https://github.com/plurnk/plurnk/issues).
