@@ -304,6 +304,11 @@
                                 <label for="mcp-bearer-input" data-i18n="ws-settings-mcp-bearer">Bearer token reference</label>
                                 <input id="mcp-bearer-input" type="text" name="bearerToken" aria-label="Bearer token reference" placeholder="${MCP_TOKEN}" autocomplete="off" spellcheck="false">
                             </div>
+                            <div data-mcp-header-fields>
+                                <div data-mcp-header-rows></div>
+                                <button type="button" data-mcp-add-header-row data-i18n="ws-settings-mcp-add-header">+ Add header</button>
+                                <small data-mcp-header-note data-i18n="ws-settings-mcp-header-note">Optional HTTP headers; supports ${VAR} references to secrets or Environment.</small>
+                            </div>
                         </div>
                         <div data-mcp-secret-fields>
                             <div data-mcp-secret-rows></div>
@@ -787,6 +792,13 @@
         <input type="text" name="secretName" aria-label="Secret env variable name" placeholder="KEY (e.g. WEATHER_KEY)" autocomplete="off" spellcheck="false">
         <input type="password" name="secretValue" aria-label="Secret value" placeholder="Secret value" autocomplete="off">
         <button type="button" data-mcp-remove-secret-row aria-label="Remove secret row" title="Remove">✕</button>
+    </div>
+</template>
+<template id="mcp-header-input-row">
+    <div data-mcp-header-row>
+        <input type="text" name="headerName" aria-label="HTTP header name" placeholder="Header (e.g. X-MCP-Toolsets)" autocomplete="off" spellcheck="false">
+        <input type="text" name="headerValue" aria-label="HTTP header value" placeholder="Value (e.g. repos,issues)" autocomplete="off" spellcheck="false">
+        <button type="button" data-mcp-remove-header-row aria-label="Remove header row" title="Remove">✕</button>
     </div>
 </template>
 <template id="mcp-configured-key-row">

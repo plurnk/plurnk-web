@@ -5,6 +5,7 @@ import { $, $$, on, the } from "on_the_money";
 import { isRecord } from "./session-translator.js";
 
 const SHELL_VAR_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/u;
+const HTTP_HEADER_NAME = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/u;
 
 /**
  * Parse repeatable `(secretName, secretValue)` rows from a form.
@@ -48,6 +49,73 @@ export function resetMcpSecretRows(root) {
 }
 
 /**
+ * Parse repeatable `(headerName, headerValue)` rows from a `streamable-http` MCP form.
+ * @param {HTMLFormElement} form
+ * @param {string} authMode
+ * @returns {Readonly<Record<string, string>> | undefined}
+ */
+export function parseMcpHeaderRows(form, authMode) {
+    const data = new FormData(form);
+    const names = data.getAll("headerName").map((v) => String(v).trim());
+    const values = data.getAll("headerValue").map((v) => String(v));
+    /** @type {Record<string, string>} */
+    const headers = {};
+    const count = Math.max(names.length, values.length);
+    for (let i = 0; i < count; i += 1) {
+        const name = names[i] ?? "";
+        const value = values[i] ?? "";
+        if (!name && !value) continue;
+        if (value && !name) {
+            throw new Error("Enter an HTTP header name alongside the header value.");
+        }
+        if (!HTTP_HEADER_NAME.test(name)) {
+            throw new Error(`'${name}' is not a valid HTTP header name.`);
+        }
+        if (name.toLowerCase() === "authorization" && authMode !== "none") {
+            throw new Error("Do not set an Authorization header when Bearer or OAuth authentication is selected.");
+        }
+        headers[name] = value;
+    }
+    return Object.keys(headers).length > 0 ? headers : undefined;
+}
+
+/**
+ * Reset a `[data-mcp-header-rows]` container to one blank input row.
+ * @param {ParentNode} root
+ */
+export function resetMcpHeaderRows(root) {
+    const rowsBox = $(root, "[data-mcp-header-rows]");
+    if (!rowsBox) return;
+    rowsBox.replaceChildren();
+    $.clone(rowsBox, "#mcp-header-input-row");
+}
+
+/**
+ * Populate `[data-mcp-header-rows]` from a saved `streamable-http` headers map (or one blank row when empty).
+ * @param {ParentNode} root
+ * @param {unknown} rawHeaders
+ */
+export function populateMcpHeaderRows(root, rawHeaders) {
+    const rowsBox = $(root, "[data-mcp-header-rows]");
+    if (!rowsBox) return;
+    const entries = isRecord(rawHeaders)
+        ? Object.entries(rawHeaders).filter((entry) => typeof entry[1] === "string")
+        : [];
+    if (entries.length === 0) {
+        resetMcpHeaderRows(root);
+        return;
+    }
+    rowsBox.replaceChildren();
+    for (const [name, value] of entries) {
+        const row = $.clone(rowsBox, "#mcp-header-input-row");
+        const nameInput = row ? $(row, 'input[name="headerName"]') : null;
+        const valueInput = row ? $(row, 'input[name="headerValue"]') : null;
+        if (nameInput instanceof HTMLInputElement) nameInput.value = name;
+        if (valueInput instanceof HTMLInputElement) valueInput.value = String(value);
+    }
+}
+
+/**
  * Build the `[data-mcp-save-form]` save spec entry.
  */
 export const MCP_SAVE_SPEC = /** @type {const} */ ({
@@ -72,18 +140,20 @@ export const MCP_SAVE_SPEC = /** @type {const} */ ({
             if (authMode === "bearer" && !bearerToken) {
                 throw new Error("Enter a bearer token reference such as ${TOKEN_NAME}.");
             }
+            const headers = parseMcpHeaderRows(form, authMode);
             return {
                 label: alias,
-                secrets: hasSecrets,
                 payload: {
                     alias,
                     type: "streamable-http",
                     url,
+                    ...(headers ? { headers } : {}),
                     ...(authMode === "bearer"
                         ? { authorization: { type: "bearer", token: bearerToken } }
                         : authMode === "oauth"
                             ? { authorization: { type: "oauth" } }
                             : {}),
+                    ...(hasSecrets ? { secrets: hasSecrets } : {}),
                 },
             };
         }
@@ -94,13 +164,13 @@ export const MCP_SAVE_SPEC = /** @type {const} */ ({
         const cwd = String(data.get("cwd") ?? "").trim();
         return {
             label: alias,
-            secrets: hasSecrets,
             payload: {
                 alias,
                 type: "stdio",
                 command,
                 ...(args.length > 0 ? { args } : {}),
                 ...(cwd ? { cwd } : {}),
+                ...(hasSecrets ? { secrets: hasSecrets } : {}),
             },
         };
     },
@@ -110,6 +180,7 @@ export const MCP_SAVE_SPEC = /** @type {const} */ ({
             if (input instanceof HTMLInputElement) input.value = "";
         }
         resetMcpSecretRows(form);
+        resetMcpHeaderRows(form);
     },
 });
 
@@ -142,7 +213,10 @@ export function mountMcpSettingsController(article, {
     let mcpSecretsByServer = new Map();
 
     const mcpSaveForm = $(article, "form[data-mcp-save-form]");
-    if (mcpSaveForm) resetMcpSecretRows(mcpSaveForm);
+    if (mcpSaveForm) {
+        resetMcpSecretRows(mcpSaveForm);
+        resetMcpHeaderRows(mcpSaveForm);
+    }
     const mcpSecretsSetForm = $(article, "form[data-mcp-secrets-set-form]");
     if (mcpSecretsSetForm) resetMcpSecretRows(mcpSecretsSetForm);
 
@@ -294,6 +368,26 @@ export function mountMcpSettingsController(article, {
             const rowsBox = row?.parentElement;
             if (!row || !rowsBox) return;
             if (rowsBox.querySelectorAll("[data-mcp-secret-row]").length > 1) {
+                row.remove();
+                return;
+            }
+            for (const input of $$(row, "input")) {
+                if (input instanceof HTMLInputElement) input.value = "";
+            }
+        }),
+        on(article, "click", "[data-mcp-add-header-row]", (_event, btn) => {
+            const form = btn.closest("form");
+            const rowsBox = form ? $(form, "[data-mcp-header-rows]") : null;
+            if (!rowsBox) return;
+            const row = $.clone(rowsBox, "#mcp-header-input-row");
+            const nameInput = row ? $(row, 'input[name="headerName"]') : null;
+            if (nameInput instanceof HTMLInputElement) nameInput.focus();
+        }),
+        on(article, "click", "[data-mcp-remove-header-row]", (_event, btn) => {
+            const row = btn.closest("[data-mcp-header-row]");
+            const rowsBox = row?.parentElement;
+            if (!row || !rowsBox) return;
+            if (rowsBox.querySelectorAll("[data-mcp-header-row]").length > 1) {
                 row.remove();
                 return;
             }
