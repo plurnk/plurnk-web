@@ -88,7 +88,7 @@ export const SERVICE_TREE_SECTIONS = Object.freeze([
 ]);
 const SERVICE_TREE_SECTION_SET = new Set(SERVICE_TREE_SECTIONS);
 export const SERVICE_SCOPE_SECTIONS = Object.freeze(["service", "models", "personas", "skills", "mcp", "env"]);
-export const WORKSPACE_SCOPE_SECTIONS = Object.freeze(["workspaces", "members", "models", "personas", "skills", "mcp", "env", "schedule"]);
+export const WORKSPACE_SCOPE_SECTIONS = Object.freeze(["members", "workspaces", "models", "personas", "skills", "mcp", "env", "schedule"]);
 export const SESSION_SCOPE_SECTIONS = Object.freeze(["sessions", "models", "personas", "env"]);
 const THREE_SCOPE_SECTION_SET = new Set(["models", "personas", "env"]);
 
@@ -194,16 +194,17 @@ export function subtabHref(subtabSection, activeScope, { workspace = null, sessi
  *   readonly workspace?: string | null,
  *   readonly session?: string | null,
  *   readonly extra?: Readonly<Record<string, string | null | undefined>>,
+ *   readonly workspaceRooted?: boolean,
  * }} [context]
  * @returns {string | null}
  */
-export function scopeTargetHref(targetScope, currentSection, { workspace = null, session = null, extra = undefined } = {}) {
+export function scopeTargetHref(targetScope, currentSection, { workspace = null, session = null, extra = undefined, workspaceRooted = false } = {}) {
     if (targetScope === "service") {
         const dest = /** @type {readonly string[]} */ (SERVICE_SCOPE_SECTIONS).includes(currentSection) ? currentSection : "service";
         return settingsPath(dest, { extra });
     }
     if (targetScope === "workspace") {
-        const dest = /** @type {readonly string[]} */ (WORKSPACE_SCOPE_SECTIONS).includes(currentSection) ? currentSection : "workspaces";
+        const dest = /** @type {readonly string[]} */ (WORKSPACE_SCOPE_SECTIONS).includes(currentSection) ? currentSection : (workspaceRooted ? "members" : "workspaces");
         return settingsPath(dest, { workspace, extra });
     }
     const dest = /** @type {readonly string[]} */ (SESSION_SCOPE_SECTIONS).includes(currentSection) ? currentSection : "sessions";

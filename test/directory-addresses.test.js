@@ -168,7 +168,7 @@ test("{§web-workspace-creation} {§web-session-creation} {§web-workspace-setti
     assert.equal(resolveSettingsScope("env", { workspace: "work", session: "s1" }), "session");
 
     assert.deepEqual(subtabsForScope("service"), ["service", "models", "personas", "skills", "mcp", "env"]);
-    assert.deepEqual(subtabsForScope("workspace"), ["workspaces", "members", "models", "personas", "skills", "mcp", "env", "schedule"]);
+    assert.deepEqual(subtabsForScope("workspace"), ["members", "workspaces", "models", "personas", "skills", "mcp", "env", "schedule"]);
     assert.deepEqual(subtabsForScope("session"), ["sessions", "models", "personas", "env"]);
 
     assert.equal(subtabHref("models", "service", { workspace: "work", session: "s1" }), "/settings/models");
@@ -187,6 +187,14 @@ test("{§web-workspace-creation} {§web-session-creation} {§web-workspace-setti
     assert.equal(scopeTargetHref("workspace", "models", { workspace: "work", session: "s1" }), "/settings/models?workspace=work");
     assert.equal(scopeTargetHref("workspace", "personas", { workspace: "work", session: "s1" }), "/settings/personas?workspace=work");
     assert.equal(scopeTargetHref("workspace", "sessions", { workspace: "work", session: "s1" }), "/settings/workspaces?workspace=work");
+    // {§web-workspace-settings} Downward workspace travel: rooted workspaces default to Files, folderless to Workspace; a section with a workspace contract always wins.
+    for (const unconstrained of ["service", "sessions", "search"]) {
+        assert.equal(scopeTargetHref("workspace", unconstrained, { workspace: "work", workspaceRooted: true }), `/settings/members?workspace=work`, unconstrained);
+        assert.equal(scopeTargetHref("workspace", unconstrained, { workspace: "work" }), `/settings/workspaces?workspace=work`, unconstrained);
+        assert.equal(scopeTargetHref("workspace", unconstrained, { workspace: "work", workspaceRooted: false }), `/settings/workspaces?workspace=work`, unconstrained);
+    }
+    assert.equal(scopeTargetHref("workspace", "models", { workspace: "work", session: "s1", workspaceRooted: true }), "/settings/models?workspace=work");
+    assert.equal(scopeTargetHref("workspace", "members", { workspace: "work", workspaceRooted: false }), "/settings/members?workspace=work");
     assert.equal(scopeTargetHref("session", "mcp", { workspace: "work", session: "s1" }), "/settings/sessions?workspace=work&session=s1");
     assert.equal(scopeTargetHref("session", "models", { workspace: "work", session: "s1" }), "/settings/models?workspace=work&session=s1");
     assert.equal(scopeTargetHref("session", "personas", { workspace: "work", session: "s1" }), "/settings/personas?workspace=work&session=s1");

@@ -119,7 +119,7 @@ test("{§web-workspace-settings} {§web-workspace-files} {§web-companion-pane} 
     const wsSubnavMatch = /<ul data-service-subnav>([\s\S]*?)<\/ul>/u.exec(wsHtml);
     assert.ok(wsSubnavMatch, "workspace sub-tab strip rendered");
     const wsSubtabs = [...wsSubnavMatch[1].matchAll(/data-settings-section="([^"]+)"/gu)].map((m) => m[1]);
-    assert.deepEqual(wsSubtabs, ["workspaces", "members", "models", "personas", "skills", "mcp", "env", "schedule"]);
+    assert.deepEqual(wsSubtabs, ["members", "workspaces", "models", "personas", "skills", "mcp", "env", "schedule"]);
     assert.match(wsSubnavMatch[1], /data-settings-section="workspaces" aria-current="page" title="Workspace"/u);
     assert.match(wsSubnavMatch[1], /data-settings-section="models" title="Models"/u);
     assert.match(wsSubnavMatch[1], /data-settings-section="members" title="Files"><span data-tab-label data-i18n="ws-settings-tab-files">Files<\/span>/u);

@@ -413,6 +413,19 @@ export default async function verifyWorkspaceSettings({ t, withDaemon }) {
 
                     // Rooted workspace under confined mode keeps Files visible on Workspace scope and notes confined workspace folder in standalone New workspace view
                     assert.equal(await settingsArticle.locator('[data-settings-section="members"]').isVisible(), true);
+
+                    // Rooted workspace selected from Service scope travels down to Files (/settings/members); the folderless default stays /settings/workspaces ({§web-workspace-settings})
+                    await settingsArticle.locator('[data-scope-link="service"]').click();
+                    await page.waitForURL((url) => new URL(url).pathname === "/settings/service" && new URL(url).search === "");
+                    await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null);
+                    await page.waitForFunction(() => document.querySelector('#workspace-settings select[data-scope-workspace-select] option[value="confined-ws"]')?.dataset.workspaceRooted !== undefined, undefined, { timeout: 10_000 });
+                    await settingsArticle.locator("select[data-scope-workspace-select]").selectOption("confined-ws");
+                    await page.waitForURL((url) => new URL(url).pathname === "/settings/members" && new URL(url).searchParams.get("workspace") === "confined-ws");
+                    await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null);
+                    assert.equal(await settingsArticle.locator('[data-service-subnav] [data-settings-section="members"]').getAttribute("aria-current"), "page");
+                    await settingsArticle.getByRole("link", { name: "Workspace", exact: true }).click();
+                    await page.waitForURL((url) => new URL(url).pathname === "/settings/workspaces" && new URL(url).searchParams.get("workspace") === "confined-ws");
+                    await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null);
                     await settingsArticle.locator("select[data-scope-workspace-select]").selectOption("__new__");
                     await page.waitForURL((url) => new URL(url).pathname === "/settings/workspaces" && new URL(url).searchParams.get("new") === "1");
                     await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null);
