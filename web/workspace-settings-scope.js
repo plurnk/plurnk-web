@@ -120,6 +120,7 @@ export function populateScopeWorkspaceSelect(article, workspaces, { ctx, effecti
             label: hasBoundWs ? "▾" : "Workspace…",
             hidden: hasBoundWs,
             disabled: !hasBoundWs,
+            rooted: false,
         },
         ...workspaces
             .filter((ws) => ws.archivedAt === null || ws.name === ctx.workspaceName)
@@ -127,15 +128,16 @@ export function populateScopeWorkspaceSelect(article, workspaces, { ctx, effecti
             .map((ws) => {
                 const glyph = (ws.projectLabel ?? ws.projectRoot) !== null ? "🗂️" : "☁️";
                 const suffix = ws.archivedAt !== null ? " (archived)" : "";
-                return { value: ws.name, label: `${glyph} ${ws.name}${suffix}`, hidden: false, disabled: false };
+                return { value: ws.name, label: `${glyph} ${ws.name}${suffix}`, hidden: false, disabled: false, rooted: ws.projectRoot !== null };
             }),
-        { value: "__new__", label: "+ New workspace…", hidden: false, disabled: false },
+        { value: "__new__", label: "+ New workspace…", hidden: false, disabled: false, rooted: false },
     ];
     $.cloneEach(wsSelect, "#setting-option", choices, (optEl, choice) => {
         the(optEl, {
             "option-value": choice.value,
             "option-label": choice.label,
             "option-disabled": choice.disabled ? "" : null,
+            "workspace-rooted": choice.rooted ? "" : null,
         });
         if (optEl instanceof HTMLOptionElement) optEl.hidden = choice.hidden;
     });
@@ -211,6 +213,8 @@ export function wireScopeBarNavigation(article, {
     on(article, "change", "select[data-scope-workspace-select]", (_event, select) => {
         if (!(select instanceof HTMLSelectElement)) return;
         const val = select.value;
+        const chosen = select.selectedOptions[0];
+        const workspaceRooted = chosen instanceof HTMLOptionElement && chosen.hasAttribute("data-workspace-rooted");
         select.value = creatingWorkspace ? "__new__" : "";
         if (!val || !confirmDiscard()) return;
         if (val === "__new__") {
@@ -221,6 +225,7 @@ export function wireScopeBarNavigation(article, {
         const baseSection = creatingWorkspace || creatingSession ? "workspaces" : activeSection;
         const dest = scopeTargetHref("workspace", baseSection, {
             workspace: val,
+            workspaceRooted,
         });
         if (dest !== null) navigateTo(dest);
     });
