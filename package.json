@@ -50,7 +50,7 @@
     },
     "peerDependencies": {
         "@plurnk/plurnk-acp": "^5.4.1",
-        "@plurnk/plurnk-contracts": "^12.3.1",
+        "@plurnk/plurnk-contracts": "^12.4.0",
         "@plurnk/plurnk-modules": "^5.0.0"
     },
     "devDependencies": {
