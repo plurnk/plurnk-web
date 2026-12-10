@@ -1,4 +1,12 @@
+import { $, the } from "on_the_money";
 import { DEFAULT_SESSION_NAME, directoryPath } from "../src/directory-addresses.js";
+import {
+    daemonPolicy,
+    formatPageTitle,
+    isFilesOnlyPolicy,
+    policyFilesCeiling,
+    resolveWorkspaceFileAccess,
+} from "./endpoints.js";
 import renderInPageError from "./error-view.js";
 import describeFailure from "./failure.js";
 import managementAction from "./management-action.js";
@@ -7,15 +15,112 @@ import { orderByReply } from "./session-selection.js";
 import { allocateSequentialResource, isRecord, parseWorkspaceList } from "./workspace-records.js";
 
 /**
- * {§web-arrival} Resolve `/` over `/acp`:
- * 1. Query `session/list` (`archived: "exclude"`) and pick the most recently active unarchived root model session.
- * 2. When zero unarchived model sessions exist, reuse an unarchived workspace (or allocate one via `workspace.create` `{ projectRoot: null }`), allocate a starter session via `session/new`, and `location.replace(...)` to it.
+ * {§web-arrival} {§web-workspace-files} Render the files-only workspace home surface when `policy.capabilities.acp === false`.
+ * Auto-enters when exactly 1 accessible workspace exists, renders an honest empty state when 0 exist,
+ * and renders cards linking to each workspace's Files view when >1 exist.
+ *
+ * @param {HTMLElement} main
+ * @param {readonly import("./workspace-records.js").WorkspaceSummary[]} listedWorkspaces
+ */
+function renderFilesOnlyArrival(main, listedWorkspaces) {
+    const accessible = listedWorkspaces.filter(
+        (ws) => ws.archivedAt === null
+            && directoryPath({ kind: "workspace", workspace: ws.name }) !== null
+            && resolveWorkspaceFileAccess(ws) !== "none",
+    );
+
+    if (accessible.length === 1) {
+        const onlyTarget = directoryPath({ kind: "workspace", workspace: accessible[0].name });
+        if (onlyTarget !== null) {
+            location.replace(onlyTarget);
+            return;
+        }
+    }
+
+    main.replaceChildren();
+    const section = $.clone(main, "#files-only-home");
+    if (!(section instanceof HTMLElement)) return;
+    const emptyEl = $(section, "[data-files-home-empty]");
+    const listEl = $(section, "ul[data-files-workspace-list]");
+
+    if (accessible.length === 0) {
+        the("page-title", formatPageTitle("Files"));
+        if (emptyEl instanceof HTMLElement) {
+            emptyEl.hidden = false;
+            const unavailableByPolicy = policyFilesCeiling() === "none" || daemonPolicy()?.projectRoot === "none";
+            the(emptyEl, "files-home-empty", unavailableByPolicy
+                ? "No files workspaces are available for your current access."
+                : "No accessible workspaces are available.");
+        }
+        return;
+    }
+
+    the("page-title", formatPageTitle("Workspaces"));
+    if (emptyEl instanceof HTMLElement) emptyEl.hidden = true;
+    if (!(listEl instanceof HTMLUListElement)) return;
+
+    for (const ws of accessible) {
+        const href = directoryPath({ kind: "workspace", workspace: ws.name });
+        if (href === null) continue;
+        const card = $.clone(listEl, "#files-only-workspace-card");
+        if (!(card instanceof HTMLLIElement)) continue;
+        const hasFolder = (ws.projectLabel ?? ws.projectRoot) !== null;
+        const access = resolveWorkspaceFileAccess(ws);
+        card.dataset.workspaceId = String(ws.id);
+        card.dataset.workspaceName = ws.name;
+        card.dataset.folder = hasFolder ? "true" : "false";
+        card.dataset.fileAccess = access;
+
+        const article = $(card, "article");
+        if (article instanceof HTMLElement) {
+            article.setAttribute("aria-label", hasFolder ? "Project workspace" : "Folderless workspace");
+        }
+        const link = $(card, "a[data-files-workspace-link]");
+        if (link instanceof HTMLAnchorElement) {
+            link.href = href;
+        }
+        const glyphEl = $(card, "[data-workspace-glyph]");
+        if (glyphEl instanceof HTMLElement) {
+            glyphEl.textContent = hasFolder ? "🗂️" : "☁️";
+        }
+        const badge = $(card, "[data-files-access-badge]");
+        if (badge instanceof HTMLElement) {
+            badge.hidden = false;
+        }
+        the(card, {
+            name: ws.name,
+            "access-label": access === "read" ? "Read-only" : "Read & write",
+        });
+        if (ws.projectLabel !== null && ws.projectLabel !== ws.name && article instanceof HTMLElement) {
+            const note = $.clone(article, "#workspace-project-note");
+            if (note instanceof HTMLElement) {
+                the(note, "project-label", ws.projectLabel);
+            }
+        }
+    }
+}
+
+/**
+ * {§web-arrival} {§web-workspace-files} Resolve `/` over `/acp`:
+ * 1. Query `workspace.list` (`includeArchived: true`) so `/acp` `initialize` policy is known before any session RPC.
+ * 2. Under files-only policy (`capabilities.acp === false`), render the workspace list (auto-entering when 1 exists).
+ * 3. Under full authority, query `session/list` (`archived: "exclude"`) and pick the most recently active unarchived root model session; when zero unarchived model sessions exist, reuse an unarchived workspace (or allocate one via `workspace.create` `{ projectRoot: null }`), allocate a starter session via `session/new`, and `location.replace(...)` to it.
  *
  * @param {HTMLElement} main
  */
 export default async function resolveArrival(main) {
     const signal = visitSignal();
     try {
+        const listedWorkspaces = parseWorkspaceList(
+            await managementAction("workspace.list", { includeArchived: true }, "", signal, { returnTo: "/" }),
+        );
+        if (signal.aborted) return;
+
+        if (isFilesOnlyPolicy()) {
+            renderFilesOnlyArrival(main, listedWorkspaces);
+            return;
+        }
+
         const overview = await managementAction("session/list", {
             archived: "exclude",
             _meta: { plurnk: { limit: 1000 } },
@@ -66,9 +171,6 @@ export default async function resolveArrival(main) {
             }
         }
 
-        const listedWorkspaces = parseWorkspaceList(
-            await managementAction("workspace.list", { includeArchived: true }, "", signal, { returnTo: "/" }),
-        );
         const existingWs = listedWorkspaces.find(({ archivedAt, projectRoot }) => archivedAt === null && projectRoot === null)
             ?? listedWorkspaces.find(({ archivedAt }) => archivedAt === null);
 
@@ -138,10 +240,10 @@ export default async function resolveArrival(main) {
         ) {
             return;
         }
-        const { message, recovery } = await describeFailure(error);
-        const status = typeof Reflect.get(Object(error), "status") === "number"
+        const { message, recovery, status: problemStatus } = await describeFailure(error);
+        const status = problemStatus ?? (typeof Reflect.get(Object(error), "status") === "number"
             ? /** @type {number} */ (Reflect.get(Object(error), "status"))
-            : 502;
+            : 502);
         renderInPageError(main, status, message, recovery);
     }
 }

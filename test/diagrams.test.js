@@ -7,7 +7,12 @@ import { Piscina } from "piscina";
 import createModule from "../src/module.js";
 import { RequestError, sameOriginRequest } from "../src/http.js";
 
-async function fixture(t, overrides = {}, { requireAuth = false } = {}) {
+/**
+ * @param {import("node:test").TestContext} t
+ * @param {Record<string, string>} [overrides]
+ * @param {{ requireAuth?: boolean, scopesSupported?: readonly string[], verify?: (token: string) => Promise<unknown> }} [options]
+ */
+async function fixture(t, overrides = {}, { requireAuth = false, scopesSupported, verify } = {}) {
     const original = Object.fromEntries(Object.keys(overrides).map((key) => [key, process.env[key]]));
     Object.assign(process.env, overrides);
     const module = createModule();
@@ -15,10 +20,15 @@ async function fixture(t, overrides = {}, { requireAuth = false } = {}) {
         if (value === undefined) delete process.env[key];
         else process.env[key] = value;
     }
-    const claims = /** @type {const} */ ({ sub: "operator", clientId: "plurnk-web", scopes: ["openid"] });
+    const claims = /** @type {const} */ ({ subject: "operator", clientId: "plurnk-web", scopes: ["openid"] });
     const credentials = {
-        face: () => requireAuth ? { issuer: () => "http://test.invalid" } : null,
-        verify: async (token) => token === "valid" ? claims : null,
+        face: () => requireAuth
+            ? {
+                issuer: () => "http://test.invalid",
+                ...(scopesSupported !== undefined ? { scopesSupported } : {}),
+            }
+            : null,
+        verify: verify ?? (async (token) => token === "valid" ? claims : null),
     };
     let handler;
     await module.setup({ credentials });
@@ -172,16 +182,28 @@ test("{§web-diagram-service} loopback reverse-proxy X-Forwarded-Host admission 
     }), "non-loopback sockets continue comparing Origin against Host");
 });
 
-test("{§web-diagram-service} {§web-oidc} published credential authority requires a verified Authorization Bearer token", async (t) => {
-    const { post } = await fixture(t, {}, { requireAuth: true });
+test("{§web-diagram-service} {§web-oidc} published credential authority enforces admitBearerRequest with WWW-Authenticate challenge and admits files-scoped principals", async (t) => {
+    const { post } = await fixture(t, {}, {
+        requireAuth: true,
+        scopesSupported: ["openid", "acp", "files:read", "files:write"],
+        verify: async (token) => {
+            if (token === "valid") return { subject: "operator", clientId: "plurnk-web", scopes: ["openid", "acp"] };
+            if (token === "files-ro") return { subject: "reader", clientId: "plurnk-web", scopes: ["openid", "files:read:7"] };
+            if (token === "files-rw") return { subject: "writer", clientId: "plurnk-web", scopes: ["openid", "files:write:7"] };
+            return null;
+        },
+    });
     for (const authorization of ["", "Basic dXNlcjpwYXNz", "Bearer ", "Bearer invalid"]) {
         const headers = authorization ? { authorization } : {};
-        const response = await problem(await post(simple, { headers }), 401, /Sign in/u);
+        const response = await problem(await post(simple, { headers }), 401, /bearer token/iu);
         assert.equal(response.headers.get("location"), null);
+        assert.match(response.headers.get("www-authenticate") ?? "", /^Bearer realm="plurnk"/u);
     }
-    const response = await post(simple, { headers: { authorization: "Bearer valid" } });
-    assert.equal(response.status, 200);
-    assert.match(await response.text(), /<svg/u);
+    for (const token of ["valid", "files-ro", "files-rw"]) {
+        const response = await post(simple, { headers: { authorization: `Bearer ${token}` } });
+        assert.equal(response.status, 200, token);
+        assert.match(await response.text(), /<svg/u);
+    }
 });
 
 test("{§web-diagram-service} invalid syntax and compiler limits fail explicitly without poisoning later rendering", async (t) => {

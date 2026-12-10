@@ -39,7 +39,7 @@
         margin: 0;
     }
 
-    [data-files-toolbar] > button {
+    [data-files-toolbar] > button:where(:not([hidden])) {
         display: inline-flex;
         align-items: center;
         justify-content: center;
@@ -82,14 +82,14 @@
         cursor: pointer;
     }
 
-    [data-dir-actions] {
+    [data-dir-actions]:where(:not([hidden])) {
         display: inline-flex;
         align-items: center;
         gap: 0.25rem;
         margin-inline-start: auto;
     }
 
-    [data-dir-actions] > button {
+    [data-dir-actions] > button:where(:not([hidden])) {
         display: inline-flex;
         align-items: center;
         justify-content: center;
@@ -352,7 +352,7 @@
         gap: 0.35rem;
     }
 
-    [data-file-editor-actions] :is(button, a) {
+    [data-file-editor-actions] :is(button, a):where(:not([hidden])) {
         display: inline-flex;
         align-items: center;
         justify-content: center;
@@ -457,5 +457,67 @@
         [data-file-editor-surface][data-editor-mode="split"] > article[data-file-preview] {
             display: block;
         }
+    }
+
+    /* {§web-workspace-files} Files-only workspace home list and read-only code/image preview presentation. */
+    ul[data-files-workspace-list] {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr));
+        gap: calc(var(--otm-spacing) * 0.75);
+        margin: 0;
+        padding: 0;
+        list-style: none;
+    }
+
+    ul[data-files-workspace-list] > li {
+        margin: 0;
+        padding: 0;
+        list-style: none;
+    }
+
+    ul[data-files-workspace-list] article {
+        margin: 0;
+        padding: calc(var(--otm-spacing) * 0.75) var(--otm-spacing);
+    }
+
+    ul[data-files-workspace-list] article > header {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.5rem;
+        margin: 0;
+        padding: 0;
+        border: 0;
+    }
+
+    ul[data-files-workspace-list] a[data-files-workspace-link] {
+        font-weight: 600;
+        text-decoration: none;
+        overflow-wrap: anywhere;
+    }
+
+    ul[data-files-workspace-list] a[data-files-workspace-link]:is(:hover, :focus-visible) {
+        text-decoration: underline;
+    }
+
+    pre[data-file-code-preview] {
+        margin: 0;
+        overflow: auto;
+        font-family: var(--otm-font-family-monospace);
+        font-size: 0.875rem;
+        line-height: 1.5;
+    }
+
+    figure[data-file-image-preview] {
+        margin: 0;
+        text-align: center;
+    }
+
+    figure[data-file-image-preview] > img {
+        display: block;
+        max-inline-size: 100%;
+        block-size: auto;
+        margin-inline: auto;
     }
 }

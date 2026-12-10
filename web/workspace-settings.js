@@ -1,7 +1,7 @@
 import { $, $$, on, the } from "on_the_money";
 import { resolveSettingsScope } from "../src/directory-addresses.js";
 import { createDeadline } from "./deadline.js";
-import { daemonPolicy, onDaemonPolicy, serviceVersion } from "./endpoints.js";
+import { daemonPolicy, isFilesOnlyPolicy, onDaemonPolicy, resolveWorkspaceFileAccess, serviceVersion } from "./endpoints.js";
 import describeFailure from "./failure.js";
 import managementAction from "./management-action.js";
 import { isPageDeparture, isPageUnloading, navigateTo } from "./page-lifetime.js";
@@ -48,6 +48,7 @@ export {
  *   readonly onFileChange?: (path: string | null) => void,
  *   readonly onClose?: () => void,
  *   readonly onNavigateWorkbenchSession?: (sessionName: string | null) => void,
+ *   readonly resolveWorkspaceHref?: (workspaceName: string, workspaceRooted: boolean) => string | null,
  *   readonly preloadedWorkspaces?: readonly WorkspaceSummary[],
  *   readonly preloadedSessions?: { readonly sessions: readonly SessionDirectoryRow[], readonly knownNames?: Iterable<string> },
  * }} [options]
@@ -62,6 +63,7 @@ export async function createWorkspaceSettingsController(article, getContext, {
     onFileChange,
     onClose,
     onNavigateWorkbenchSession,
+    resolveWorkspaceHref,
     preloadedWorkspaces,
     preloadedSessions,
 } = {}) {
@@ -76,6 +78,9 @@ export async function createWorkspaceSettingsController(article, getContext, {
     let refreshDepth = initialLoading ? 1 : 0;
     let pendingInitialLoad = initialLoading;
     let mounted = false;
+    let accessibleWorkspaceCount = preloadedWorkspaces
+        ? preloadedWorkspaces.filter((ws) => ws.archivedAt === null && resolveWorkspaceFileAccess(ws) !== "none").length
+        : 0;
 
     /** @type {ReturnType<typeof import("./workspace-settings-session.js").mountWorkspaceAndSessionSettings> | null} */
     let sessionController = null;
@@ -222,11 +227,20 @@ export async function createWorkspaceSettingsController(article, getContext, {
 
     /** @param {readonly WorkspaceSummary[]} workspaces */
     function renderWorkspaceSelect(workspaces) {
+        accessibleWorkspaceCount = workspaces.filter(
+            (ws) => ws.archivedAt === null && resolveWorkspaceFileAccess(ws) !== "none",
+        ).length;
         populateScopeWorkspaceSelect(article, workspaces, {
             ctx: getContext(),
             effectiveScope: currentEffectiveScope(),
             creatingWorkspace,
         });
+        if (isFilesOnlyPolicy()) {
+            const scopeBar = $(article, "[data-service-scope-bar]");
+            if (scopeBar instanceof HTMLElement) {
+                scopeBar.hidden = accessibleWorkspaceCount <= 1;
+            }
+        }
     }
 
     /** @param {readonly { readonly name: string, readonly title?: string | null, readonly archived?: boolean }[]} sessions */
@@ -329,7 +343,7 @@ export async function createWorkspaceSettingsController(article, getContext, {
                 return;
             }
             if (activeSection === "members") {
-                if (ctx.hasProjectRoot === false) {
+                if (ctx.hasProjectRoot === false || isFilesOnlyPolicy() || ctx.fileAccess === "read") {
                     await filesPanelController?.load(usePreloaded);
                 } else {
                     await Promise.all([
@@ -367,14 +381,37 @@ export async function createWorkspaceSettingsController(article, getContext, {
 
     function syncPolicyVisibility() {
         const policy = daemonPolicy();
+        const filesOnly = isFilesOnlyPolicy(policy);
         const effectiveScope = currentEffectiveScope();
         for (const item of $$(article, "ul[data-settings-nav] [data-settings-section], ul[data-service-subnav] [data-settings-section]")) {
             const raw = item.getAttribute("data-settings-section");
             if (raw === null || !declaredSections.has(raw)) continue;
             const navItem = item.parentElement;
             if (navItem instanceof HTMLElement) {
-                const isTopService = item.closest("ul[data-settings-nav]") !== null && raw === "service";
+                const isTopService = !filesOnly && item.closest("ul[data-settings-nav]") !== null && raw === "service";
                 navItem.hidden = isTopService ? false : !isSectionAvailable(raw, effectiveScope);
+            }
+        }
+        if (filesOnly) {
+            const dockLink = $(article, "[data-settings-dock]");
+            if (dockLink instanceof HTMLElement) dockLink.hidden = true;
+            const closeLink = $(article, "[data-settings-close]");
+            if (closeLink instanceof HTMLElement) closeLink.hidden = true;
+            const subnavWrap = $(article, "[data-service-subnav-wrap]");
+            if (subnavWrap instanceof HTMLElement) subnavWrap.hidden = true;
+            const scopeBar = $(article, "[data-service-scope-bar]");
+            if (scopeBar instanceof HTMLElement) {
+                const svcLink = $(scopeBar, 'a[data-scope-link="service"]');
+                if (svcLink instanceof HTMLElement) {
+                    svcLink.hidden = true;
+                    const sep = svcLink.nextElementSibling;
+                    if (sep instanceof HTMLElement && sep.hasAttribute("data-scope-sep")) sep.hidden = true;
+                }
+                const sessSep = $(scopeBar, "[data-scope-session-sep]");
+                if (sessSep instanceof HTMLElement) sessSep.hidden = true;
+                const sessSeg = $(scopeBar, '[data-scope-segment="session"]');
+                if (sessSeg instanceof HTMLElement) sessSeg.hidden = true;
+                scopeBar.hidden = accessibleWorkspaceCount <= 1;
             }
         }
         const serviceScopeLink = $(article, 'a[data-scope-link="service"]');
@@ -405,6 +442,7 @@ export async function createWorkspaceSettingsController(article, getContext, {
             creatingSession,
             getContext,
             confirmDiscard: () => filesPanelController?.confirmDiscardIfDirty() ?? true,
+            resolveWorkspaceHref,
         });
 
         if (activeSection === "schedule") {
@@ -509,7 +547,9 @@ export async function createWorkspaceSettingsController(article, getContext, {
                         setFeedback,
                         initialFile,
                         onFileChange,
-                        onRefreshRules: () => familiesEnvController?.loadFamilySection("members") ?? Promise.resolve(),
+                        onRefreshRules: () => (isFilesOnlyPolicy() || getContext().fileAccess === "read"
+                            ? Promise.resolve()
+                            : (familiesEnvController?.loadFamilySection("members") ?? Promise.resolve())),
                     });
                 }
             }
@@ -547,6 +587,7 @@ export async function createWorkspaceSettingsController(article, getContext, {
         };
 
         const offEscape = on.target(document, "keydown", (event) => {
+            if (isFilesOnlyPolicy()) return;
             if (!(event instanceof KeyboardEvent) || event.key !== "Escape" || event.defaultPrevented) return;
             if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
             if ($("dialog[open]") || $(article, '[role="combobox"][aria-expanded="true"]')) return;

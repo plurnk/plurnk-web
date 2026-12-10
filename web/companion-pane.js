@@ -109,6 +109,7 @@ export function parseCompanionQuery(search) {
  *   readonly getWorkspaceName: () => string,
  *   readonly getSelectedSessionName: () => string | null,
  *   readonly getHasProjectRoot: () => boolean | null,
+ *   readonly getFileAccess?: () => import("./endpoints.js").FileAccessLevel,
  *   readonly onStateChange?: (open: boolean) => void,
  *   readonly onNavigateWorkbenchSession?: (sessionName: string | null) => void,
  *   readonly signal: AbortSignal,
@@ -120,6 +121,7 @@ export function createCompanionPane({
     getWorkspaceName,
     getSelectedSessionName,
     getHasProjectRoot,
+    getFileAccess,
     onStateChange,
     onNavigateWorkbenchSession,
     signal,
@@ -346,6 +348,9 @@ export function createCompanionPane({
     async function open(section, { file = null, scope = null, updateHistory = "push" } = {}) {
         if (!DOCKABLE_SECTIONS.has(section)) return;
         const resolvedScope = resolveEffectiveScope(section, scope);
+        if (!isSettingsSectionAvailable(section, { scope: resolvedScope, sessionName: getSelectedSessionName() })) {
+            return;
+        }
         if (!isCompanionViewportWide()) {
             if (!(settingsController?.canDiscardUnsavedChanges() ?? true)) return;
             const wsName = getWorkspaceName() || null;
@@ -429,6 +434,7 @@ export function createCompanionPane({
                         workspaceName: getWorkspaceName(),
                         sessionName: null,
                         hasProjectRoot: getHasProjectRoot(),
+                        fileAccess: getFileAccess ? getFileAccess() : "write",
                         signal: combined.signal,
                     };
                 }
@@ -437,6 +443,7 @@ export function createCompanionPane({
                     workspaceName: getWorkspaceName(),
                     sessionName: getSelectedSessionName(),
                     hasProjectRoot: getHasProjectRoot(),
+                    fileAccess: getFileAccess ? getFileAccess() : "write",
                     signal: combined.signal,
                 };
             }, {

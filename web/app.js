@@ -4,9 +4,12 @@ import { settingsPath } from "../src/directory-addresses.js";
 import initDialogs from "./dialogs.js";
 import {
     authLogoutUrl,
+    daemonPolicy,
     daemonSurfaces,
     formatPageTitle,
+    isFilesOnlyPolicy,
     isModuleDocument,
+    onDaemonPolicy,
     onDaemonSurfaces,
     resolveSurfaceHref,
 } from "./endpoints.js";
@@ -79,9 +82,26 @@ function syncModuleSurfaces(surfaces = daemonSurfaces()) {
     }
 }
 
+function syncPolicyChrome(policy = daemonPolicy()) {
+    const filesOnly = isFilesOnlyPolicy(policy);
+    if (filesOnly) {
+        document.body.dataset.policyMode = "files-only";
+    } else {
+        delete document.body.dataset.policyMode;
+    }
+    const searchLink = $('header a[data-nav="search"]');
+    if (searchLink instanceof HTMLElement) {
+        searchLink.hidden = filesOnly;
+    }
+}
+
 if (isActiveAppView) {
+    syncPolicyChrome();
     syncSignOutControl();
     syncModuleSurfaces();
+    onDaemonPolicy((policy) => {
+        syncPolicyChrome(policy);
+    });
     onOidcGrantChange(() => {
         syncSignOutControl();
         syncModuleSurfaces();
@@ -115,7 +135,7 @@ on.target(window, "keydown", (rawEvent) => {
     if (!(rawEvent instanceof KeyboardEvent) || rawEvent.defaultPrevented || rawEvent.isComposing || rawEvent.repeat) return;
     const modOnly = (rawEvent.metaKey !== rawEvent.ctrlKey) && !rawEvent.altKey && !rawEvent.shiftKey;
     if (!modOnly || (rawEvent.code !== "KeyK" && rawEvent.key.toLowerCase() !== "k")) return;
-    if ($("dialog[open]")) return;
+    if ($("dialog[open]") || isFilesOnlyPolicy()) return;
     const currentMain = $("#main");
     if (currentMain instanceof HTMLElement
         && the(currentMain, "page") === "settings"

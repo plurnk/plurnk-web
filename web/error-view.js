@@ -26,6 +26,8 @@ export default function renderInPageError(main, status, message, recovery = "") 
     delete main.dataset.connection;
     const place = $("#header-place");
     if (place instanceof HTMLElement) place.remove();
+    const companionToggle = $("#header-companion");
+    if (companionToggle instanceof HTMLElement) companionToggle.remove();
     const footer = $("#session-status");
     if (footer instanceof HTMLElement) footer.remove();
     const tabs = $("#workspace-tabs");

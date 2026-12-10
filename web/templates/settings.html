@@ -557,6 +557,7 @@
                 <header data-file-editor-header>
                     <button type="button" data-file-back aria-label="Back to files" title="Back to files">←</button>
                     <code data-file-editor-path data-text="editor-path"></code>
+                    <span data-badge="muted" data-file-readonly-badge hidden data-i18n="read-only">Read-only</span>
                     <span data-badge="muted" data-file-dirty-badge hidden data-text="editor-dirty">Unsaved changes</span>
                     <div data-editor-mode-controls role="group" aria-label="Editor view mode" hidden>
                         <button type="button" data-editor-mode-btn="edit" aria-pressed="false" data-i18n="ws-files-edit">Edit</button>
@@ -927,4 +928,10 @@
             <button type="button" data-file-delete="" aria-label="Delete file permanently" title="Delete">🗑</button>
         </div>
     </li>
+</template>
+<template id="file-code-preview">
+    <pre data-file-code-preview><code></code></pre>
+</template>
+<template id="file-image-preview">
+    <figure data-file-image-preview><img alt=""></figure>
 </template>

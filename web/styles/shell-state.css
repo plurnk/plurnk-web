@@ -26,8 +26,13 @@
         scrollbar-gutter: stable;
     }
 
-    body > main:is([data-page="settings"], [data-page="callback"]) {
+    body > main:is([data-page="settings"], [data-page="callback"]),
+    body[data-policy-mode="files-only"] > main:is([data-page="home"], [data-page="session"]) {
         padding-inline: max(calc(var(--otm-spacing) + env(safe-area-inset-left, 0px)), calc((100% - var(--plurnk-search-measure)) / 2)) max(calc(var(--otm-spacing) + env(safe-area-inset-right, 0px)), calc((100% - var(--plurnk-search-measure)) / 2));
+    }
+
+    body[data-policy-mode="files-only"] > header a[data-nav="search"] {
+        display: none;
     }
 
     @container (width < 62em) {
@@ -112,7 +117,7 @@
     }
 
     @media (width >= 64rem) {
-        [data-settings-dock],
+        [data-settings-dock]:not([hidden]),
         [data-companion-toggle]:not([hidden]) {
             --otm-secondary-background: transparent;
             --otm-secondary-hover-background: var(--plurnk-surface-hover);

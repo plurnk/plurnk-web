@@ -8,7 +8,7 @@ import {
     subtabHref,
     workbenchPaneHref,
 } from "../src/directory-addresses.js";
-import { formatPageTitle } from "./endpoints.js";
+import { formatPageTitle, isFilesOnlyPolicy, resolveWorkspaceFileAccess } from "./endpoints.js";
 import renderInPageError from "./error-view.js";
 import describeFailure from "./failure.js";
 import managementAction from "./management-action.js";
@@ -24,6 +24,7 @@ import {
     createWorkspaceSettingsController,
     dispatchSettingsNotification,
     isSettingsSection,
+    isSettingsSectionAvailable,
 } from "./workspace-settings.js";
 
 /** @typedef {import("./workspace-records.js").WorkspaceSummary} WorkspaceSummary */
@@ -98,6 +99,9 @@ export default async function observeWorkspaceSettings(main) {
         : main.dataset.hasProjectRoot === "true"
             ? true
             : null;
+    /** @type {import("./endpoints.js").FileAccessLevel} */
+    let fileAccess = "write";
+    let accessibleWorkspaceCount = 0;
     /** @type {WorkspaceSummary[] | undefined} */
     let preloadedWorkspaces;
     /** @type {{ readonly sessions: readonly SessionDirectoryRow[], readonly knownNames?: Iterable<string> } | undefined} */
@@ -166,6 +170,27 @@ export default async function observeWorkspaceSettings(main) {
 
         const backLink = $("[data-settings-back]");
         const closeLink = $(article, "[data-settings-close]");
+        if (isFilesOnlyPolicy()) {
+            if (backLink instanceof HTMLElement) {
+                if (accessibleWorkspaceCount > 1) {
+                    backLink.hidden = false;
+                    the(backLink, {
+                        "workspace-name": "Workspaces",
+                        "workspace-back-path": "/",
+                        "workspace-icon": "🗂️",
+                        "workspace-icon-label": "Workspaces",
+                    });
+                    const backSess = $(backLink, "[data-settings-back-session]");
+                    if (backSess instanceof HTMLElement) backSess.hidden = true;
+                } else {
+                    backLink.hidden = true;
+                }
+            }
+            if (closeLink instanceof HTMLElement) closeLink.hidden = true;
+            const dockLink = $(article, "[data-settings-dock]");
+            if (dockLink instanceof HTMLElement) dockLink.hidden = true;
+            return;
+        }
         if (wsName) {
             rememberSettingsReturn(wsName, sessName);
             const backPath = sessName !== null
@@ -237,19 +262,52 @@ export default async function observeWorkspaceSettings(main) {
             if (pageLifetime.signal.aborted) return;
             preloadedWorkspaces = listedWorkspaces;
 
-            const staysServiceScoped = activeSection === "search"
+            const filesOnly = isFilesOnlyPolicy();
+            if (filesOnly && !isSettingsSectionAvailable(activeSection)) {
+                renderInPageError(
+                    main,
+                    403,
+                    "This settings section is unavailable for your current access.",
+                    "Open an accessible workspace's Files view from Home.",
+                );
+                return;
+            }
+            const accessibleWorkspaces = filesOnly
+                ? listedWorkspaces.filter((ws) => ws.archivedAt === null && resolveWorkspaceFileAccess(ws) !== "none")
+                : listedWorkspaces;
+            accessibleWorkspaceCount = accessibleWorkspaces.length;
+
+            const staysServiceScoped = !filesOnly && (
+                activeSection === "search"
                 || activeSection === "service"
                 || activeSection === "help"
                 || SERVICE_CAPABLE_SECTIONS.has(activeSection)
                 || !isSettingsSection(activeSection)
-                || creatingWorkspace;
+                || creatingWorkspace
+            );
             const matchedWorkspace = currentWorkspaceName !== ""
-                ? listedWorkspaces.find(({ name }) => name === currentWorkspaceName)
+                ? (filesOnly ? accessibleWorkspaces : listedWorkspaces).find(({ name }) => name === currentWorkspaceName)
                 : (staysServiceScoped
                     ? undefined
-                    : (listedWorkspaces.find(({ archivedAt }) => archivedAt === null) ?? listedWorkspaces[0]));
+                    : ((filesOnly ? accessibleWorkspaces : listedWorkspaces).find(({ archivedAt }) => archivedAt === null)
+                        ?? (filesOnly ? accessibleWorkspaces : listedWorkspaces)[0]));
 
             if (!matchedWorkspace) {
+                if (filesOnly) {
+                    const deniedExplicit = currentWorkspaceName !== ""
+                        && listedWorkspaces.some(({ name }) => name === currentWorkspaceName);
+                    renderInPageError(
+                        main,
+                        deniedExplicit ? 403 : (currentWorkspaceName !== "" ? 404 : 403),
+                        deniedExplicit
+                            ? "You do not have permission to access files in this workspace."
+                            : (currentWorkspaceName !== ""
+                                ? "Workspace not found."
+                                : "No accessible files workspaces are available."),
+                        "Return Home to view your accessible workspaces.",
+                    );
+                    return;
+                }
                 const allowWithoutWorkspace = staysServiceScoped || activeSection === "workspaces";
                 if (currentWorkspaceName !== "" || !allowWithoutWorkspace) {
                     renderInPageError(main, 404, "Workspace not found.");
@@ -260,6 +318,7 @@ export default async function observeWorkspaceSettings(main) {
                 workspaceId = matchedWorkspace.id;
                 currentWorkspaceName = matchedWorkspace.name;
                 hasProjectRoot = matchedWorkspace.projectRoot !== null;
+                fileAccess = resolveWorkspaceFileAccess(matchedWorkspace);
                 main.dataset.workspaceId = String(workspaceId);
                 main.dataset.workspaceName = currentWorkspaceName;
                 main.dataset.hasProjectRoot = String(hasProjectRoot);
@@ -273,19 +332,24 @@ export default async function observeWorkspaceSettings(main) {
                 const iconGlyph = effectiveProject !== null ? "🗂️" : "☁️";
                 const iconLabel = effectiveProject !== null ? "Project workspace" : "Folderless workspace";
 
-                const sessionsRes = await managementAction("workspace.sessions", {
-                    workspaceId,
-                    includeArchived: true,
-                }, "", pageLifetime.signal, { workspaceId });
-                if (pageLifetime.signal.aborted) return;
+                if (filesOnly) {
+                    sessionName = null;
+                    main.dataset.sessionName = "";
+                } else {
+                    const sessionsRes = await managementAction("workspace.sessions", {
+                        workspaceId,
+                        includeArchived: true,
+                    }, "", pageLifetime.signal, { workspaceId });
+                    if (pageLifetime.signal.aborted) return;
 
-                const parsedSessions = parseWorkspaceSessions(sessionsRes);
-                preloadedSessions = parsedSessions;
-                const activeRow = sessionName
-                    ? (parsedSessions.sessions.find((r) => r.name === sessionName) ?? null)
-                    : null;
-                if (!activeRow) sessionName = null;
-                main.dataset.sessionName = sessionName ?? "";
+                    const parsedSessions = parseWorkspaceSessions(sessionsRes);
+                    preloadedSessions = parsedSessions;
+                    const activeRow = sessionName
+                        ? (parsedSessions.sessions.find((r) => r.name === sessionName) ?? null)
+                        : null;
+                    if (!activeRow) sessionName = null;
+                    main.dataset.sessionName = sessionName ?? "";
+                }
 
                 const explicitWorkspace = queryParams.get("workspace") !== null && queryParams.get("workspace") !== "";
                 if (explicitWorkspace || activeSection !== "search") {
@@ -312,10 +376,10 @@ export default async function observeWorkspaceSettings(main) {
             ) {
                 return;
             }
-            const status = typeof Reflect.get(Object(error), "status") === "number"
+            const { message, recovery, status: problemStatus } = await describeFailure(error);
+            const status = problemStatus ?? (typeof Reflect.get(Object(error), "status") === "number"
                 ? /** @type {number} */ (Reflect.get(Object(error), "status"))
-                : 502;
-            const { message, recovery } = await describeFailure(error);
+                : 502);
             renderInPageError(main, status, message, recovery);
             return;
         }
@@ -330,6 +394,7 @@ export default async function observeWorkspaceSettings(main) {
             workspaceName: currentWorkspaceName,
             sessionName,
             hasProjectRoot,
+            fileAccess,
             signal: pageLifetime.signal,
         }), {
             activeSection,
@@ -381,6 +446,10 @@ export default async function observeWorkspaceSettings(main) {
                     onReady() {
                         the(article, "ws-settings-loading", null);
                     },
+                    onRefused(status, message, recovery) {
+                        pageLifetime.abort();
+                        renderInPageError(main, status, message, recovery);
+                    },
                 });
                 on.target(pageLifetime.signal, "abort", () => {
                     offSuspend();
@@ -424,7 +493,7 @@ export default async function observeWorkspaceSettings(main) {
                     }
                 },
                 onCurrentWorkspaceDeleted() {
-                    navigateTo("/settings/service");
+                    navigateTo(isFilesOnlyPolicy() ? "/" : "/settings/service");
                 },
             });
         },

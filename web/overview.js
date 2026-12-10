@@ -17,6 +17,7 @@ import { subscribeWorkspaceNotifications } from "./workspace-notifications.js";
  *   readonly contextWorkspace?: string,
  *   readonly contextSession?: string | null,
  *   readonly onReady?: () => void,
+ *   readonly onRefused?: (status: number, message: string, recovery: string) => void,
  * }} [options]
  */
 export default function observeOverview(panel, {
@@ -24,6 +25,7 @@ export default function observeOverview(panel, {
     contextWorkspace = "",
     contextSession = null,
     onReady,
+    onRefused,
 } = {}) {
     const workspacesOutlet = $(panel, "#search-workspaces") ?? panel;
     const settingsArticle = panel.closest("#workspace-settings");
@@ -151,7 +153,15 @@ export default function observeOverview(panel, {
                 return;
             }
             notifyReadyOnce();
-            const { message, recovery } = await describeFailure(error);
+            const { message, recovery, status: problemStatus } = await describeFailure(error);
+            const effectiveStatus = problemStatus ?? (typeof Reflect.get(Object(error), "status") === "number"
+                ? /** @type {number} */ (Reflect.get(Object(error), "status"))
+                : null);
+            if (effectiveStatus === 403 && onRefused) {
+                dispose();
+                onRefused(403, message, recovery);
+                return;
+            }
             reportSearchFeedback(message, recovery);
         } finally {
             deadline.cleanup();
@@ -316,16 +326,16 @@ export default function observeOverview(panel, {
         void fetchAcpSearch();
     });
 
-    return {
-        dispose() {
-            if (disposed) return;
-            disposed = true;
-            clearSearchDebounce();
-            offSuspend();
-            offResume();
-            notifications.unsubscribe();
-            searchAbort?.abort();
-            resources.abort();
-        },
+    const dispose = () => {
+        if (disposed) return;
+        disposed = true;
+        clearSearchDebounce();
+        offSuspend();
+        offResume();
+        notifications.unsubscribe();
+        searchAbort?.abort();
+        resources.abort();
     };
+
+    return { dispose };
 }

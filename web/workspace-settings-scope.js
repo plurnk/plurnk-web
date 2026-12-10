@@ -4,7 +4,7 @@ import {
     scopeTargetHref,
     settingsPath,
 } from "../src/directory-addresses.js";
-import { daemonPolicy } from "./endpoints.js";
+import { daemonPolicy, isFilesOnlyPolicy, resolveWorkspaceFileAccess } from "./endpoints.js";
 import { navigateTo } from "./page-lifetime.js";
 import { isRecord } from "./workspace-records.js";
 
@@ -47,6 +47,12 @@ export const isSettingsSection = (value) =>
 export function isSettingsSectionAvailable(section, { scope = null, sessionName = null } = {}) {
     if (!isSettingsSection(section)) return true;
     const policy = daemonPolicy();
+    if (isFilesOnlyPolicy(policy)) {
+        if (section === "members") {
+            return policy?.projectRoot !== "none" && policy?.capabilities?.files !== "none";
+        }
+        return false;
+    }
     if (FAMILY_SECTIONS.has(section)) {
         if (Array.isArray(policy?.families) && !policy.families.includes(section)) {
             return false;
@@ -110,10 +116,16 @@ export function topicAffectsActiveSection(activeSection, familyOrTopic) {
 export function populateScopeWorkspaceSelect(article, workspaces, { ctx, effectiveScope, creatingWorkspace }) {
     const wsSelect = $(article, "select[data-scope-workspace-select]");
     if (!(wsSelect instanceof HTMLSelectElement)) return;
+    const filesOnly = isFilesOnlyPolicy();
     const hasBoundWs = !creatingWorkspace
         && effectiveScope !== "service"
         && ctx.workspaceName !== ""
         && directoryPath({ kind: "workspace", workspace: ctx.workspaceName }) !== null;
+    const visibleWorkspaces = workspaces
+        .filter((ws) => filesOnly
+            ? (ws.archivedAt === null && resolveWorkspaceFileAccess(ws) !== "none")
+            : (ws.archivedAt === null || ws.name === ctx.workspaceName))
+        .filter((ws) => directoryPath({ kind: "workspace", workspace: ws.name }) !== null);
     const choices = [
         {
             value: "",
@@ -122,15 +134,14 @@ export function populateScopeWorkspaceSelect(article, workspaces, { ctx, effecti
             disabled: !hasBoundWs,
             rooted: false,
         },
-        ...workspaces
-            .filter((ws) => ws.archivedAt === null || ws.name === ctx.workspaceName)
-            .filter((ws) => directoryPath({ kind: "workspace", workspace: ws.name }) !== null)
-            .map((ws) => {
-                const glyph = (ws.projectLabel ?? ws.projectRoot) !== null ? "🗂️" : "☁️";
-                const suffix = ws.archivedAt !== null ? " (archived)" : "";
-                return { value: ws.name, label: `${glyph} ${ws.name}${suffix}`, hidden: false, disabled: false, rooted: ws.projectRoot !== null };
-            }),
-        { value: "__new__", label: "+ New workspace…", hidden: false, disabled: false, rooted: false },
+        ...visibleWorkspaces.map((ws) => {
+            const glyph = (ws.projectLabel ?? ws.projectRoot) !== null ? "🗂️" : "☁️";
+            const suffix = ws.archivedAt !== null
+                ? " (archived)"
+                : (filesOnly && resolveWorkspaceFileAccess(ws) === "read" ? " (read-only)" : "");
+            return { value: ws.name, label: `${glyph} ${ws.name}${suffix}`, hidden: false, disabled: false, rooted: ws.projectRoot !== null };
+        }),
+        ...(!filesOnly ? [{ value: "__new__", label: "+ New workspace…", hidden: false, disabled: false, rooted: false }] : []),
     ];
     $.cloneEach(wsSelect, "#setting-option", choices, (optEl, choice) => {
         the(optEl, {
@@ -201,6 +212,7 @@ export function populateScopeSessionSelect(article, sessions, {
  *   readonly creatingSession: boolean,
  *   readonly getContext: () => WorkspaceSettingsContext,
  *   readonly confirmDiscard: () => boolean,
+ *   readonly resolveWorkspaceHref?: (workspaceName: string, workspaceRooted: boolean) => string | null,
  * }} options
  */
 export function wireScopeBarNavigation(article, {
@@ -209,6 +221,7 @@ export function wireScopeBarNavigation(article, {
     creatingSession,
     getContext,
     confirmDiscard,
+    resolveWorkspaceHref,
 }) {
     on(article, "change", "select[data-scope-workspace-select]", (_event, select) => {
         if (!(select instanceof HTMLSelectElement)) return;
@@ -218,8 +231,19 @@ export function wireScopeBarNavigation(article, {
         select.value = creatingWorkspace ? "__new__" : "";
         if (!val || !confirmDiscard()) return;
         if (val === "__new__") {
+            if (isFilesOnlyPolicy()) return;
             const dest = settingsPath("workspaces", { extra: { new: "1" } }) ?? "/settings/workspaces?new=1";
             navigateTo(dest);
+            return;
+        }
+        if (resolveWorkspaceHref) {
+            const customDest = resolveWorkspaceHref(val, workspaceRooted);
+            if (customDest !== null) navigateTo(customDest);
+            return;
+        }
+        if (isFilesOnlyPolicy()) {
+            const dest = settingsPath("members", { workspace: val });
+            if (dest !== null) navigateTo(dest);
             return;
         }
         const baseSection = creatingWorkspace || creatingSession ? "workspaces" : activeSection;
