@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { ConfigurationError, Knob } from "@plurnk/plurnk-meta";
-import { Problems } from "@plurnk/plurnk-contracts";
+import { admitBearerRequest, Problems } from "@plurnk/plurnk-contracts";
 import {
     BRAND_THEME_CSS_PATH,
     loadBrandAssets,
@@ -25,7 +25,6 @@ import {
 import { readAsset, readAssetBytes, sendAsset } from "./static-assets.js";
 import Diagrams from "./diagrams.js";
 
-/** @typedef {import("../types/module.js").MermaidCredentialVerifier} MermaidCredentialVerifier */
 /** @typedef {import("../types/module.js").WebModulePort} WebModulePort */
 /** @typedef {import("./static-assets.js").LoadedAsset} LoadedAsset */
 /**
@@ -45,17 +44,6 @@ import Diagrams from "./diagrams.js";
  *   close?: () => Promise<void> | void,
  * }} ModuleAssetSource
  */
-
-/**
- * Extract a single `Bearer <token>` credential from an HTTP `Authorization` header.
- * @param {string | string[] | undefined} header
- * @returns {string | null}
- */
-function parseBearerToken(header) {
-    if (typeof header !== "string" || header.includes(",")) return null;
-    const match = /^\s*Bearer\s+([^\s,]+)\s*$/iu.exec(header);
-    return match ? match[1] : null;
-}
 
 /** {§web-assets} {§web-brand} @returns {ModuleAssetSource} */
 function productionAssets() {
@@ -244,11 +232,23 @@ export default function createModule(assets = productionAssets()) {
                             throw new RequestError(503, "Diagram compilation is unavailable because its configuration is invalid.");
                         }
                         const credentials = seam.credentials ?? null;
-                        if ((credentials?.face() ?? null) !== null && credentials !== null) {
-                            const token = parseBearerToken(req.headers.authorization);
-                            if (token === null) throw new RequestError(401, "Sign in to render diagrams.");
-                            const verified = await Promise.resolve(credentials.verify(token));
-                            if (verified == null) throw new RequestError(401, "Sign in to render diagrams.");
+                        if (credentials !== null) {
+                            const admitted = await admitBearerRequest(
+                                /** @type {import("@plurnk/plurnk-contracts").CredentialAuthority} */ (credentials),
+                                req,
+                                { domain: "web", codePrefix: "web/diagram" },
+                            );
+                            if ("problem" in admitted) {
+                                const body = Buffer.from(JSON.stringify(admitted.problem));
+                                res.writeHead(admitted.problem.status, {
+                                    ...headers,
+                                    "www-authenticate": admitted.challenge,
+                                    "content-type": "application/problem+json",
+                                    "content-length": body.byteLength,
+                                });
+                                res.end(body);
+                                return;
+                            }
                         }
                         await diagrams.serve(req, res);
                         return;

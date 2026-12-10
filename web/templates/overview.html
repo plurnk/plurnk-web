@@ -84,3 +84,22 @@
 <template id="error-view">
     <article aria-labelledby="error-title"><header><h1 id="error-title"><span aria-hidden="true">⚠️</span> <span data-text="error-title">404 Not Found</span></h1></header><p data-text="error-message"></p><p data-text="error-recovery" hidden></p><footer><a href="/" data-i18n="home">Home</a></footer></article>
 </template>
+<template id="files-only-home">
+    <section id="files-home" aria-labelledby="files-home-title">
+        <header data-panel-toolbar>
+            <h1 id="files-home-title" data-i18n="workspaces">Workspaces</h1>
+        </header>
+        <p data-files-home-empty data-text="files-home-empty" hidden>No accessible workspaces are available.</p>
+        <ul data-files-workspace-list></ul>
+    </section>
+</template>
+<template id="files-only-workspace-card">
+    <li data-otm-scope data-directory-entry="workspace" data-workspace-id="" data-workspace-name="" data-folder="false">
+        <article>
+            <header>
+                <a data-files-workspace-link><span data-workspace-glyph aria-hidden="true"></span> <span data-text="name"></span></a>
+                <span data-badge="muted" data-files-access-badge hidden data-text="access-label"></span>
+            </header>
+        </article>
+    </li>
+</template>

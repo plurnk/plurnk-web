@@ -7,6 +7,12 @@ const DEFAULT_WEB_VERSION = "6.4.0";
 /**
  * @typedef {"unrestricted" | "confined" | "none"} ProjectRootPolicyMode
  * @typedef {"service" | "workspace" | "session"} FunctionalityScope
+ * @typedef {"none" | "read" | "write"} FileAccessLevel
+ * @typedef {"files:read" | "files:write"} GrantedFileCapability
+ * @typedef {{
+ *   readonly acp?: boolean,
+ *   readonly files?: FileAccessLevel,
+ * }} DaemonPolicyCapabilities
  * @typedef {{
  *   readonly workspaceTransports: readonly ("stdio" | "streamable-http")[],
  *   readonly publicOnly: boolean,
@@ -23,6 +29,7 @@ const DEFAULT_WEB_VERSION = "6.4.0";
  * }} DaemonHttpSurface
  * @typedef {{
  *   readonly projectRoot?: ProjectRootPolicyMode,
+ *   readonly capabilities?: DaemonPolicyCapabilities,
  *   readonly families?: readonly string[],
  *   readonly familyScopes?: Readonly<Record<string, readonly FunctionalityScope[]>>,
  *   readonly mcp?: McpDaemonPolicy,
@@ -63,6 +70,7 @@ export function parseDaemonPolicy(raw) {
     if (!isRecord(raw)) return null;
     /** @type {{
      *   projectRoot?: ProjectRootPolicyMode,
+     *   capabilities?: DaemonPolicyCapabilities,
      *   families?: readonly string[],
      *   familyScopes?: Readonly<Record<string, readonly FunctionalityScope[]>>,
      *   mcp?: McpDaemonPolicy,
@@ -71,6 +79,23 @@ export function parseDaemonPolicy(raw) {
     const next = {};
     if (raw.projectRoot === "unrestricted" || raw.projectRoot === "confined" || raw.projectRoot === "none") {
         next.projectRoot = raw.projectRoot;
+    }
+    if (isRecord(raw.capabilities)) {
+        /** @type {{ acp?: boolean, files?: FileAccessLevel }} */
+        const caps = {};
+        if (typeof raw.capabilities.acp === "boolean") {
+            caps.acp = raw.capabilities.acp;
+        }
+        if (
+            raw.capabilities.files === "none"
+            || raw.capabilities.files === "read"
+            || raw.capabilities.files === "write"
+        ) {
+            caps.files = raw.capabilities.files;
+        }
+        if (Object.keys(caps).length > 0) {
+            next.capabilities = Object.freeze(caps);
+        }
     }
     if (Array.isArray(raw.families)) {
         const families = raw.families.filter((item) => typeof item === "string" && item.length > 0);
@@ -333,6 +358,52 @@ export function onDaemonPolicy(listener) {
     daemonPolicyListeners.add(listener);
     if (cachedDaemonPolicy !== null) listener(cachedDaemonPolicy);
     return () => { daemonPolicyListeners.delete(listener); };
+}
+
+/**
+ * {§web-configuration} {§web-workspace-files} True when daemon policy restricts this principal to files-only access (`capabilities.acp === false`).
+ * Absent `capabilities` means full authority (`false`).
+ * @param {DaemonPolicy | null} [policy]
+ * @returns {boolean}
+ */
+export function isFilesOnlyPolicy(policy = cachedDaemonPolicy) {
+    return policy?.capabilities?.acp === false;
+}
+
+/**
+ * {§web-configuration} {§web-workspace-files} Global files access ceiling advertised by `_meta.plurnk.policy.capabilities.files`, or `null` when unconstrained.
+ * @param {DaemonPolicy | null} [policy]
+ * @returns {FileAccessLevel | null}
+ */
+export function policyFilesCeiling(policy = cachedDaemonPolicy) {
+    return policy?.capabilities?.files ?? null;
+}
+
+/**
+ * {§web-configuration} {§web-workspace-files} Resolve effective file access (`"none" | "read" | "write"`) for a workspace by intersecting
+ * optional `workspace.list` `.capabilities` with `_meta.plurnk.policy.capabilities.files`.
+ * Absent capabilities on both policy and workspace indicate full authority (`"write"`).
+ * @param {{ readonly capabilities?: readonly GrantedFileCapability[] } | null | undefined} workspace
+ * @param {DaemonPolicy | null} [policy]
+ * @returns {FileAccessLevel}
+ */
+export function resolveWorkspaceFileAccess(workspace, policy = cachedDaemonPolicy) {
+    const ceiling = policy?.capabilities?.files ?? "write";
+    if (ceiling === "none") return "none";
+    /** @type {FileAccessLevel} */
+    let workspaceLevel = "write";
+    if (Array.isArray(workspace?.capabilities)) {
+        if (workspace.capabilities.includes("files:write")) {
+            workspaceLevel = "write";
+        } else if (workspace.capabilities.includes("files:read")) {
+            workspaceLevel = "read";
+        } else {
+            workspaceLevel = "none";
+        }
+    }
+    if (workspaceLevel === "none") return "none";
+    if (ceiling === "read" || workspaceLevel === "read") return "read";
+    return "write";
 }
 
 /**

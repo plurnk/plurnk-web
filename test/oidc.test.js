@@ -11,6 +11,7 @@ import {
     daemonPolicy,
     daemonSurfaces,
     formatPageTitle,
+    isFilesOnlyPolicy,
     isModuleDocument,
     mermaidUrl,
     notificationsUrl,
@@ -21,10 +22,12 @@ import {
     overviewSessionsLimit,
     parseDaemonPolicy,
     parseDaemonSurfaces,
+    policyFilesCeiling,
     recordDaemonPolicy,
     recordDaemonSurfaces,
     recordServiceVersion,
     resolveSurfaceHref,
+    resolveWorkspaceFileAccess,
     serviceVersion,
     webVersion,
 } from "../web/endpoints.js";
@@ -204,6 +207,46 @@ test("{§web-configuration} {§web-workspace-settings} endpoints resolve data-ac
     assert.deepEqual(daemonPolicy(), { projectRoot: "none", families: ["env", "personas"] });
     assert.equal(policies.length, 1, "identical policy handshakes deduplicate listener delivery");
     unsubPolicy();
+
+    // {§web-configuration} {§web-workspace-files} Optional capabilities parsing and workspace file access intersection.
+    const filesOnlyRwPolicy = parseDaemonPolicy({
+        projectRoot: "confined",
+        capabilities: { acp: false, files: "write" },
+        families: [],
+        familyScopes: {},
+    });
+    assert.deepEqual(filesOnlyRwPolicy, {
+        projectRoot: "confined",
+        capabilities: { acp: false, files: "write" },
+        families: [],
+    });
+    assert.equal(isFilesOnlyPolicy(filesOnlyRwPolicy), true);
+    assert.equal(policyFilesCeiling(filesOnlyRwPolicy), "write");
+    assert.equal(resolveWorkspaceFileAccess({ capabilities: ["files:read", "files:write"] }, filesOnlyRwPolicy), "write");
+    assert.equal(resolveWorkspaceFileAccess({ capabilities: ["files:read"] }, filesOnlyRwPolicy), "read");
+    assert.equal(resolveWorkspaceFileAccess({ capabilities: [] }, filesOnlyRwPolicy), "none");
+
+    const filesOnlyRoPolicy = parseDaemonPolicy({
+        projectRoot: "confined",
+        capabilities: { acp: false, files: "read" },
+        families: [],
+    });
+    assert.equal(policyFilesCeiling(filesOnlyRoPolicy), "read");
+    assert.equal(resolveWorkspaceFileAccess({ capabilities: ["files:read", "files:write"] }, filesOnlyRoPolicy), "read");
+    assert.equal(resolveWorkspaceFileAccess({}, filesOnlyRoPolicy), "read");
+
+    const filesNonePolicy = parseDaemonPolicy({
+        projectRoot: "none",
+        capabilities: { acp: false, files: "none" },
+        families: [],
+    });
+    assert.equal(resolveWorkspaceFileAccess({ capabilities: ["files:read", "files:write"] }, filesNonePolicy), "none");
+
+    const fullAuthPolicy = parseDaemonPolicy({ projectRoot: "unrestricted", families: ["members", "env"] });
+    assert.equal(isFilesOnlyPolicy(fullAuthPolicy), false);
+    assert.equal(policyFilesCeiling(fullAuthPolicy), null);
+    assert.equal(resolveWorkspaceFileAccess({}, fullAuthPolicy), "write");
+    assert.equal(resolveWorkspaceFileAccess(null, null), "write");
 });
 
 test("{§web-oidc} loopback unauthenticated fast path returns empty accessHeaders with zero network preflight", async (t) => {

@@ -1,6 +1,6 @@
 // {§web-page-shell} Quiet header storage badge shown strictly when storage is in pressure or exceeded state.
 import { $, the } from "on_the_money";
-import { onDaemonSurfaces } from "./endpoints.js";
+import { isFilesOnlyPolicy, onDaemonPolicy, onDaemonSurfaces } from "./endpoints.js";
 import { onOidcGrantChange } from "./oidc.js";
 import { formatStorageIndicator, onStorageSummary, storageSummary } from "./storage-format.js";
 
@@ -15,7 +15,7 @@ export default function initStorageIndicator(page) {
         const navList = $('header nav[aria-label="Main navigation"] > ul');
         if (!(navList instanceof HTMLUListElement)) return;
         const existing = $(navList, "[data-storage-indicator]");
-        if (page === "callback" || page === "error") {
+        if (page === "callback" || page === "error" || isFilesOnlyPolicy()) {
             existing?.remove();
             return;
         }
@@ -39,10 +39,12 @@ export default function initStorageIndicator(page) {
 
     sync();
     const offStorage = onStorageSummary((summary) => { sync(summary); });
+    const offPolicy = onDaemonPolicy(() => { sync(); });
     const offSurfaces = onDaemonSurfaces(() => { sync(); });
     const offGrant = onOidcGrantChange(() => { sync(); });
     return () => {
         offStorage();
+        offPolicy();
         offSurfaces();
         offGrant();
     };

@@ -3,7 +3,7 @@
 import { $, $$, on, the } from "on_the_money";
 import accessHeaders from "./access-headers.js";
 import { boundedFetch, readBodyBounded } from "./deadline.js";
-import { workspaceFileUrl } from "./endpoints.js";
+import { isFilesOnlyPolicy, workspaceFileUrl } from "./endpoints.js";
 import describeFailure from "./failure.js";
 import { buildFileTree, formatFileSize } from "./file-merge.js";
 import {
@@ -12,7 +12,7 @@ import {
     recoverFromUnauthorized,
     withAccessTokenQuery,
 } from "./oidc.js";
-import { mountWorkspaceFileEditor, parseRevision } from "./workspace-file-editor.js";
+import { isRasterImageFile, mountWorkspaceFileEditor, parseRevision } from "./workspace-file-editor.js";
 import { isRecord } from "./workspace-records.js";
 
 /** @typedef {import("./file-merge.js").WorkspaceFileEntry} WorkspaceFileEntry */
@@ -94,10 +94,15 @@ export function mountWorkspaceFilesPanel(panel, {
     const treeRoot = $(panel, "[data-files-tree]");
     const emptyFilesEl = $(panel, "[data-files-empty]");
     const uploadInput = $(panel, "input[data-files-upload-input]");
+    const uploadTrigger = $(panel, "button[data-files-upload-trigger]");
+    const newTrigger = $(panel, "button[data-files-new-trigger]");
     const newForm = $(panel, "form[data-files-new-form]");
     const moveForm = $(panel, "form[data-files-move-form]");
     const deleteConfirm = $(panel, "[data-files-delete-confirm]");
     const rulesDetails = $(panel, "details[data-members-rules]");
+
+    const isReadOnly = () => getContext().fileAccess === "read";
+    const hidesRulesDisclosure = () => isReadOnly() || isFilesOnlyPolicy();
 
     /** @param {string} path @param {string | null} [token] @returns {string} */
     function buildDownloadHref(path, token) {
@@ -143,12 +148,19 @@ export function mountWorkspaceFilesPanel(panel, {
     function syncViewMode() {
         const isHeadless = projectRootKind === "headless";
         const hasOpenEditor = editor.getOpenPath() !== null;
+        const readOnly = isReadOnly();
         panel.dataset.projectRootKind = projectRootKind;
         panel.dataset.filesView = hasOpenEditor ? "editor" : "browser";
+        if (readOnly) panel.dataset.filesReadOnly = "true";
+        else delete panel.dataset.filesReadOnly;
         if (headlessNotice instanceof HTMLElement) headlessNotice.hidden = !isHeadless;
         if (browserWrap instanceof HTMLElement) browserWrap.hidden = isHeadless || hasOpenEditor;
         if (editorView instanceof HTMLElement) editorView.hidden = isHeadless || !hasOpenEditor;
-        if (rulesDetails instanceof HTMLElement) rulesDetails.hidden = isHeadless || hasOpenEditor;
+        if (uploadTrigger instanceof HTMLButtonElement) uploadTrigger.hidden = readOnly;
+        if (newTrigger instanceof HTMLButtonElement) newTrigger.hidden = readOnly;
+        if (rulesDetails instanceof HTMLElement) {
+            rulesDetails.hidden = isHeadless || hasOpenEditor || hidesRulesDisclosure();
+        }
     }
 
     /** @param {string} relPath */
@@ -192,12 +204,15 @@ export function mountWorkspaceFilesPanel(panel, {
     function appendFileRow(container, file, displayName) {
         const row = $.clone(container, "#file-tree-row");
         if (!(row instanceof HTMLElement)) return;
+        const readOnly = isReadOnly();
+        const effectiveWritable = !readOnly && file.writable;
+        const previewable = file.editable || (readOnly && isRasterImageFile(file.path, file.mimetype));
         row.dataset.filePath = file.path;
         row.dataset.fileEditable = file.editable ? "true" : "false";
-        row.dataset.fileWritable = file.writable ? "true" : "false";
+        row.dataset.fileWritable = effectiveWritable ? "true" : "false";
         const openBtn = $(row, "button[data-file-open]");
         const staticName = $(row, "[data-file-static-name]");
-        if (file.editable) {
+        if (previewable) {
             if (openBtn instanceof HTMLButtonElement) {
                 openBtn.hidden = false;
                 openBtn.dataset.fileOpen = file.path;
@@ -216,25 +231,28 @@ export function mountWorkspaceFilesPanel(panel, {
         const moveBtn = $(row, "button[data-file-move]");
         if (moveBtn instanceof HTMLButtonElement) {
             moveBtn.dataset.fileMove = file.path;
-            moveBtn.hidden = !file.writable;
+            moveBtn.hidden = !effectiveWritable;
         }
         const untrackBtn = $(row, "button[data-file-untrack]");
         if (untrackBtn instanceof HTMLButtonElement) {
             untrackBtn.dataset.fileUntrack = file.path;
+            untrackBtn.hidden = readOnly;
         }
         const deleteBtn = $(row, "button[data-file-delete]");
         if (deleteBtn instanceof HTMLButtonElement) {
             deleteBtn.dataset.fileDelete = file.path;
-            deleteBtn.hidden = !file.writable;
+            deleteBtn.hidden = !effectiveWritable;
         }
-        const originLabel = !file.writable ? "read-only" : file.origin === "git" ? "git" : file.origin === "create" ? "created" : "member";
-        const originTitle = !file.writable
-            ? "Read-only file (workspace policy does not allow editing)"
-            : file.origin === "git"
-                ? "Tracked by Git"
-                : file.origin === "create"
-                    ? "Created in workspace"
-                    : "Matched by workspace member rule";
+        const originLabel = !effectiveWritable ? "read-only" : file.origin === "git" ? "git" : file.origin === "create" ? "created" : "member";
+        const originTitle = readOnly
+            ? "Read-only access"
+            : !file.writable
+                ? "Read-only file (workspace policy does not allow editing)"
+                : file.origin === "git"
+                    ? "Tracked by Git"
+                    : file.origin === "create"
+                        ? "Created in workspace"
+                        : "Matched by workspace member rule";
         the(row, {
             "file-name": displayName,
             "file-size": formatFileSize(file.sizeBytes),
@@ -259,14 +277,19 @@ export function mountWorkspaceFilesPanel(panel, {
                 dirEl.open = expandedDirs.has(node.path);
                 const dropZone = $(dirEl, "[data-dir-dropzone]");
                 if (dropZone instanceof HTMLElement) dropZone.dataset.dirDropzone = node.path;
+                const readOnly = isReadOnly();
+                const dirActions = $(dirEl, "[data-dir-actions]");
+                if (dirActions instanceof HTMLElement) dirActions.hidden = readOnly;
                 const uploadBtn = $(dirEl, "button[data-dir-upload]");
                 if (uploadBtn instanceof HTMLButtonElement) {
+                    uploadBtn.hidden = readOnly;
                     uploadBtn.dataset.dirUpload = node.path;
                     uploadBtn.setAttribute("aria-label", `Upload into ${node.path}`);
                     uploadBtn.title = `Upload into ${node.path}`;
                 }
                 const newBtn = $(dirEl, "button[data-dir-new]");
                 if (newBtn instanceof HTMLButtonElement) {
+                    newBtn.hidden = readOnly;
                     newBtn.dataset.dirNew = node.path;
                     newBtn.setAttribute("aria-label", `New file in ${node.path}`);
                     newBtn.title = `New file in ${node.path}`;
@@ -309,7 +332,9 @@ export function mountWorkspaceFilesPanel(panel, {
             the(emptyFilesEl, "files-empty-label",
                 needle !== ""
                     ? "No matching workspace files."
-                    : "No files in this workspace yet. Upload or create a file to begin.",
+                    : isReadOnly()
+                        ? "No files in this workspace."
+                        : "No files in this workspace yet. Upload or create a file to begin.",
             );
         }
         if (visible.length === 0) return;
@@ -333,7 +358,7 @@ export function mountWorkspaceFilesPanel(panel, {
      * @param {string} [targetPrefix]
      */
     async function uploadFiles(selectedFiles, targetPrefix = "") {
-        if (uploading) return;
+        if (uploading || isReadOnly()) return;
         const list = [...selectedFiles];
         if (list.length === 0) return;
         const cleanPrefix = targetPrefix.trim().replace(/^\/+|\/+$/gu, "");
@@ -484,7 +509,8 @@ export function mountWorkspaceFilesPanel(panel, {
             if (openInitial && pendingInitialFile !== "" && projectRootKind === "project") {
                 const target = pendingInitialFile;
                 pendingInitialFile = "";
-                await editor.openFile(target);
+                const entry = files.find((f) => f.path === target);
+                await editor.openFile(target, entry ? { mimetype: entry.mimetype } : undefined);
             }
         } catch (error) {
             if (seq !== refreshSeq || ctx.signal.aborted) return;
@@ -499,6 +525,7 @@ export function mountWorkspaceFilesPanel(panel, {
 
     /** @param {string} prefix */
     function openNewFileForm(prefix) {
+        if (isReadOnly()) return;
         hideInlineDialogs();
         if (newForm instanceof HTMLFormElement) {
             newForm.hidden = false;
@@ -534,6 +561,7 @@ export function mountWorkspaceFilesPanel(panel, {
             void refreshList(false);
         }),
         on(panel, "click", "[data-files-upload-trigger]", () => {
+            if (isReadOnly()) return;
             pendingUploadPrefix = "";
             if (uploadInput instanceof HTMLInputElement) {
                 uploadInput.value = "";
@@ -543,7 +571,7 @@ export function mountWorkspaceFilesPanel(panel, {
         on(panel, "click", "[data-dir-upload]", (event, btn) => {
             event.preventDefault();
             event.stopPropagation();
-            if (!(btn instanceof HTMLButtonElement)) return;
+            if (isReadOnly() || !(btn instanceof HTMLButtonElement)) return;
             pendingUploadPrefix = btn.dataset.dirUpload ?? "";
             if (uploadInput instanceof HTMLInputElement) {
                 uploadInput.value = "";
@@ -553,10 +581,11 @@ export function mountWorkspaceFilesPanel(panel, {
         on(panel, "click", "[data-dir-new]", (event, btn) => {
             event.preventDefault();
             event.stopPropagation();
-            if (!(btn instanceof HTMLButtonElement)) return;
+            if (isReadOnly() || !(btn instanceof HTMLButtonElement)) return;
             openNewFileForm(btn.dataset.dirNew ?? "");
         }),
         on(panel, "change", "input[data-files-upload-input]", (_event, input) => {
+            if (isReadOnly()) return;
             if (input instanceof HTMLInputElement && input.files && input.files.length > 0) {
                 const prefix = pendingUploadPrefix;
                 pendingUploadPrefix = "";
@@ -564,16 +593,19 @@ export function mountWorkspaceFilesPanel(panel, {
             }
         }),
         on(panel, "dragover", "[data-dir-dropzone]", (event, zone) => {
+            if (isReadOnly()) return;
             event.preventDefault();
             event.stopPropagation();
             if (browserWrap instanceof HTMLElement) delete browserWrap.dataset.dropActive;
             if (zone instanceof HTMLElement) zone.dataset.dropActive = "true";
         }),
         on(panel, "dragleave", "[data-dir-dropzone]", (event, zone) => {
+            if (isReadOnly()) return;
             event.stopPropagation();
             if (zone instanceof HTMLElement) delete zone.dataset.dropActive;
         }),
         on(panel, "drop", "[data-dir-dropzone]", (event, zone) => {
+            if (isReadOnly()) return;
             event.preventDefault();
             event.stopPropagation();
             if (browserWrap instanceof HTMLElement) delete browserWrap.dataset.dropActive;
@@ -584,13 +616,16 @@ export function mountWorkspaceFilesPanel(panel, {
             }
         }),
         on(panel, "dragover", "[data-files-dropzone]", (event, zone) => {
+            if (isReadOnly()) return;
             event.preventDefault();
             if (zone instanceof HTMLElement) zone.dataset.dropActive = "true";
         }),
         on(panel, "dragleave", "[data-files-dropzone]", (_event, zone) => {
+            if (isReadOnly()) return;
             if (zone instanceof HTMLElement) delete zone.dataset.dropActive;
         }),
         on(panel, "drop", "[data-files-dropzone]", (event, zone) => {
+            if (isReadOnly()) return;
             event.preventDefault();
             if (zone instanceof HTMLElement) delete zone.dataset.dropActive;
             if (event instanceof DragEvent && event.dataTransfer?.files && event.dataTransfer.files.length > 0) {
@@ -632,10 +667,13 @@ export function mountWorkspaceFilesPanel(panel, {
         on(panel, "click", "[data-file-open]", (_event, btn) => {
             if (!(btn instanceof HTMLButtonElement)) return;
             const path = btn.dataset.fileOpen;
-            if (path) void editor.openFile(path);
+            if (path) {
+                const entry = files.find((f) => f.path === path);
+                void editor.openFile(path, entry ? { mimetype: entry.mimetype } : undefined);
+            }
         }),
         on(panel, "click", "[data-file-move]", (_event, btn) => {
-            if (!(btn instanceof HTMLButtonElement)) return;
+            if (isReadOnly() || !(btn instanceof HTMLButtonElement)) return;
             const from = btn.dataset.fileMove ?? "";
             const entry = files.find((f) => f.path === from);
             if (!from || !entry) return;
@@ -677,7 +715,7 @@ export function mountWorkspaceFilesPanel(panel, {
             });
         }),
         on(panel, "click", "[data-file-untrack]", (_event, btn) => {
-            if (!(btn instanceof HTMLButtonElement)) return;
+            if (isReadOnly() || !(btn instanceof HTMLButtonElement)) return;
             const path = btn.dataset.fileUntrack ?? "";
             if (!path) return;
             void runMutation(async () => {
@@ -689,7 +727,7 @@ export function mountWorkspaceFilesPanel(panel, {
             });
         }),
         on(panel, "click", "[data-file-delete]", (_event, btn) => {
-            if (!(btn instanceof HTMLButtonElement)) return;
+            if (isReadOnly() || !(btn instanceof HTMLButtonElement)) return;
             const path = btn.dataset.fileDelete ?? "";
             const entry = files.find((f) => f.path === path);
             if (!path || !entry) return;
@@ -740,7 +778,8 @@ export function mountWorkspaceFilesPanel(panel, {
                 pendingInitialFile = path;
                 return;
             }
-            void editor.openFile(path);
+            const entry = files.find((f) => f.path === path);
+            void editor.openFile(path, entry ? { mimetype: entry.mimetype } : undefined);
         },
         closeFile() {
             pendingInitialFile = "";
@@ -753,9 +792,10 @@ export function mountWorkspaceFilesPanel(panel, {
             if (!isRecord(raw)) return;
             const paths = Array.isArray(raw.paths) ? raw.paths.filter((p) => typeof p === "string") : [];
             const source = typeof raw.source === "string" ? raw.source : "client";
+            const actor = typeof raw.actor === "string" && raw.actor.trim() !== "" ? raw.actor.trim() : null;
             const openPath = editor.getOpenPath();
             if (openPath !== null && paths.includes(openPath)) {
-                void editor.reconcileOpenFile(source);
+                void editor.reconcileOpenFile(source, actor);
             }
             if (openPath === null) {
                 void refreshList(false);

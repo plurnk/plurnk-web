@@ -21,6 +21,7 @@ const UNIT_FILES = [
     "test/session-status.test.js",
     "test/watch-store.test.js",
     "test/file-merge.test.js",
+    "test/capability-files.test.js",
     "test/schedule-panel.test.js",
     "test/reading-slate.test.js",
     "test/history-pages.test.js",

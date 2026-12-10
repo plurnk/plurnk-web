@@ -93,3 +93,22 @@
         <div data-settings-subsystems></div>
     </section>
 </template>
+<template id="files-only-workspace-host">
+    <section id="workspace-settings" data-files-only-surface="true" data-active-section="members" aria-label="Files" data-bind="aria-busy:ws-settings-loading">
+        <nav aria-label="Configuration scope" data-service-scope-bar data-active-scope="workspace" hidden>
+            <div data-scope-segment="workspace" data-scope-active="true">
+                <a href="/" data-scope-link="workspace" aria-current="true" title="Current workspace"><span aria-hidden="true" data-text="scope-workspace-glyph">🗂️</span> <span data-text="scope-workspace-label"></span></a>
+                <select data-scope-workspace-select aria-label="Switch workspace"></select>
+            </div>
+        </nav>
+        <aside data-settings-feedback data-feedback-level="idle" role="status" aria-live="polite" hidden>
+            <span data-feedback-glyph aria-hidden="true"></span>
+            <div data-feedback-body>
+                <p data-text="ws-settings-message"></p>
+                <p data-text="ws-settings-recovery"></p>
+            </div>
+            <button type="button" data-feedback-dismiss aria-label="Dismiss message" title="Dismiss">✕</button>
+        </aside>
+        <div data-settings-subsystems></div>
+    </section>
+</template>

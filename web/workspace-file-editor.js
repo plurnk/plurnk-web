@@ -1,6 +1,10 @@
 // {§web-workspace-files} Collaborative UTF-8/Markdown file editor, live preview, and 3-way merge controller.
 
 import { $, $$, on, the } from "on_the_money";
+import accessHeaders from "./access-headers.js";
+import highlightCode, { codeLanguage } from "./code-highlight.js";
+import { boundedFetch, readBodyBounded } from "./deadline.js";
+import { workspaceFileUrl } from "./endpoints.js";
 import describeFailure from "./failure.js";
 import {
     isMarkdownFile,
@@ -9,6 +13,13 @@ import {
     mergeThreeWay,
     offsetToLineColumn,
 } from "./file-merge.js";
+import {
+    SAFE_RASTER_IMAGE_MIMES,
+    bytesToBase64,
+    detectRasterMime,
+    rasterMimeForFilename,
+} from "./inline-images.js";
+import { recoverFromUnauthorized } from "./oidc.js";
 import { isRecord } from "./workspace-records.js";
 
 /** @typedef {import("./workspace-records.js").WorkspaceSettingsContext} WorkspaceSettingsContext */
@@ -19,6 +30,7 @@ import { isRecord } from "./workspace-records.js";
  *   readonly theirsText: string,
  *   readonly theirsRevision: FileRevision,
  *   readonly source: string,
+ *   readonly actor: string | null,
  *   readonly conflictCount: number,
  *   readonly markedText: string,
  *   readonly diffText: string,
@@ -26,6 +38,8 @@ import { isRecord } from "./workspace-records.js";
  */
 
 const PREVIEW_DEBOUNCE_MS = 120;
+const IMAGE_FETCH_TIMEOUT_MS = 20_000;
+const IMAGE_ERROR_BODY_TIMEOUT_MS = 5_000;
 
 /** @param {FileRevision} a @param {FileRevision} b @returns {boolean} */
 export function revisionsEqual(a, b) {
@@ -41,11 +55,30 @@ export function parseRevision(raw) {
     return { hash, fingerprint: raw.fingerprint };
 }
 
-/** @param {string} source @returns {string} */
-export function formatSourceLabel(source) {
+/** @param {string | null | undefined} actor @returns {string} */
+function sanitizeActorText(actor) {
+    return typeof actor === "string" ? actor.replace(/[\p{Cc}\p{Cf}]+/gu, " ").trim() : "";
+}
+
+/** @param {string} source @param {string | null} [actor] @returns {string} */
+export function formatSourceLabel(source, actor = null) {
+    const cleanActor = sanitizeActorText(actor);
+    if (cleanActor !== "") return cleanActor;
     if (source === "model") return "the model";
     if (source === "external") return "an external edit";
     return "another collaborator";
+}
+
+/**
+ * {§web-workspace-files} {§web-inline-images} True when a workspace file is one of the 4 verified safe raster image formats.
+ * @param {string} path
+ * @param {string} [mimetype]
+ * @returns {boolean}
+ */
+export function isRasterImageFile(path, mimetype = "") {
+    const essence = mimetype.split(";", 1)[0].trim().toLowerCase();
+    if (SAFE_RASTER_IMAGE_MIMES.has(essence)) return true;
+    return rasterMimeForFilename(path) !== null;
 }
 
 /** @param {unknown} error @returns {{ readonly status: number, readonly currentRevision: FileRevision | null } | null} */
@@ -92,6 +125,8 @@ export function mountWorkspaceFileEditor(panel, {
     /** @type {string | null} */
     let openPath = null;
     let openMimetype = "text/plain";
+    /** @type {"markdown" | "prose" | "code" | "image"} */
+    let openKind = "prose";
     let openWritable = true;
     let baseText = "";
     /** @type {FileRevision | null} */
@@ -104,6 +139,8 @@ export function mountWorkspaceFileEditor(panel, {
     let saving = false;
     let syncInFlight = false;
     let pendingSyncSource = "";
+    /** @type {string | null} */
+    let pendingSyncActor = null;
 
     /** @type {ReturnType<typeof setTimeout> | null} */
     let previewTimer = null;
@@ -124,11 +161,13 @@ export function mountWorkspaceFileEditor(panel, {
     const editorRevertBtn = $(panel, "button[data-file-revert]");
     const editorDownloadLink = $(panel, "a[data-file-editor-download]");
     const editorDirtyBadge = $(panel, "[data-file-dirty-badge]");
+    const editorReadOnlyBadge = $(panel, "[data-file-readonly-badge]");
     const conflictBanner = $(panel, "[data-file-conflict-banner]");
     const conflictDiffPre = $(panel, "[data-file-conflict-diff]");
     const modeControls = $(panel, "[data-editor-mode-controls]");
 
-    const isDirty = () => openPath !== null && draftText !== baseText;
+    const isReadOnlyMode = () => getContext().fileAccess === "read";
+    const isDirty = () => !isReadOnlyMode() && openKind !== "image" && openPath !== null && draftText !== baseText;
 
     function confirmDiscardIfDirty() {
         if (!isDirty()) return true;
@@ -155,32 +194,44 @@ export function mountWorkspaceFileEditor(panel, {
         }
         conflictBanner.hidden = false;
         const plural = conflict.conflictCount === 1 ? "conflict" : "conflicts";
-        the(conflictBanner, "editor-conflict-message",
-            `Updated by ${formatSourceLabel(conflict.source)} with ${conflict.conflictCount} overlapping ${plural}. Choose how to reconcile without losing your draft.`,
-        );
+        const cleanActor = sanitizeActorText(conflict.actor);
+        const bannerText = cleanActor !== ""
+            ? `Conflict with ${cleanActor}'s edit (${conflict.conflictCount} overlapping ${plural}). Choose how to reconcile without losing your draft.`
+            : `Updated by ${formatSourceLabel(conflict.source)} with ${conflict.conflictCount} overlapping ${plural}. Choose how to reconcile without losing your draft.`;
+        the(conflictBanner, "editor-conflict-message", bannerText);
     }
 
     function syncEditorControls() {
         if (openPath === null) return;
-        const markdownCapable = isMarkdownFile(openPath, openMimetype);
-        const prose = isProseFile(openPath, openMimetype);
+        const readOnly = isReadOnlyMode();
+        const isImage = openKind === "image";
+        const previewOnly = readOnly || isImage;
+        const canEdit = !previewOnly && openWritable;
+        const markdownCapable = !isImage && isMarkdownFile(openPath, openMimetype);
+        const prose = !isImage && isProseFile(openPath, openMimetype);
         const dirty = isDirty();
         the(panel, {
             "editor-path": openPath,
             "editor-dirty": dirty ? "Unsaved changes" : "",
         });
+        if (editorReadOnlyBadge instanceof HTMLElement) {
+            editorReadOnlyBadge.hidden = !readOnly;
+        }
         if (editorDirtyBadge instanceof HTMLElement) {
-            editorDirtyBadge.hidden = !dirty;
+            editorDirtyBadge.hidden = previewOnly || !dirty;
         }
         if (editorTextarea instanceof HTMLTextAreaElement) {
-            editorTextarea.readOnly = !openWritable;
+            editorTextarea.hidden = previewOnly;
+            editorTextarea.readOnly = !canEdit;
             editorTextarea.spellcheck = prose;
         }
         if (editorSaveBtn instanceof HTMLButtonElement) {
-            editorSaveBtn.disabled = saving || !openWritable || (!dirty && baseRevision !== null);
+            editorSaveBtn.hidden = previewOnly;
+            editorSaveBtn.disabled = saving || !canEdit || (!dirty && baseRevision !== null);
         }
         if (editorRevertBtn instanceof HTMLButtonElement) {
-            editorRevertBtn.disabled = saving || !openWritable || !dirty;
+            editorRevertBtn.hidden = previewOnly;
+            editorRevertBtn.disabled = saving || !canEdit || !dirty;
         }
         if (editorDownloadLink instanceof HTMLAnchorElement) {
             editorDownloadLink.dataset.downloadPath = openPath;
@@ -188,11 +239,17 @@ export function mountWorkspaceFileEditor(panel, {
             editorDownloadLink.download = openPath.split("/").pop() || "file";
         }
         if (modeControls instanceof HTMLElement) {
-            modeControls.hidden = !markdownCapable;
+            modeControls.hidden = previewOnly || !markdownCapable;
+        }
+        if (editorPreview instanceof HTMLElement) {
+            editorPreview.setAttribute(
+                "aria-label",
+                isImage ? "Image preview" : markdownCapable ? "Markdown preview" : "File preview",
+            );
         }
         if (editorSurface instanceof HTMLElement) {
-            editorSurface.dataset.editorKind = markdownCapable ? "markdown" : prose ? "prose" : "code";
-            editorSurface.dataset.editorMode = markdownCapable ? editorMode : "edit";
+            editorSurface.dataset.editorKind = openKind;
+            editorSurface.dataset.editorMode = previewOnly ? "preview" : (markdownCapable ? editorMode : "edit");
         }
         for (const btn of $$(panel, "button[data-editor-mode-btn]")) {
             if (!(btn instanceof HTMLButtonElement)) continue;
@@ -202,17 +259,40 @@ export function mountWorkspaceFileEditor(panel, {
         syncConflictBanner();
     }
 
+    function renderCodeOrTextPreview() {
+        if (openPath === null || !(editorPreview instanceof HTMLElement)) return;
+        editorPreview.replaceChildren();
+        const pre = $.clone(editorPreview, "#file-code-preview");
+        const code = pre ? $(pre, "code") : null;
+        if (!(code instanceof HTMLElement)) return;
+        code.textContent = draftText;
+        const leaf = openPath.split("/").pop() ?? openPath;
+        const dot = leaf.lastIndexOf(".");
+        const ext = dot > 0 ? leaf.slice(dot + 1) : "";
+        const lang = codeLanguage(ext);
+        if (lang !== null) {
+            code.dataset.codeLang = lang;
+            void highlightCode(editorPreview).catch(() => {});
+        }
+    }
+
     function scheduleMarkdownPreview() {
         if (previewTimer !== null) {
             clearTimeout(previewTimer);
             previewTimer = null;
         }
-        if (openPath === null || !isMarkdownFile(openPath, openMimetype)) return;
-        if (editorMode === "edit") return;
-        previewTimer = setTimeout(() => {
-            previewTimer = null;
-            void renderMarkdownPreview();
-        }, PREVIEW_DEBOUNCE_MS);
+        if (openPath === null || openKind === "image") return;
+        if (isMarkdownFile(openPath, openMimetype)) {
+            if (!isReadOnlyMode() && editorMode === "edit") return;
+            previewTimer = setTimeout(() => {
+                previewTimer = null;
+                void renderMarkdownPreview();
+            }, PREVIEW_DEBOUNCE_MS);
+            return;
+        }
+        if (isReadOnlyMode()) {
+            renderCodeOrTextPreview();
+        }
     }
 
     async function renderMarkdownPreview() {
@@ -234,14 +314,110 @@ export function mountWorkspaceFileEditor(panel, {
     }
 
     /**
-     * @param {string} path
-     * @param {{ readonly force?: boolean }} [opts]
+     * {§web-workspace-files} {§web-inline-images} Fetch and verify a raster image file for read-only preview.
+     * @param {string} cleanPath
+     * @param {number} seq
      */
-    async function openFile(path, { force = false } = {}) {
+    async function loadImagePreview(cleanPath, seq) {
+        const { workspaceId, signal } = getContext();
+        const url = workspaceFileUrl(workspaceId, cleanPath);
+        const sendGet = async () => {
+            const headers = await accessHeaders(signal);
+            return await boundedFetch(url, {
+                method: "GET",
+                credentials: "same-origin",
+                redirect: "error",
+                headers,
+            }, {
+                signals: [signal],
+                openTimeoutMs: IMAGE_FETCH_TIMEOUT_MS,
+            });
+        };
+        let fetched = await sendGet();
+        if (fetched.response.status === 401 && !signal.aborted) {
+            fetched.cleanup();
+            const rec = await recoverFromUnauthorized({ signal, redirectOnDiscovery: false });
+            if (rec.status === "refreshed") {
+                fetched = await sendGet();
+            } else {
+                throw Object.assign(new Error("Sign-in required to preview this file."), { status: 401 });
+            }
+        }
+        const { response } = fetched;
+        /** @type {Uint8Array} */
+        let bytes;
+        try {
+            if (!response.ok) {
+                let detail = `Failed to load ${cleanPath} (${response.status}).`;
+                let recovery = "";
+                try {
+                    const body = await readBodyBounded(() => response.json(), {
+                        timeoutMs: IMAGE_ERROR_BODY_TIMEOUT_MS,
+                        signals: [signal],
+                    });
+                    if (isRecord(body)) {
+                        if (typeof body.detail === "string" && body.detail !== "") detail = body.detail;
+                        if (typeof body.recovery === "string") recovery = body.recovery;
+                    }
+                } catch {
+                    // Keep status summary when error response is not JSON.
+                }
+                throw Object.assign(new Error(detail), { status: response.status, recovery });
+            }
+            const buf = await readBodyBounded(() => response.arrayBuffer(), {
+                timeoutMs: IMAGE_FETCH_TIMEOUT_MS,
+                signals: [signal],
+            });
+            bytes = new Uint8Array(buf);
+        } finally {
+            fetched.cleanup();
+        }
+        if (seq !== openSeq || signal.aborted) return;
+        const detectedMime = detectRasterMime(bytes);
+        if (detectedMime === null) {
+            throw new Error(`Unsupported or invalid raster image: ${cleanPath}.`);
+        }
+        const dataUrl = `data:${detectedMime};base64,${bytesToBase64(bytes)}`;
+        openPath = cleanPath;
+        openMimetype = detectedMime;
+        openKind = "image";
+        openWritable = false;
+        baseText = "";
+        baseRevision = null;
+        draftText = "";
+        conflict = null;
+        editorMode = "preview";
+        syncViewMode();
+        syncEditorControls();
+        if (editorPreview instanceof HTMLElement) {
+            editorPreview.replaceChildren();
+            const figure = $.clone(editorPreview, "#file-image-preview");
+            const img = figure ? $(figure, "img") : null;
+            if (img instanceof HTMLImageElement) {
+                img.alt = cleanPath;
+                img.src = dataUrl;
+                try {
+                    await img.decode();
+                } catch {
+                    if (seq === openSeq && editorPreview.isConnected) {
+                        editorPreview.textContent = `Unable to decode image ${cleanPath}.`;
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * @param {string} path
+     * @param {{ readonly force?: boolean, readonly mimetype?: string }} [opts]
+     */
+    async function openFile(path, { force = false, mimetype = "" } = {}) {
         const cleanPath = path.trim().replace(/^\/+/u, "");
         if (!cleanPath) return;
         if (openPath === cleanPath && !force) {
-            if (editorTextarea instanceof HTMLTextAreaElement) editorTextarea.focus();
+            if (!isReadOnlyMode() && openKind !== "image" && editorTextarea instanceof HTMLTextAreaElement) {
+                editorTextarea.focus();
+            }
             return;
         }
         if (openPath !== null && openPath !== cleanPath && isDirty() && !force) {
@@ -251,6 +427,13 @@ export function mountWorkspaceFileEditor(panel, {
         hideInlineDialogs();
         const seq = ++openSeq;
         try {
+            if (isReadOnlyMode() && isRasterImageFile(cleanPath, mimetype)) {
+                await loadImagePreview(cleanPath, seq);
+                if (seq !== openSeq || getContext().signal.aborted) return;
+                setSyncStatus("");
+                onFileChange?.(openPath);
+                return;
+            }
             const raw = await invoke("workspace.files.read", { path: cleanPath });
             if (seq !== openSeq || getContext().signal.aborted) return;
             if (!isRecord(raw) || typeof raw.content !== "string") {
@@ -259,12 +442,15 @@ export function mountWorkspaceFileEditor(panel, {
             const rev = parseRevision(raw.revision);
             openPath = typeof raw.path === "string" ? raw.path : cleanPath;
             openMimetype = typeof raw.mimetype === "string" ? raw.mimetype : "text/plain";
-            openWritable = raw.writable !== false;
+            openWritable = !isReadOnlyMode() && raw.writable !== false;
+            const markdown = isMarkdownFile(openPath, openMimetype);
+            const prose = isProseFile(openPath, openMimetype);
+            openKind = markdown ? "markdown" : prose ? "prose" : "code";
             baseText = raw.content;
             baseRevision = rev;
             draftText = raw.content;
             conflict = null;
-            editorMode = isMarkdownFile(openPath, openMimetype) ? "split" : "edit";
+            editorMode = isReadOnlyMode() ? "preview" : (markdown ? "split" : "edit");
             if (editorTextarea instanceof HTMLTextAreaElement) {
                 editorTextarea.value = draftText;
             }
@@ -272,10 +458,12 @@ export function mountWorkspaceFileEditor(panel, {
             syncViewMode();
             syncEditorControls();
             onFileChange?.(openPath);
-            if (isMarkdownFile(openPath, openMimetype)) {
+            if (markdown) {
                 void renderMarkdownPreview();
+            } else if (isReadOnlyMode()) {
+                renderCodeOrTextPreview();
             }
-            if (editorTextarea instanceof HTMLTextAreaElement) {
+            if (!isReadOnlyMode() && editorTextarea instanceof HTMLTextAreaElement) {
                 editorTextarea.focus();
             }
         } catch (error) {
@@ -293,6 +481,7 @@ export function mountWorkspaceFileEditor(panel, {
         }
         openSeq += 1;
         openPath = null;
+        openKind = "prose";
         baseText = "";
         baseRevision = null;
         draftText = "";
@@ -306,19 +495,31 @@ export function mountWorkspaceFileEditor(panel, {
     /**
      * Reconcile the open editor against the latest saved revision on the daemon using `node-diff3`.
      * @param {string} source
+     * @param {string | null} [actor]
      */
-    async function reconcileOpenFile(source) {
+    async function reconcileOpenFile(source, actor = null) {
         if (openPath === null) return;
         if (saving || syncInFlight) {
             pendingSyncSource = source;
+            pendingSyncActor = actor;
             return;
         }
         syncInFlight = true;
         const targetPath = openPath;
+        const targetOpenSeq = openSeq;
         try {
+            if (openKind === "image") {
+                await loadImagePreview(targetPath, targetOpenSeq);
+                if (getContext().signal.aborted || openPath !== targetPath) return;
+                setSyncStatus(`Updated by ${formatSourceLabel(source, actor)}.`);
+                return;
+            }
             const raw = await invoke("workspace.files.read", { path: targetPath });
             if (getContext().signal.aborted || openPath !== targetPath || saving) {
-                if (saving) pendingSyncSource = source;
+                if (saving) {
+                    pendingSyncSource = source;
+                    pendingSyncActor = actor;
+                }
                 return;
             }
             if (!isRecord(raw) || typeof raw.content !== "string") return;
@@ -330,8 +531,8 @@ export function mountWorkspaceFileEditor(panel, {
                 return;
             }
 
-            if (draftText === baseText) {
-                const prevPos = editorTextarea instanceof HTMLTextAreaElement
+            if (isReadOnlyMode() || draftText === baseText) {
+                const prevPos = !isReadOnlyMode() && editorTextarea instanceof HTMLTextAreaElement
                     ? offsetToLineColumn(draftText, editorTextarea.selectionStart)
                     : { line: 0, column: 0 };
                 baseText = latestText;
@@ -341,17 +542,25 @@ export function mountWorkspaceFileEditor(panel, {
                 if (editorTextarea instanceof HTMLTextAreaElement) {
                     const prevScroll = editorTextarea.scrollTop;
                     editorTextarea.value = latestText;
-                    const nextOff = lineColumnToOffset(latestText, prevPos.line, prevPos.column);
-                    editorTextarea.setSelectionRange(nextOff, nextOff);
-                    editorTextarea.scrollTop = prevScroll;
+                    if (!isReadOnlyMode()) {
+                        const nextOff = lineColumnToOffset(latestText, prevPos.line, prevPos.column);
+                        editorTextarea.setSelectionRange(nextOff, nextOff);
+                        editorTextarea.scrollTop = prevScroll;
+                    }
                 }
-                setSyncStatus(`Updated by ${formatSourceLabel(source)}.`);
+                setSyncStatus(`Updated by ${formatSourceLabel(source, actor)}.`);
                 syncEditorControls();
                 scheduleMarkdownPreview();
                 return;
             }
 
-            const merged = mergeThreeWay(baseText, draftText, latestText);
+            const cleanActor = sanitizeActorText(actor);
+            const merged = mergeThreeWay(
+                baseText,
+                draftText,
+                latestText,
+                cleanActor !== "" ? { theirsLabel: cleanActor } : undefined,
+            );
             if (merged.kind === "clean") {
                 const prevPos = editorTextarea instanceof HTMLTextAreaElement
                     ? offsetToLineColumn(draftText, editorTextarea.selectionStart)
@@ -368,7 +577,7 @@ export function mountWorkspaceFileEditor(panel, {
                     editorTextarea.setSelectionRange(nextOff, nextOff);
                     editorTextarea.scrollTop = prevScroll;
                 }
-                setSyncStatus(`Merged updates from ${formatSourceLabel(source)} — review and Save.`);
+                setSyncStatus(`Merged updates from ${formatSourceLabel(source, actor)} — review and Save.`);
                 syncEditorControls();
                 scheduleMarkdownPreview();
             } else {
@@ -376,11 +585,14 @@ export function mountWorkspaceFileEditor(panel, {
                     theirsText: latestText,
                     theirsRevision: latestRevision,
                     source,
+                    actor: cleanActor !== "" ? cleanActor : null,
                     conflictCount: merged.conflictCount,
                     markedText: merged.markedText,
                     diffText: merged.diffText,
                 };
-                setSyncStatus(`Conflict with changes from ${formatSourceLabel(source)} — resolve above before saving.`);
+                setSyncStatus(cleanActor !== ""
+                    ? `Conflict with ${cleanActor}'s edit — resolve above before saving.`
+                    : `Conflict with changes from ${formatSourceLabel(source)} — resolve above before saving.`);
                 syncEditorControls();
             }
         } catch (error) {
@@ -397,7 +609,9 @@ export function mountWorkspaceFileEditor(panel, {
                         : 0;
             if (problemStatus === 404) {
                 baseRevision = null;
-                setSyncStatus(`File was removed or untracked by ${formatSourceLabel(source)}. Save to recreate it.`);
+                setSyncStatus(isReadOnlyMode()
+                    ? `File was removed or untracked by ${formatSourceLabel(source, actor)}.`
+                    : `File was removed or untracked by ${formatSourceLabel(source, actor)}. Save to recreate it.`);
                 syncEditorControls();
                 return;
             }
@@ -408,15 +622,17 @@ export function mountWorkspaceFileEditor(panel, {
             syncInFlight = false;
             if (pendingSyncSource !== "") {
                 const nextSource = pendingSyncSource;
+                const nextActor = pendingSyncActor;
                 pendingSyncSource = "";
-                void reconcileOpenFile(nextSource);
+                pendingSyncActor = null;
+                void reconcileOpenFile(nextSource, nextActor);
             }
         }
     }
 
     /** @param {{ readonly overrideExpectedRevision?: FileRevision | null }} [opts] */
     async function saveOpenFile({ overrideExpectedRevision } = {}) {
-        if (openPath === null || saving || !openWritable) return;
+        if (openPath === null || saving || !openWritable || isReadOnlyMode() || openKind === "image") return;
         saving = true;
         syncEditorControls();
         const targetPath = openPath;
@@ -445,6 +661,7 @@ export function mountWorkspaceFileEditor(panel, {
             if (revConflict !== null) {
                 saving = false;
                 pendingSyncSource = "";
+                pendingSyncActor = null;
                 syncEditorControls();
                 await reconcileOpenFile("client");
                 return;
@@ -456,8 +673,10 @@ export function mountWorkspaceFileEditor(panel, {
             syncEditorControls();
             if (pendingSyncSource !== "") {
                 const nextSource = pendingSyncSource;
+                const nextActor = pendingSyncActor;
                 pendingSyncSource = "";
-                void reconcileOpenFile(nextSource);
+                pendingSyncActor = null;
+                void reconcileOpenFile(nextSource, nextActor);
             }
         }
     }

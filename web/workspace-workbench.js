@@ -2,14 +2,15 @@ import { $, $$, on, the } from "on_the_money";
 import { directoryPath, parseDirectory, parseSessionHash, scopeTargetHref, settingsPath } from "../src/directory-addresses.js";
 import card, { nameCard } from "./card.js";
 import { createCompanionPane, isCompanionViewportWide, parseCompanionQuery } from "./companion-pane.js";
-import { formatPageTitle } from "./endpoints.js";
+import { daemonPolicy, formatPageTitle, isFilesOnlyPolicy, resolveWorkspaceFileAccess } from "./endpoints.js";
 import renderInPageError from "./error-view.js";
 import describeFailure from "./failure.js";
 import managementAction from "./management-action.js";
 import { hasActiveOidcGrant, onOidcGrantChange } from "./oidc.js";
 import { isPageDeparture, onPageSuspend } from "./page-lifetime.js";
 import { subscribeWorkspaceNotifications } from "./workspace-notifications.js";
-import { parseWorkspaceList } from "./workspace-records.js";
+import { parseWorkspaceList, renderScopeBarDom } from "./workspace-records.js";
+import { createWorkspaceSettingsController, dispatchSettingsNotification } from "./workspace-settings.js";
 import {
     applyWorkbenchNotification,
     computeOrderedUnarchived,
@@ -88,6 +89,8 @@ export default async function observeWorkspaceWorkbench(tabs) {
     let workspaceMarker = readWorkspaceMarker();
     /** @type {boolean | null} */
     let hasProjectRoot = workspaceMarker.icon === "🗂️" ? true : null;
+    /** @type {import("./endpoints.js").FileAccessLevel} */
+    let workspaceFileAccess = "write";
     /** @type {string | null} */
     let projectLabel = $(initialMain, "#session-folder")?.getAttribute("data-project-label")
         || (workspaceMarker.icon === "🗂️" ? currentWorkspaceName : null);
@@ -241,6 +244,7 @@ export default async function observeWorkspaceWorkbench(tabs) {
         getWorkspaceName: () => currentWorkspaceName,
         getSelectedSessionName: () => selectedSessionName,
         getHasProjectRoot: () => hasProjectRoot,
+        getFileAccess: () => workspaceFileAccess,
         onStateChange(open) {
             const toggleBtn = $("#header-companion");
             if (toggleBtn instanceof HTMLElement) {
@@ -259,7 +263,7 @@ export default async function observeWorkspaceWorkbench(tabs) {
 
     // {§web-companion-pane} Single right-hand header toggle (`◫`) opens/closes the Companion Pane (Files on rooted workspaces, Workspace on folderless).
     on(document.body, "click", "[data-companion-toggle]", () => {
-        if (!isCompanionViewportWide() || workspaceId <= 0) return;
+        if (isFilesOnlyPolicy() || !isCompanionViewportWide() || workspaceId <= 0) return;
         if (companion.isOpen()) {
             companion.close({ updateHistory: "push" });
             return;
@@ -272,6 +276,7 @@ export default async function observeWorkspaceWorkbench(tabs) {
     /** @param {string} selector @param {string} section */
     const dockOnWideClick = (selector, section) => {
         on(document.body, "click", selector, (event, link) => {
+            if (isFilesOnlyPolicy()) return;
             if (!(link instanceof HTMLAnchorElement)) return;
             if (event instanceof MouseEvent && (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)) return;
             if (!isCompanionViewportWide() || workspaceId <= 0) return;
@@ -289,6 +294,7 @@ export default async function observeWorkspaceWorkbench(tabs) {
 
     // {§web-companion-pane} Clicking a workspace file or companion deep link inside chat opens it in the docked pane on >= 64rem.
     on(document.body, "click", "#session-conversation a[href]", (event, link) => {
+        if (isFilesOnlyPolicy()) return;
         if (!(link instanceof HTMLAnchorElement)) return;
         if (event instanceof MouseEvent && (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)) return;
         if (!isCompanionViewportWide() || workspaceId <= 0) return;
@@ -619,6 +625,7 @@ export default async function observeWorkspaceWorkbench(tabs) {
     }
 
     on.target(window, "hashchange", () => {
+        if (isFilesOnlyPolicy()) return;
         const hashSession = parseSessionHash(location.hash);
         if (hashSession !== null && hashSession !== selectedSessionName) {
             if (!Array.from(sessionsById.values()).some(({ name }) => name === hashSession)) {
@@ -656,6 +663,7 @@ export default async function observeWorkspaceWorkbench(tabs) {
         knownWorkspaceNames.add(currentWorkspaceName);
         hasProjectRoot = (matchedWorkspace.projectLabel ?? matchedWorkspace.projectRoot) !== null;
         projectLabel = matchedWorkspace.projectLabel;
+        workspaceFileAccess = resolveWorkspaceFileAccess(matchedWorkspace);
         recomputeWorkspaceMarker();
 
         tabs.dataset.workspaceId = String(workspaceId);
@@ -665,6 +673,123 @@ export default async function observeWorkspaceWorkbench(tabs) {
             tabs.dataset.workspaceArchived = "true";
         } else {
             delete tabs.dataset.workspaceArchived;
+        }
+
+        // {§web-workspace-files} {§web-directory-documents} Files-only principals present Files directly on `/~/<workspace>` without session tabs or composer.
+        if (isFilesOnlyPolicy()) {
+            if (workspaceFileAccess === "none" || daemonPolicy()?.projectRoot === "none") {
+                renderInPageError(
+                    initialMain,
+                    403,
+                    "You do not have permission to access files in this workspace.",
+                    "Return Home to view your accessible workspaces.",
+                );
+                return;
+            }
+            const accessibleWorkspaces = listedWorkspaces.filter(
+                (ws) => ws.archivedAt === null
+                    && directoryPath({ kind: "workspace", workspace: ws.name }) !== null
+                    && resolveWorkspaceFileAccess(ws) !== "none",
+            );
+            tabs.hidden = true;
+            tabs.dataset.tabCount = "0";
+            const headerSession = $("#header-session");
+            if (headerSession instanceof HTMLElement) headerSession.hidden = true;
+            const headerCompanion = $("#header-companion");
+            if (headerCompanion instanceof HTMLElement) headerCompanion.hidden = true;
+            const wsControl = $("#session-workspace");
+            const currentWsPath = directoryPath({ kind: "workspace", workspace: currentWorkspaceName }) ?? "/";
+            if (wsControl instanceof HTMLAnchorElement) {
+                const headerHref = accessibleWorkspaces.length > 1 ? "/" : currentWsPath;
+                the(wsControl, {
+                    "workspace-name": currentWorkspaceName,
+                    "workspace-path": currentWsPath,
+                    "workspace-settings-path": headerHref,
+                    "workspace-icon": workspaceMarker.icon,
+                    "workspace-icon-label": workspaceMarker.label,
+                });
+                wsControl.setAttribute("aria-label", accessibleWorkspaces.length > 1 ? "All workspaces" : currentWorkspaceName);
+                wsControl.title = accessibleWorkspaces.length > 1 ? "All workspaces" : currentWorkspaceName;
+            }
+
+            the("page-title", formatPageTitle(`${currentWorkspaceName} · Files`));
+            initialMain.replaceChildren();
+            const hostEl = $.clone(initialMain, "#files-only-workspace-host");
+            if (!(hostEl instanceof HTMLElement)) {
+                throw new Error("Files-only workspace host template is missing.");
+            }
+            the(hostEl, "ws-settings-loading", "true");
+            const scopeBar = $(hostEl, "[data-service-scope-bar]");
+            const syncFilesOnlyScopeBar = () => {
+                if (!(scopeBar instanceof HTMLElement)) return;
+                scopeBar.hidden = accessibleWorkspaces.length <= 1;
+                if (accessibleWorkspaces.length > 1) {
+                    renderScopeBarDom(hostEl, scopeBar, {
+                        section: "members",
+                        activeScope: "workspace",
+                        workspaceName: currentWorkspaceName,
+                        sessionName: null,
+                        workspaceGlyph: workspaceMarker.icon,
+                        showSessionOverride: false,
+                        serviceAvailable: false,
+                    });
+                    const wsLink = $(scopeBar, 'a[data-scope-link="workspace"]');
+                    if (wsLink instanceof HTMLAnchorElement) {
+                        wsLink.href = directoryPath({ kind: "workspace", workspace: currentWorkspaceName }) ?? "/";
+                    }
+                }
+            };
+            syncFilesOnlyScopeBar();
+
+            const queryParams = new URLSearchParams(location.search);
+            const initialFile = (queryParams.get("file") ?? "").trim();
+            const controller = await createWorkspaceSettingsController(hostEl, () => ({
+                workspaceId,
+                workspaceName: currentWorkspaceName,
+                sessionName: null,
+                hasProjectRoot,
+                fileAccess: workspaceFileAccess,
+                signal: pageLifetime.signal,
+            }), {
+                activeSection: "members",
+                initialFile,
+                initialLoading: true,
+                preloadedWorkspaces: accessibleWorkspaces,
+                resolveWorkspaceHref: (wsName) => directoryPath({ kind: "workspace", workspace: wsName }),
+                onFileChange(nextFile) {
+                    const basePath = directoryPath({ kind: "workspace", workspace: currentWorkspaceName });
+                    if (basePath === null || typeof history !== "object") return;
+                    const nextUrl = nextFile ? `${basePath}?file=${encodeURIComponent(nextFile)}` : basePath;
+                    history.replaceState(null, "", nextUrl);
+                },
+            });
+            if (pageLifetime.signal.aborted) return;
+            controller.open();
+
+            const filesNotifications = subscribeWorkspaceNotifications({
+                workspaceId,
+                onNotification(raw) {
+                    dispatchSettingsNotification(raw, {
+                        workspaceId,
+                        controller,
+                        onCurrentWorkspaceRenamed(name) {
+                            currentWorkspaceName = name;
+                            knownWorkspaceNames.add(name);
+                            the("page-title", formatPageTitle(`${name} · Files`));
+                            syncFilesOnlyScopeBar();
+                            const nextPath = directoryPath({ kind: "workspace", workspace: name });
+                            if (nextPath !== null && typeof history === "object") {
+                                history.replaceState(null, "", `${nextPath}${location.search}`);
+                            }
+                        },
+                        onCurrentWorkspaceDeleted() {
+                            navigateHref("/");
+                        },
+                    });
+                },
+            });
+            on.target(pageLifetime.signal, "abort", () => { filesNotifications.unsubscribe(); });
+            return;
         }
 
         await loadWorkbenchSessionsFromAcp(currentWorkspaceName, pageLifetime.signal, sessionsById);
@@ -677,10 +802,10 @@ export default async function observeWorkspaceWorkbench(tabs) {
         ) {
             return;
         }
-        const status = typeof Reflect.get(Object(error), "status") === "number"
+        const { message, recovery, status: problemStatus } = await describeFailure(error);
+        const status = problemStatus ?? (typeof Reflect.get(Object(error), "status") === "number"
             ? /** @type {number} */ (Reflect.get(Object(error), "status"))
-            : 502;
-        const { message, recovery } = await describeFailure(error);
+            : 502);
         renderInPageError(initialMain, status, message, recovery);
         return;
     }

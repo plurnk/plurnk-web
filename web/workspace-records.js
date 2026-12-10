@@ -13,12 +13,16 @@ import managementAction from "./management-action.js";
 
 export { isRecord };
 
+/** @typedef {import("./endpoints.js").FileAccessLevel} FileAccessLevel */
+/** @typedef {import("./endpoints.js").GrantedFileCapability} GrantedFileCapability */
+
 /**
  * @typedef {{
  *   readonly workspaceId: number,
  *   readonly workspaceName: string,
  *   readonly sessionName: string | null,
  *   readonly hasProjectRoot?: boolean | null,
+ *   readonly fileAccess?: FileAccessLevel,
  *   readonly signal: AbortSignal,
  * }} WorkspaceSettingsContext
  */
@@ -30,6 +34,7 @@ export { isRecord };
  *   readonly projectRoot: string | null,
  *   readonly projectLabel: string | null,
  *   readonly archivedAt: string | null,
+ *   readonly capabilities?: readonly GrantedFileCapability[],
  * }} WorkspaceSummary
  */
 
@@ -62,12 +67,21 @@ export function parseWorkspaceList(raw) {
         const projectRoot = typeof item.projectRoot === "string" ? item.projectRoot : null;
         const projectLabel = typeof item.projectLabel === "string" ? item.projectLabel : null;
         const archivedAt = typeof item.archivedAt === "string" ? item.archivedAt : null;
+        const capabilities = Array.isArray(item.capabilities)
+            ? Object.freeze([
+                ...new Set(item.capabilities.filter(
+                    /** @returns {value is GrantedFileCapability} */
+                    (value) => value === "files:read" || value === "files:write",
+                )),
+            ])
+            : undefined;
         out.push({
             id: item.id,
             name: item.name,
             projectRoot,
             projectLabel,
             archivedAt,
+            ...(capabilities !== undefined ? { capabilities } : {}),
         });
     }
     return out;

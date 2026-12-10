@@ -10,6 +10,7 @@ import {
     mergeThreeWay,
     offsetToLineColumn,
 } from "../web/file-merge.js";
+import { formatSourceLabel, isRasterImageFile } from "../web/workspace-file-editor.js";
 
 test("{§web-workspace-files} mergeThreeWay cleanly merges disjoint edits, false conflicts, and sequential X-way revisions", () => {
     const base = "# Bylaws\n\nArticle 1: Name\nOriginal text.\n\nArticle 2: Quorum\nTen members.\n";
@@ -113,4 +114,19 @@ test("{§web-workspace-files} cursor coordinates, file classification, tree sort
         assert.equal(docsDir.fileCount, 2);
         assert.deepEqual(docsDir.children.map((c) => c.name), ["a.md", "bylaws.md"]);
     }
+});
+
+test("{§web-workspace-files} {§web-inline-images} formatSourceLabel surfaces plain-text actor safely and isRasterImageFile restricts to verified raster formats", () => {
+    assert.equal(formatSourceLabel("client"), "another collaborator");
+    assert.equal(formatSourceLabel("model"), "the model");
+    assert.equal(formatSourceLabel("external"), "an external edit");
+    assert.equal(formatSourceLabel("client", "Alice"), "Alice");
+    assert.equal(formatSourceLabel("client", "  Alice\u0000\u202E<script>  "), "Alice <script>");
+    assert.equal(formatSourceLabel("client", "   "), "another collaborator");
+
+    assert.equal(isRasterImageFile("assets/logo.png", "image/png"), true);
+    assert.equal(isRasterImageFile("photo.webp", "application/octet-stream"), true);
+    assert.equal(isRasterImageFile("icon.svg", "image/svg+xml"), false);
+    assert.equal(isRasterImageFile("notes.md", "text/markdown"), false);
+    assert.equal(isRasterImageFile("archive.zip", "application/zip"), false);
 });
