@@ -118,8 +118,8 @@ export default function sessionCommands(main, actions) {
 
     const readIdentity = () => {
         if (actions.getContext) return actions.getContext();
-        const workspaceName = $('#session-workspace [data-text="workspace-name"]')?.textContent?.trim()
-            || $("#session-workspace")?.textContent?.trim()
+        const workspaceName = $("#workspace-tabs")?.getAttribute("data-workspace-name")?.trim()
+            || $("#main")?.getAttribute("data-requested-workspace")?.trim()
             || "default";
         const sessionName = $("#session-status")?.getAttribute("data-session-name") || "session1";
         return { workspaceName, sessionName };

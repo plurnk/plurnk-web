@@ -45,6 +45,8 @@ export {
  *   readonly initialFile?: string,
  *   readonly initialLoading?: boolean,
  *   readonly openCreate?: boolean,
+ *   readonly from?: string | null,
+ *   readonly scopeBar?: HTMLElement | null,
  *   readonly onFileChange?: (path: string | null) => void,
  *   readonly onClose?: () => void,
  *   readonly onNavigateWorkbenchSession?: (sessionName: string | null) => void,
@@ -60,6 +62,8 @@ export async function createWorkspaceSettingsController(article, getContext, {
     initialFile = "",
     initialLoading = false,
     openCreate = false,
+    from = null,
+    scopeBar = $("header [data-service-scope-bar]"),
     onFileChange,
     onClose,
     onNavigateWorkbenchSession,
@@ -68,7 +72,7 @@ export async function createWorkspaceSettingsController(article, getContext, {
     preloadedSessions,
 } = {}) {
     const declaredSections = declaredSettingsSections(article);
-    const activeSection = suppliedSection ?? article.dataset.activeSection ?? "search";
+    const activeSection = suppliedSection ?? article.dataset.activeSection ?? "service";
     const creatingWorkspace = activeSection === "workspaces" && openCreate;
     const creatingSession = activeSection === "sessions" && openCreate;
     /** @type {Element | null} */
@@ -118,7 +122,6 @@ export async function createWorkspaceSettingsController(article, getContext, {
             if (fieldset instanceof HTMLFieldSetElement) fieldset.disabled = nextBusy;
         }
     }
-
     /**
      * @param {boolean} nextBusy
      * @param {string} [message]
@@ -230,14 +233,13 @@ export async function createWorkspaceSettingsController(article, getContext, {
         accessibleWorkspaceCount = workspaces.filter(
             (ws) => ws.archivedAt === null && resolveWorkspaceFileAccess(ws) !== "none",
         ).length;
-        populateScopeWorkspaceSelect(article, workspaces, {
-            ctx: getContext(),
-            effectiveScope: currentEffectiveScope(),
-            creatingWorkspace,
-        });
-        if (isFilesOnlyPolicy()) {
-            const scopeBar = $(article, "[data-service-scope-bar]");
-            if (scopeBar instanceof HTMLElement) {
+        if (scopeBar instanceof HTMLElement) {
+            populateScopeWorkspaceSelect(scopeBar, workspaces, {
+                ctx: getContext(),
+                effectiveScope: currentEffectiveScope(),
+                creatingWorkspace,
+            });
+            if (isFilesOnlyPolicy()) {
                 scopeBar.hidden = accessibleWorkspaceCount <= 1;
             }
         }
@@ -245,11 +247,14 @@ export async function createWorkspaceSettingsController(article, getContext, {
 
     /** @param {readonly { readonly name: string, readonly title?: string | null, readonly archived?: boolean }[]} sessions */
     function renderSessionSelect(sessions) {
-        populateScopeSessionSelect(article, sessions, {
-            ctx: getContext(),
-            effectiveScope: currentEffectiveScope(),
-            creatingSession,
-        });
+        if (scopeBar instanceof HTMLElement) {
+            populateScopeSessionSelect(scopeBar, sessions, {
+                ctx: getContext(),
+                effectiveScope: currentEffectiveScope(),
+                creatingSession,
+                workspaceArchived: article.dataset.workspaceArchived === "true",
+            });
+        }
     }
 
     /** @param {string} section @param {SettingsScope | null} [scopeOverride] */
@@ -283,7 +288,7 @@ export async function createWorkspaceSettingsController(article, getContext, {
         const activePanel = $(article, `[data-settings-panel="${activeSection}"]`);
         if (activePanel instanceof HTMLElement) activePanel.hidden = false;
 
-        if (!isSettingsSection(activeSection) || activeSection === "search") {
+        if (!isSettingsSection(activeSection)) {
             if (!busy && !preserveFeedback) setFeedback(false, "", "", "idle");
             releaseInitialLoad();
             return;
@@ -383,24 +388,20 @@ export async function createWorkspaceSettingsController(article, getContext, {
         const policy = daemonPolicy();
         const filesOnly = isFilesOnlyPolicy(policy);
         const effectiveScope = currentEffectiveScope();
-        for (const item of $$(article, "ul[data-settings-nav] [data-settings-section], ul[data-service-subnav] [data-settings-section]")) {
+        for (const item of $$(article, "ul[data-service-subnav] [data-settings-section]")) {
             const raw = item.getAttribute("data-settings-section");
             if (raw === null || !declaredSections.has(raw)) continue;
             const navItem = item.parentElement;
             if (navItem instanceof HTMLElement) {
-                const isTopService = !filesOnly && item.closest("ul[data-settings-nav]") !== null && raw === "service";
-                navItem.hidden = isTopService ? false : !isSectionAvailable(raw, effectiveScope);
+                navItem.hidden = !isSectionAvailable(raw, effectiveScope);
             }
         }
-        if (filesOnly) {
-            const dockLink = $(article, "[data-settings-dock]");
-            if (dockLink instanceof HTMLElement) dockLink.hidden = true;
-            const closeLink = $(article, "[data-settings-close]");
-            if (closeLink instanceof HTMLElement) closeLink.hidden = true;
-            const subnavWrap = $(article, "[data-service-subnav-wrap]");
-            if (subnavWrap instanceof HTMLElement) subnavWrap.hidden = true;
-            const scopeBar = $(article, "[data-service-scope-bar]");
-            if (scopeBar instanceof HTMLElement) {
+        const closeItem = $("header [data-header-close]");
+        if (closeItem instanceof HTMLElement) closeItem.hidden = filesOnly;
+        const subnavWrap = $(article, "[data-service-subnav-wrap]");
+        if (subnavWrap instanceof HTMLElement && filesOnly) subnavWrap.hidden = true;
+        if (scopeBar instanceof HTMLElement) {
+            if (filesOnly) {
                 const svcLink = $(scopeBar, 'a[data-scope-link="service"]');
                 if (svcLink instanceof HTMLElement) {
                     svcLink.hidden = true;
@@ -413,10 +414,10 @@ export async function createWorkspaceSettingsController(article, getContext, {
                 if (sessSeg instanceof HTMLElement) sessSeg.hidden = true;
                 scopeBar.hidden = accessibleWorkspaceCount <= 1;
             }
-        }
-        const serviceScopeLink = $(article, 'a[data-scope-link="service"]');
-        if (serviceScopeLink instanceof HTMLAnchorElement && FAMILY_SECTIONS.has(activeSection) && !isSectionAvailable(activeSection, "service")) {
-            serviceScopeLink.setAttribute("href", "/settings/service");
+            const serviceScopeLink = $(scopeBar, 'a[data-scope-link="service"]');
+            if (serviceScopeLink instanceof HTMLAnchorElement && FAMILY_SECTIONS.has(activeSection) && !isSectionAvailable(activeSection, "service")) {
+                serviceScopeLink.setAttribute("href", from === "search" ? "/settings/service?from=search" : "/settings/service");
+            }
         }
         familiesEnvController?.applyDaemonPolicy(policy);
         const activePanel = $(article, `[data-settings-panel="${activeSection}"]`);
@@ -436,14 +437,16 @@ export async function createWorkspaceSettingsController(article, getContext, {
         if (preloadedWorkspaces !== undefined) renderWorkspaceSelect(preloadedWorkspaces);
         if (preloadedSessions !== undefined) renderSessionSelect(preloadedSessions.sessions);
 
-        wireScopeBarNavigation(article, {
-            activeSection,
-            creatingWorkspace,
-            creatingSession,
-            getContext,
-            confirmDiscard: () => filesPanelController?.confirmDiscardIfDirty() ?? true,
-            resolveWorkspaceHref,
-        });
+        if (scopeBar instanceof HTMLElement) {
+            wireScopeBarNavigation(scopeBar, {
+                activeSection,
+                creatingWorkspace,
+                creatingSession,
+                getContext,
+                confirmDiscard: () => filesPanelController?.confirmDiscardIfDirty() ?? true,
+                resolveWorkspaceHref,
+            });
+        }
 
         if (activeSection === "schedule") {
             const host = $(article, "[data-settings-subsystems]") ?? article;
@@ -581,7 +584,7 @@ export async function createWorkspaceSettingsController(article, getContext, {
                 onClose();
                 return;
             }
-            const closeLink = $(article, "a[data-settings-close]");
+            const closeLink = $("header a[data-settings-close]");
             const href = closeLink instanceof HTMLAnchorElement ? closeLink.getAttribute("href") : null;
             if (href) navigateTo(href);
         };
@@ -648,7 +651,7 @@ export async function createWorkspaceSettingsController(article, getContext, {
         },
         /** @param {string} familyOrTopic */
         notifyChanged(familyOrTopic) {
-            if (isPageUnloading() || !isSettingsSection(activeSection) || activeSection === "search" || activeSection === "help") return;
+            if (isPageUnloading() || !isSettingsSection(activeSection) || activeSection === "help") return;
             if (!topicAffectsActiveSection(activeSection, familyOrTopic)) return;
             if (busy) {
                 dirtyWhileBusy = true;

@@ -1,12 +1,22 @@
 @layer state {
-    /* {§web-workspace-tabs} Empty tab bars hide; <768px collapses bottom tab bar and keeps model readout in status strip. */
+    /* {§web-workspace-tabs} Empty tab bars hide; <768px swaps bottom tabs for compact session <select> while keeping model readout in status strip. */
     #workspace-tabs[data-tab-count="0"],
     #workspace-tabs[data-workspace-archived="true"] [data-tab-new] {
         display: none;
     }
 
     @media (scripting: enabled) and (width < 48rem) {
-        #workspace-tabs[data-tab-count] {
+        #workspace-tabs > :is(a[data-tab-new], ul) {
+            display: none;
+        }
+
+        #workspace-tabs > select[data-mobile-session-select]:not([hidden]) {
+            display: block;
+        }
+    }
+
+    @media (width >= 48rem), (scripting: none) {
+        #workspace-tabs > select[data-mobile-session-select] {
             display: none;
         }
     }

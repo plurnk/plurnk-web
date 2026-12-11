@@ -137,26 +137,19 @@ test("{§web-workspace-settings} Service tab, storage quota, workspace delete, m
                         );
                         assert.equal(await page.locator("#workspace-settings dialog").count(), 0, "settings tabs mount zero stacked <dialog> modals");
                         assert.equal(await settingsArticle.locator('[data-settings-panel="service"] dl').count(), 0);
-                        assert.equal(await settingsArticle.locator('[data-scope-segment="session"]').isVisible(), false);
-                        assert.equal(await settingsArticle.locator('[data-scope-link="workspace"]').isVisible(), false);
+                        assert.equal(await page.locator('header [data-scope-segment="session"]').isVisible(), false);
+                        assert.equal(await page.locator('header [data-scope-link="workspace"]').isVisible(), false);
                         assert.deepEqual(
-                            await settingsArticle.locator("[data-settings-nav] a[data-settings-section]").evaluateAll((els) => els.map((el) => el.getAttribute("data-settings-section"))),
-                            ["search", "service", "help"],
+                            await settingsArticle.locator("[data-service-subnav] a[data-settings-section]").evaluateAll((els) => els.map((el) => el.getAttribute("data-settings-section"))),
+                            ["service", "models", "personas", "skills", "mcp", "env", "help"],
                         );
 
                         await page.setViewportSize({ width: 1280, height: 740 });
-                        const navAndSelectStyle = await page.evaluate(() => {
-                            const svcLi = document.querySelector('#workspace-settings [data-settings-nav] a[data-settings-section="service"]')?.parentElement?.getBoundingClientRect();
-                            const helpLi = document.querySelector('#workspace-settings [data-settings-nav] a[data-settings-section="help"]')?.parentElement?.getBoundingClientRect();
-                            const wsSelect = document.querySelector("#workspace-settings select[data-scope-workspace-select]");
-                            const selectAlign = wsSelect ? getComputedStyle(wsSelect).textAlign : "";
-                            return {
-                                helpRightAligned: Boolean(svcLi && helpLi && helpLi.left - svcLi.right > 200),
-                                selectStartAligned: selectAlign === "start" || selectAlign === "left",
-                            };
+                        const selectAlign = await page.evaluate(() => {
+                            const wsSelect = document.querySelector("header select[data-scope-workspace-select]");
+                            return wsSelect ? getComputedStyle(wsSelect).textAlign : "";
                         });
-                        assert.equal(navAndSelectStyle.helpRightAligned, true, "Help tab aligns to the right end of top-level nav");
-                        assert.equal(navAndSelectStyle.selectStartAligned, true, "scope select text is start-aligned, never centered");
+                        assert.equal(selectAlign === "start" || selectAlign === "left", true, "scope select text is start-aligned, never centered");
                         await page.setViewportSize({ width: 320, height: 740 });
 
                         const svcPanel = settingsArticle.locator('[data-settings-panel="service"]');
@@ -265,7 +258,7 @@ test("{§web-workspace-settings} Service tab, storage quota, workspace delete, m
                         await page.waitForFunction(() => (document.querySelector('#workspace-settings [data-text="ws-settings-message"]')?.textContent ?? "").includes("PLURNK_SERVICE_MAX_TURNS: 25"));
 
                         // 3. Workspace › Environment (/settings/env?workspace=...): inherited Service group, Show read-only, override & reset, masked WS_TOKEN, discovery prefill, upward Service travel
-                        await settingsArticle.locator("select[data-scope-workspace-select]").selectOption(wsConv);
+                        await page.locator("header select[data-scope-workspace-select]").selectOption(wsConv);
                         await page.waitForURL((url) => new URL(url).pathname === "/settings/env" && new URL(url).searchParams.get("workspace") === wsConv);
                         await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null);
                         assert.equal(await settingsArticle.locator('section[data-env-scope-group="service"] li[data-env-alias="PLURNK_SERVICE_MAX_TURNS"] [data-text="env-value"]').textContent(), "25");
@@ -289,7 +282,7 @@ test("{§web-workspace-settings} Service tab, storage quota, workspace delete, m
                         await page.waitForFunction(() => (document.querySelector('#workspace-settings [data-text="ws-settings-message"]')?.textContent ?? "").includes("PLURNK_SERVICE_PROPOSALS  reset"));
 
                         const envSection = settingsArticle.locator('[data-settings-panel="env"]');
-                        assert.equal(await settingsArticle.locator('[data-scope-link="session"]').isVisible(), false);
+                        assert.equal(await page.locator('header [data-scope-link="session"]').isVisible(), false);
                         assert.doesNotMatch(await envSection.textContent() ?? "", /ws-secret-value/u);
                         const envDisclosure = envSection.locator('details[data-family-disclosure="env"]');
                         await envDisclosure.locator("> summary").click();
@@ -300,12 +293,12 @@ test("{§web-workspace-settings} Service tab, storage quota, workspace delete, m
                         await envDisclosure.locator("[data-candidate-rows] li").first().getByRole("button", { name: "Add", exact: true }).click();
                         assert.equal(await envDisclosure.locator('[data-env-set-form] input[name="alias"]').inputValue(), firstCandidateAlias?.trim());
 
-                        await settingsArticle.locator('[data-scope-link="service"]').click();
+                        await page.locator('header [data-scope-link="service"]').click();
                         await page.waitForURL((url) => new URL(url).pathname === "/settings/env" && new URL(url).search === "");
                         await page.waitForFunction(() => document.querySelector('#workspace-settings [data-settings-panel="env"]')?.getAttribute("data-panel-scope") === "service" && document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null);
                         assert.deepEqual(
                             await settingsArticle.locator("[data-service-subnav] a[data-settings-section]").evaluateAll((els) => els.map((el) => el.getAttribute("data-settings-section"))),
-                            ["service", "models", "personas", "skills", "mcp", "env"],
+                            ["service", "models", "personas", "skills", "mcp", "env", "help"],
                         );
                         await envDisclosure.locator("> summary").click();
                         await envDisclosure.locator('[data-env-set-form] input[name="alias"]').fill("SVC_DEFAULT_TZ");
@@ -317,7 +310,7 @@ test("{§web-workspace-settings} Service tab, storage quota, workspace delete, m
                         );
 
                         // 4. Workspace entity tab (/settings/workspaces): 8 sub-tabs, archived sessions filter & row Unarchive
-                        await settingsArticle.locator("select[data-scope-workspace-select]").selectOption(wsConv);
+                        await page.locator("header select[data-scope-workspace-select]").selectOption(wsConv);
                         await page.waitForURL((url) => new URL(url).pathname === "/settings/env" && new URL(url).searchParams.get("workspace") === wsConv);
                         await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null);
                         await settingsArticle.locator('[data-service-subnav] a[data-settings-section="workspaces"]').click();
@@ -359,7 +352,7 @@ test("{§web-workspace-settings} Service tab, storage quota, workspace delete, m
                         await page.waitForURL((url) => new URL(url).pathname === "/settings/env" && new URL(url).searchParams.get("workspace") === wsConv);
                         await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null);
                         const beforeSessEnvIdx = recordedActionKinds.length;
-                        await settingsArticle.locator("select[data-scope-session-select]").selectOption("user");
+                        await page.locator("header select[data-scope-session-select]").selectOption("user");
                         await page.waitForURL((url) => new URL(url).pathname === "/settings/env" && new URL(url).searchParams.get("session") === "user");
                         await page.waitForFunction(() =>
                             document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null
@@ -374,9 +367,9 @@ test("{§web-workspace-settings} Service tab, storage quota, workspace delete, m
 
                         await page.setViewportSize({ width: 1280, height: 800 });
                         const scopeBarMetrics = await page.evaluate(() => {
-                            const bar = document.querySelector("#workspace-settings [data-service-scope-bar]")?.getBoundingClientRect();
-                            const wsSel = document.querySelector("#workspace-settings select[data-scope-workspace-select]")?.getBoundingClientRect();
-                            const sessSel = document.querySelector("#workspace-settings select[data-scope-session-select]")?.getBoundingClientRect();
+                            const bar = document.querySelector("header [data-service-scope-bar]")?.getBoundingClientRect();
+                            const wsSel = document.querySelector("header select[data-scope-workspace-select]")?.getBoundingClientRect();
+                            const sessSel = document.querySelector("header select[data-scope-session-select]")?.getBoundingClientRect();
                             return {
                                 barHeight: bar?.height ?? 999,
                                 wsSelectWidth: wsSel?.width ?? 999,
@@ -385,7 +378,6 @@ test("{§web-workspace-settings} Service tab, storage quota, workspace delete, m
                         });
                         assert.ok(scopeBarMetrics.barHeight < 64);
                         assert.ok(scopeBarMetrics.wsSelectWidth <= 44 && scopeBarMetrics.sessSelectWidth <= 44);
-
                         const sessProposalsRow = envSection.locator('li[data-env-alias="PLURNK_SERVICE_PROPOSALS"]');
                         await sessProposalsRow.locator("[data-env-override]").click();
                         const inlineEditMetrics = await sessProposalsRow.evaluate((li) => {
@@ -407,7 +399,7 @@ test("{§web-workspace-settings} Service tab, storage quota, workspace delete, m
 
                         await page.setViewportSize({ width: 390, height: 844 });
                         const mobileScopeLinkWidth = await page.evaluate(() =>
-                            document.querySelector('#workspace-settings [data-scope-link="workspace"]')?.getBoundingClientRect().width ?? 0);
+                            document.querySelector('header [data-scope-link="workspace"]')?.getBoundingClientRect().width ?? 0);
                         assert.ok(mobileScopeLinkWidth >= 80, `Mobile workspace breadcrumb pill stays readable (width=${mobileScopeLinkWidth})`);
                         await page.setViewportSize({ width: 1280, height: 800 });
 
@@ -431,9 +423,12 @@ test("{§web-workspace-settings} Service tab, storage quota, workspace delete, m
                         assert.equal(recordedActionKinds.length, beforeUncheckIdx, "Unchecking Show read-only re-renders locally without extra RPCs");
 
                         // 6. Help & About (/settings/help and /settings/about -> 303 /settings/help#about)
+                        await page.locator('header [data-scope-link="service"]').click();
+                        await page.waitForURL((url) => new URL(url).pathname === "/settings/env" && !new URL(url).searchParams.has("workspace"));
                         await settingsArticle.getByRole("link", { name: "Help", exact: true }).click();
                         await page.waitForURL((url) => new URL(url).pathname === "/settings/help");
-                        assert.equal(await settingsArticle.locator("[data-service-scope-bar]").count(), 0);
+                        assert.equal(await page.locator("header [data-service-scope-bar]").getAttribute("data-active-scope"), "service");
+                        assert.equal(await settingsArticle.locator('[data-service-subnav] a[data-settings-section="help"]').getAttribute("aria-current"), "page");
                         const helpPanel = settingsArticle.locator('[data-settings-panel="help"]');
                         await helpPanel.locator('dl[aria-label="Keyboard shortcuts"]').waitFor({ state: "visible" });
                         const helpFilter = helpPanel.getByRole("searchbox", { name: "Filter commands", exact: true });
@@ -444,10 +439,12 @@ test("{§web-workspace-settings} Service tab, storage quota, workspace delete, m
                         );
                         const aboutPanel = settingsArticle.locator("[data-about-section]");
                         await aboutPanel.waitFor({ state: "visible" });
-                        await page.waitForFunction(() => /^\d+\.\d+\.\d+/u.test(document.querySelector('#workspace-settings [data-text="about-service-version"]')?.textContent ?? ""));
+                        await page.waitForFunction(() =>
+                            document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null
+                            && /^\d+\.\d+\.\d+/u.test(document.querySelector('#workspace-settings [data-text="about-service-version"]')?.textContent ?? ""),
+                        );
                         assert.equal(await aboutPanel.locator("[data-about-service-term]").isVisible(), true);
                         assert.match(await aboutPanel.locator('[data-text="about-web-version"]').textContent() ?? "", /^\d+\.\d+\.\d+$/u);
-                        assert.match(await aboutPanel.textContent() ?? "", /MIT/u);
                         assert.equal(await aboutPanel.locator('a[href="https://github.com/plurnk/plurnk/issues"]').count(), 1);
                         await page.goto(new URL(`/settings/about?workspace=${encodeURIComponent(wsConv)}`, base).href);
                         await page.waitForURL((url) => new URL(url).pathname === "/settings/help" && new URL(url).hash === "#about");

@@ -1,4 +1,4 @@
-// {§web-workspace-settings} {§web-companion-pane} Standalone Help & About controller so `/settings/help` and `?pane=help` load zero model-catalog code.
+// {§web-workspace-settings} Standalone Help & About controller for `/settings/help`.
 import { $, $$, on, the } from "on_the_money";
 import { customAboutLinks, onServiceVersion, serviceVersion, webVersion } from "./endpoints.js";
 import { primaryModifierLabel } from "./session-commands.js";

@@ -81,14 +81,14 @@
     }
 
     body > header > a,
+    body > header > nav[aria-label="Main navigation"] a,
     #workspace-tabs > a,
-    header #header-place a,
     #session-model,
     #session-effort {
         text-decoration: none;
     }
 
-    header :where(#header-place button, nav button),
+    header nav button,
     #session-usage > summary {
         --otm-primary-background: transparent;
         --otm-primary-hover-background: transparent;
@@ -150,10 +150,6 @@
 
     #workspace-tabs {
         border-block-start: var(--otm-border-width) solid var(--otm-muted-border-color);
-    }
-
-    #workspace-settings > header {
-        border-block-end: var(--otm-border-width) solid var(--otm-muted-border-color);
     }
 
     #workspace-tabs :where(ul > li) {

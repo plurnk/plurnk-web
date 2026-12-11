@@ -107,7 +107,7 @@ test("{§web-workspace-settings} {§web-session-commands} Models catalog, aliase
                             document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null
                             && document.querySelectorAll("#workspace-settings [data-models-alias-rows] > li").length === 3,
                         );
-                        assert.equal(await settingsArticle.locator("[data-service-scope-bar]").getAttribute("data-active-scope"), "workspace");
+                        assert.equal(await page.locator("header [data-service-scope-bar]").getAttribute("data-active-scope"), "workspace");
                         const wsModelsDefaultsForm = settingsArticle.locator("form[data-models-defaults-form]");
                         await wsModelsDefaultsForm.waitFor({ state: "visible" });
                         assert.equal(await settingsArticle.locator("form[data-models-session-form]").isVisible(), false);
@@ -171,8 +171,9 @@ test("{§web-workspace-settings} {§web-session-commands} Models catalog, aliase
 
                         // Inject one-shot 503 Problem on session/options across MPA navigation via sessionStorage flag
                         await page.evaluate(() => sessionStorage.setItem("__failSessionOptionsOnce", "1"));
-                        await settingsArticle.locator("select[data-scope-session-select]").selectOption("user");
+                        await page.locator("header select[data-scope-session-select]").selectOption("user");
                         await page.waitForURL((url) => new URL(url).pathname === "/settings/personas" && new URL(url).searchParams.get("session") === "user");
+                        await page.waitForLoadState("load");
                         assert.deepEqual(
                             await settingsArticle.locator("[data-service-subnav] a[data-settings-section]").evaluateAll((els) => els.map((el) => el.getAttribute("data-settings-section"))),
                             ["sessions", "models", "personas", "env"],
@@ -182,12 +183,14 @@ test("{§web-workspace-settings} {§web-session-commands} Models catalog, aliase
                         assert.equal(await settingsArticle.locator('[data-text="ws-settings-recovery"]').textContent(), "Retry opening the Session tab.");
 
                         // Travel up to Workspace › Personas then back down to Session › Personas: bind auditor via Use in session
-                        await settingsArticle.locator('[data-scope-link="workspace"]').click();
+                        await page.locator('header [data-scope-link="workspace"]').click();
                         await page.waitForURL((url) => new URL(url).pathname === "/settings/personas" && new URL(url).searchParams.get("session") === null);
+                        await page.waitForLoadState("load");
                         await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null);
-                        assert.equal(await settingsArticle.locator('[data-scope-link="session"]').isVisible(), false);
-                        await settingsArticle.locator("select[data-scope-session-select]").selectOption("user");
+                        assert.equal(await page.locator('header [data-scope-link="session"]').isVisible(), false);
+                        await page.locator("header select[data-scope-session-select]").selectOption("user");
                         await page.waitForURL((url) => new URL(url).pathname === "/settings/personas" && new URL(url).searchParams.get("session") === "user");
+                        await page.waitForLoadState("load");
                         await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null);
                         assert.equal(await personasDisclosure.isVisible(), false);
                         await personasPanel.locator("form[data-session-persona-form]").waitFor({ state: "visible" });
@@ -202,6 +205,7 @@ test("{§web-workspace-settings} {§web-session-commands} Models catalog, aliase
                         // Session entity tab (/settings/sessions): Save title & session dropdown switcher (#user -> #ops -> #user)
                         await settingsArticle.locator('[data-service-subnav] a[data-settings-section="sessions"]').click();
                         await page.waitForURL((url) => new URL(url).pathname === "/settings/sessions");
+                        await page.waitForLoadState("load");
                         const sessionPanel = settingsArticle.locator('[data-settings-panel="sessions"]');
                         await sessionPanel.waitFor({ state: "visible" });
                         await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null);
@@ -210,17 +214,20 @@ test("{§web-workspace-settings} {§web-session-commands} Models catalog, aliase
                         await sessionPanel.getByRole("button", { name: "Save title", exact: true }).click();
                         await page.waitForFunction(() => document.querySelector("#workspace-settings [data-text='ws-settings-message']")?.textContent === "Title: Security audit.");
 
-                        await settingsArticle.locator("select[data-scope-session-select]").selectOption("ops");
+                        await page.locator("header select[data-scope-session-select]").selectOption("ops");
                         await page.waitForURL((url) => new URL(url).pathname === "/settings/sessions" && new URL(url).searchParams.get("session") === "ops");
-                        assert.equal(await settingsArticle.locator('[data-scope-link="session"] [data-text="scope-session-label"]').textContent(), "#ops");
+                        await page.waitForLoadState("load");
+                        assert.equal(await page.locator('header [data-scope-link="session"] [data-text="scope-session-label"]').textContent(), "#ops");
                         await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null);
-                        await settingsArticle.locator("select[data-scope-session-select]").selectOption("user");
+                        await page.locator("header select[data-scope-session-select]").selectOption("user");
                         await page.waitForURL((url) => new URL(url).pathname === "/settings/sessions" && new URL(url).searchParams.get("session") === "user");
+                        await page.waitForLoadState("load");
                         await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null);
 
                         // 3. Session › Models (/settings/models?workspace=...&session=user): layout, combobox keyboard, real catalog search/filter/sort/pagination, mobile touch metrics
                         await settingsArticle.locator('[data-service-subnav] a[data-settings-section="models"]').click();
                         await page.waitForURL((url) => new URL(url).pathname === "/settings/models");
+                        await page.waitForLoadState("load");
                         const modelsPanel = settingsArticle.locator('[data-settings-panel="models"]');
                         await modelsPanel.waitFor({ state: "visible" });
                         await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null);
@@ -373,7 +380,7 @@ test("{§web-workspace-settings} {§web-session-commands} Models catalog, aliase
                             const rect = el.getBoundingClientRect();
                             const label = el.querySelector("[data-tab-label]");
                             const labelRect = label ? label.getBoundingClientRect() : null;
-                            const scopeRect = document.querySelector("#workspace-settings [data-service-scope-bar]")?.getBoundingClientRect();
+                            const scopeRect = document.querySelector("header [data-service-scope-bar]")?.getBoundingClientRect();
                             const catalogCard = document.querySelector("#workspace-settings [data-models-catalog-rows] tr")?.getBoundingClientRect();
                             return {
                                 width: rect.width,
@@ -391,8 +398,9 @@ test("{§web-workspace-settings} {§web-session-commands} Models catalog, aliase
                         await page.setViewportSize({ width: 1280, height: 800 });
 
                         // 4. Service › Models (/settings/models): Providers & API keys disclosure, read-only !302AI_API_KEY, OpenRouter live search + Set + Reset
-                        await settingsArticle.locator('[data-scope-link="service"]').click();
+                        await page.locator('header [data-scope-link="service"]').click();
                         await page.waitForURL((url) => new URL(url).pathname === "/settings/models" && new URL(url).search === "");
+                        await page.waitForLoadState("load");
                         await page.waitForFunction(() => document.querySelector('#workspace-settings [data-settings-panel="models"]')?.getAttribute("data-panel-scope") === "service" && document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null);
                         const providersDisc = modelsPanel.locator("details[data-providers-disclosure]");
                         await providersDisc.waitFor({ state: "visible" });

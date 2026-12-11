@@ -53,12 +53,12 @@ test("{§web-page-shell} compact header stays on one row and long workspace plac
                     }
                 }, authenticated);
                 await page.reload();
-                assert.equal(await page.locator("header > #header-place").count(), 1);
+                assert.equal(await page.locator("header > select[data-header-workspace-select]").count(), 1);
                 assert.equal(await page.locator('main nav[aria-label="breadcrumb"]').count(), 0);
                 assert.equal(await page.locator("header [data-oidc-sign-out]").count(), authenticated ? 1 : 0);
                 const measure = () => page.evaluate(() => {
                     const header = document.querySelector("body > header");
-                    const place = header.querySelector("#header-place");
+                    const wsSelect = header.querySelector("select[data-header-workspace-select]");
                     const searchLink = header.querySelector('[data-nav="search"]');
                     const searchIcon = searchLink.querySelector("svg");
                     return {
@@ -66,51 +66,40 @@ test("{§web-page-shell} compact header stays on one row and long workspace plac
                         search: searchLink.getBoundingClientRect().toJSON(),
                         glyph: searchIcon.getBoundingClientRect().toJSON(),
                         menu: header.querySelector('nav[aria-label="Main navigation"]').getBoundingClientRect().toJSON(),
-                        place: place.getBoundingClientRect().toJSON(),
+                        wsSelect: wsSelect.getBoundingClientRect().toJSON(),
                         font: parseFloat(getComputedStyle(header).fontSize),
-                        scrollable: place.scrollWidth > place.clientWidth,
-                        verticalOverflow: place.scrollHeight > place.clientHeight + 1,
                         overflow: document.documentElement.scrollWidth > innerWidth,
                         labelsVisible: [...header.querySelectorAll("[data-header-label]")].every((el) => getComputedStyle(el).display !== "none"),
                     };
                 });
                 for (const width of [500, 320, 768, 1024, 500]) {
                     await page.setViewportSize({ width, height: 700 });
-                    const { search, glyph, menu, place, header, overflow, font, scrollable, verticalOverflow, labelsVisible } = await measure();
+                    const { search, glyph, menu, wsSelect, header, overflow, font, labelsVisible } = await measure();
                     assert.ok(glyph.width > 0 && glyph.height > 0, "far-left Search icon renders cleanly");
                     assert.equal(overflow, false);
-                    assert.equal(verticalOverflow, false, "place controls fit their scroll area vertically");
                     assert.equal(labelsVisible, width >= 1024, `${width}px collapses header button text labels below 1024px`);
-                    assert.equal(await page.locator('#session-workspace [data-text="workspace-name"]').textContent(), name);
+                    assert.ok((await page.locator("header select[data-header-workspace-select] option:checked").textContent())?.includes(name));
                     assert.equal(await page.locator('#workspace-tabs a[aria-current="true"]').getAttribute("data-tab-session"), "session1");
-                    assert.ok(place.y < search.bottom && place.bottom > search.y, "place shares the far-left Search row");
+                    assert.ok(wsSelect.y < search.bottom && wsSelect.bottom > search.y, "workspace select shares the far-left Search row");
                     if (menu.width > 0) {
                         assert.ok(menu.y < search.bottom && menu.bottom > search.y, "menu shares the Search row");
                     }
-                    assert.ok(place.x >= search.right - 1 && place.right <= menu.x + 1, "the place remains between far-left Search and navigation controls");
-                    assert.ok(header.height <= Math.max(search.height, menu.height, place.height) + font, "header padding is at most one text line in total");
-                    await page.locator("#session-workspace").focus();
-                    assert.equal(await page.locator("#session-workspace").evaluate((btn) => {
-                        const style = getComputedStyle(btn);
-                        return document.activeElement === btn && style.outlineStyle === "solid" && parseFloat(style.outlineOffset) < 0;
-                    }), true, "keyboard focus stays visible inside the header place scroll area");
-                    if (name.length > 100) {
-                        assert.equal(scrollable, true, "long names are retained in a locally scrollable header place");
-                        assert.equal(await page.locator("#header-place").evaluate((el) => {
-                            el.scrollLeft = el.scrollWidth;
-                            return el.scrollLeft > 0;
-                        }), true);
-                    }
+                    assert.ok(wsSelect.x >= search.right - 1 && wsSelect.right <= menu.x + 1, "workspace select remains between far-left Search and navigation controls");
+                    assert.ok(header.height <= Math.max(search.height, menu.height, wsSelect.height) + font, "header padding is at most one text line in total");
+                    await page.locator("select[data-header-workspace-select]").focus();
+                    assert.equal(await page.locator("select[data-header-workspace-select]").evaluate((el) => {
+                        const style = getComputedStyle(el);
+                        return document.activeElement === el && style.outlineStyle === "solid" && parseFloat(style.outlineOffset) < 0;
+                    }), true, "keyboard focus stays visible inside the header workspace selector");
                 }
                 if (name === "~/ptl/project") {
                     await page.setViewportSize({ width: 768, height: 700 });
                     await page.evaluate(() => { document.documentElement.style.fontSize = "48px"; });
-                    const { search, glyph, menu, place, overflow, verticalOverflow } = await measure();
+                    const { search, glyph, menu, wsSelect, overflow } = await measure();
                     assert.ok(glyph.width > 0 && glyph.height > 0);
-                    assert.ok(place.y < search.bottom && place.bottom > search.y, "large text still has one header row");
-                    assert.ok(place.x >= search.right - 1 && place.right <= menu.x + 1);
+                    assert.ok(wsSelect.y < search.bottom && wsSelect.bottom > search.y, "large text still has one header row");
+                    assert.ok(wsSelect.x >= search.right - 1 && wsSelect.right <= menu.x + 1);
                     assert.equal(overflow, false);
-                    assert.equal(verticalOverflow, false, "large text introduces no vertical header place scroll");
                     await page.evaluate(() => { document.documentElement.style.removeProperty("font-size"); });
                 }
             }
@@ -348,6 +337,14 @@ test("{§web-page-shell} /acp initialize _meta.plurnk.surfaces renders header la
         const url = new URL(req.url ?? "/", "http://127.0.0.1");
         if (url.pathname === "/acp") {
             acpFixture.handleHttp(req, res);
+            return;
+        }
+        if (url.pathname === "/notifications") {
+            res.writeHead(200, {
+                "content-type": "text/event-stream; charset=utf-8",
+                "cache-control": "no-store",
+            });
+            res.write(": ok\n\n");
             return;
         }
         if (url.pathname === "/settings/help") {

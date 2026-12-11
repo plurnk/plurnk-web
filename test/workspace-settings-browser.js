@@ -52,10 +52,8 @@ export default async function verifyWorkspaceSettings({ t, withDaemon }) {
             await page.locator("#workspace-empty").waitFor({ state: "visible" });
             assert.equal(await page.locator("#workspace-empty").count(), 1, "zero-session workspace renders #workspace-empty");
 
-            // Clicking #session-workspace on >= 64rem docks Workspace in #companion-pane; Expand (↗) navigates to full-page /settings/workspaces.
-            await page.locator("#session-workspace").click();
-            await page.locator('#companion-pane [data-settings-panel="workspaces"]').waitFor({ state: "visible" });
-            await page.locator("#companion-pane a[data-companion-expand]").click();
+            // Clicking [ ⚙ ] navigates to /settings/workspaces on a zero-session workspace.
+            await page.locator('header a[data-nav="settings"]').click();
             await page.waitForURL((url) => new URL(url).pathname === "/settings/workspaces");
             const settingsArticle = page.locator("#workspace-settings");
             await settingsArticle.waitFor({ state: "visible" });
@@ -64,14 +62,14 @@ export default async function verifyWorkspaceSettings({ t, withDaemon }) {
             await page.setViewportSize({ width: 1280, height: 800 });
 
             // 1. Workspace entity tab is active; Service tab lists the workspace (hiding session segment and unselecting workspace); Models at Workspace scope sets workspace default without session/resume; MCP keeps invalid alias draft + inline Problem visible
-            assert.equal(await settingsArticle.locator('[data-settings-nav] [data-settings-section="service"]').getAttribute("aria-current"), "page");
+            assert.equal(await page.locator('header [data-scope-link="workspace"]').getAttribute("aria-current"), "true");
             assert.equal(await settingsArticle.locator('[data-service-subnav] [data-settings-section="workspaces"]').getAttribute("aria-current"), "page");
 
-            await settingsArticle.locator('[data-scope-link="service"]').click();
+            await page.locator('header [data-scope-link="service"]').click();
             await page.waitForURL((url) => new URL(url).pathname === "/settings/service" && new URL(url).search === "");
             await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null);
-            assert.equal(await settingsArticle.locator('[data-scope-segment="session"]').isVisible(), false, "Service scope hides session segment");
-            assert.equal(await settingsArticle.locator('[data-scope-link="workspace"]').isVisible(), false, "Service scope unselects workspace");
+            assert.equal(await page.locator('header [data-scope-segment="session"]').isVisible(), false, "Service scope hides session segment");
+            assert.equal(await page.locator('header [data-scope-link="workspace"]').isVisible(), false, "Service scope unselects workspace");
             assert.equal(await settingsArticle.locator("[data-workspaces-rows] > li", { hasText: workspace }).count(), 1);
             const liveStorageCard = settingsArticle.locator('[data-settings-panel="service"] [data-service-storage]');
             if (await liveStorageCard.isVisible()) {
@@ -79,8 +77,7 @@ export default async function verifyWorkspaceSettings({ t, withDaemon }) {
                 await liveStorageCard.locator("[data-storage-reclaim]").click();
                 await page.waitForFunction(() => /Reclaimed|No reclaimable free space/u.test(document.querySelector('#workspace-settings [data-text="ws-settings-message"]')?.textContent ?? ""));
             }
-            await settingsArticle.locator("select[data-scope-workspace-select]").selectOption(workspace);
-            await page.waitForURL((url) => new URL(url).pathname === "/settings/workspaces" && new URL(url).searchParams.get("workspace") === workspace);
+            await page.locator("header select[data-scope-workspace-select]").selectOption(workspace);
             await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null);
 
             await settingsArticle.getByRole("link", { name: "Models", exact: true }).click();
@@ -157,7 +154,7 @@ export default async function verifyWorkspaceSettings({ t, withDaemon }) {
             assert.doesNotMatch(await envPanel.textContent(), /ultra-secret-overview-token/u);
 
             // Travel up to Service scope via containment bar on Environment: save a service default variable, then select workspace to verify Workspace inherits it in the Service group without exposing Unset
-            await settingsArticle.locator('[data-scope-link="service"]').click();
+            await page.locator('header [data-scope-link="service"]').click();
             await page.waitForURL((url) => new URL(url).pathname === "/settings/env" && new URL(url).search === "");
             await page.waitForFunction(() => document.querySelector('#workspace-settings [data-settings-panel="env"]')?.getAttribute("data-panel-scope") === "service" && document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null);
             await envDisclosure.locator("> summary").click();
@@ -165,8 +162,7 @@ export default async function verifyWorkspaceSettings({ t, withDaemon }) {
             await envDisclosure.getByLabel("Variable value", { exact: true }).fill("us-east-1");
             await envDisclosure.getByRole("button", { name: "Set", exact: true }).click();
             await page.waitForFunction(() => document.querySelector('#workspace-settings [data-settings-panel="env"] li[data-env-alias="SVC_SHARED_REGION"]') !== null);
-            await settingsArticle.locator("select[data-scope-workspace-select]").selectOption(workspace);
-            await page.waitForURL((url) => new URL(url).pathname === "/settings/env" && new URL(url).searchParams.get("workspace") === workspace);
+            await page.locator("header select[data-scope-workspace-select]").selectOption(workspace);
             await page.waitForFunction(() => document.querySelector('#workspace-settings [data-settings-panel="env"]')?.getAttribute("data-panel-scope") === "workspace");
             await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null);
             await page.waitForFunction(() => document.querySelector('#workspace-settings [data-settings-panel="env"] li[data-env-alias="SVC_SHARED_REGION"]') !== null);
@@ -200,8 +196,7 @@ export default async function verifyWorkspaceSettings({ t, withDaemon }) {
 
             await settingsArticle.waitFor({ state: "visible" });
             await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null);
-            await settingsArticle.locator("select[data-scope-session-select]").selectOption("session1");
-            await page.waitForURL((url) => new URL(url).pathname === "/settings/personas" && new URL(url).searchParams.get("session") === "session1");
+            await page.locator("header select[data-scope-session-select]").selectOption("session1");
             await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null);
             const sessionPersonaForm = settingsArticle.locator('[data-settings-panel="personas"] form[data-session-persona-form]');
             await sessionPersonaForm.waitFor({ state: "visible" });
@@ -230,8 +225,7 @@ export default async function verifyWorkspaceSettings({ t, withDaemon }) {
             await settingsArticle.locator('[data-settings-panel="env"] input[data-env-show-readonly]').uncheck();
 
             // Schedule & Macro Control Panel (Workspace scope): clicking workspace badge travels up to Workspace › Environment (unselecting session), then Schedule!
-            await settingsArticle.locator('[data-scope-link="workspace"]').click();
-            await page.waitForURL((url) => new URL(url).pathname === "/settings/env" && new URL(url).searchParams.get("session") === null);
+            await page.locator('header [data-scope-link="workspace"]').click();
             await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null);
             await settingsArticle.locator('[data-service-subnav] a[data-settings-section="schedule"]').click();
             await page.waitForURL((url) => new URL(url).pathname === "/settings/schedule");
@@ -415,26 +409,25 @@ export default async function verifyWorkspaceSettings({ t, withDaemon }) {
                     assert.equal(await settingsArticle.locator('[data-settings-section="members"]').isVisible(), true);
 
                     // Rooted workspace selected from Service scope travels down to Files (/settings/members); the folderless default stays /settings/workspaces ({§web-workspace-settings})
-                    await settingsArticle.locator('[data-scope-link="service"]').click();
+                    await page.locator('header [data-scope-link="service"]').click();
                     await page.waitForURL((url) => new URL(url).pathname === "/settings/service" && new URL(url).search === "");
                     await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null);
-                    await page.waitForFunction(() => document.querySelector('#workspace-settings select[data-scope-workspace-select] option[value="confined-ws"]')?.dataset.workspaceRooted !== undefined, undefined, { timeout: 10_000 });
-                    await settingsArticle.locator("select[data-scope-workspace-select]").selectOption("confined-ws");
+                    await page.waitForFunction(() => document.querySelector('header select[data-scope-workspace-select] option[value="confined-ws"]')?.dataset.workspaceRooted !== undefined, undefined, { timeout: 10_000 });
+                    await page.locator("header select[data-scope-workspace-select]").selectOption("confined-ws");
                     await page.waitForURL((url) => new URL(url).pathname === "/settings/members" && new URL(url).searchParams.get("workspace") === "confined-ws");
                     await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null);
                     assert.equal(await settingsArticle.locator('[data-service-subnav] [data-settings-section="members"]').getAttribute("aria-current"), "page");
                     await settingsArticle.getByRole("link", { name: "Workspace", exact: true }).click();
                     await page.waitForURL((url) => new URL(url).pathname === "/settings/workspaces" && new URL(url).searchParams.get("workspace") === "confined-ws");
                     await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null);
-                    await settingsArticle.locator("select[data-scope-workspace-select]").selectOption("__new__");
+                    await page.locator("header select[data-scope-workspace-select]").selectOption("__new__");
                     await page.waitForURL((url) => new URL(url).pathname === "/settings/workspaces" && new URL(url).searchParams.get("new") === "1");
                     await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null);
                     const createForm = settingsArticle.locator("form#workspace-create");
                     await createForm.locator("[data-toggle-project-folder]").check();
                     assert.match(await createForm.locator("[data-project-folder-note]").textContent(), /configured workspace directory/u);
                     assert.doesNotMatch(await createForm.textContent(), new RegExp(scratch.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&"), "u"), "must not leak host base path");
-                    await settingsArticle.locator("select[data-scope-workspace-select]").selectOption("confined-ws");
-                    await page.waitForURL((url) => new URL(url).pathname === "/settings/workspaces" && new URL(url).searchParams.get("workspace") === "confined-ws");
+                    await page.locator("header select[data-scope-workspace-select]").selectOption("confined-ws");
                     await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null);
 
                     // /settings/mcp exposes streamable-http only and notes publicOnly
@@ -476,7 +469,7 @@ export default async function verifyWorkspaceSettings({ t, withDaemon }) {
         }
     });
 
-    await t.test("{§web-workspace-files} {§web-companion-pane} packed daemon supports HTTP upload, docked [Chat | Companion Pane], live Watch SSE 3-way merge across tabs, and delete on a rooted workspace", { timeout: 60_000 }, async () => {
+    await t.test("{§web-workspace-files} packed daemon supports HTTP upload, full-width Split preview, live Watch SSE 3-way merge across tabs, and delete on a rooted workspace", { timeout: 60_000 }, async () => {
         const { model, base } = await acquireSharedDaemon(withDaemon, false);
         model.reset();
         const projectDir = await mkdtemp(join(tmpdir(), "plurnk-web-collab-"));
@@ -504,30 +497,36 @@ export default async function verifyWorkspaceSettings({ t, withDaemon }) {
                 tabA.setDefaultTimeout(12_000);
                 tabB.setDefaultTimeout(12_000);
 
-                // 1. Open workbench in Tab A, toggle Companion Pane (`◫`) to Files, upload bylaws.md via real HTTP PUT, and verify on disk.
+                // 1. Open workbench in Tab A, navigate via [ ⚙ ] -> Workspace scope -> Files, upload bylaws.md via real HTTP PUT, and verify on disk.
                 await tabA.goto(new URL(directoryPath({ kind: "session", workspace, session: "session1" }), base).href);
                 await tabA.waitForFunction(() => document.querySelector("#session-status")?.dataset.connection === "connected");
-                await tabA.locator("#header-companion").click();
-                await tabA.locator('#companion-pane [data-files-browser]').waitFor({ state: "visible" });
+                await tabA.locator('header a[data-nav="settings"]').click();
+                await tabA.waitForURL((url) => new URL(url).pathname === "/settings/sessions");
+                await tabA.locator('header [data-scope-link="workspace"]').click();
+                await tabA.waitForURL((url) => new URL(url).pathname === "/settings/workspaces");
+                await tabA.locator('#workspace-settings [data-service-subnav] a[data-settings-section="members"]').click();
+                await tabA.waitForURL((url) => new URL(url).pathname === "/settings/members");
+                await tabA.locator("#workspace-settings [data-files-browser]").waitFor({ state: "visible" });
                 const bylawsSeed = ["# Bylaws", "", "Line 3 original.", "", "Line 5 original.", ""].join("\n");
-                await tabA.locator('#companion-pane input[data-files-upload-input]').setInputFiles({
+                await tabA.locator("#workspace-settings input[data-files-upload-input]").setInputFiles({
                     name: "bylaws.md",
                     mimeType: "text/markdown",
                     buffer: Buffer.from(bylawsSeed, "utf8"),
                 });
-                await tabA.locator('#companion-pane li[data-file-row][data-file-path="bylaws.md"]').waitFor({ state: "visible" });
+                await tabA.locator('#workspace-settings li[data-file-row][data-file-path="bylaws.md"]').waitFor({ state: "visible" });
                 assert.equal(await readFile(join(projectDir, "bylaws.md"), "utf8"), bylawsSeed);
 
-                // 2. Open bylaws.md in BOTH Tab A (docked) and Tab B (/settings/members?file=bylaws.md), edit non-overlapping lines, and verify live SSE 3-way merge.
-                await tabA.locator('#companion-pane li[data-file-row][data-file-path="bylaws.md"] button[data-file-open]').click();
-                await tabA.locator("#companion-pane textarea[data-file-editor]").waitFor({ state: "visible" });
+                // 2. Open bylaws.md in BOTH Tab A (full-width Split mode) and Tab B (/settings/members?file=bylaws.md), edit non-overlapping lines, and verify live SSE 3-way merge.
+                await tabA.locator('#workspace-settings li[data-file-row][data-file-path="bylaws.md"] button[data-file-open]').click();
+                await tabA.locator("#workspace-settings textarea[data-file-editor]").waitFor({ state: "visible" });
+                assert.equal(await tabA.locator('#workspace-settings button[data-editor-mode-btn="split"]').isVisible(), true, "Full-width Files activates Split mode");
                 await tabB.goto(new URL(`/settings/members?workspace=${encodeURIComponent(workspace)}&file=bylaws.md`, base).href);
                 await tabB.locator("textarea[data-file-editor]").waitFor({ state: "visible" });
 
                 await tabB.locator("textarea[data-file-editor]").fill(bylawsSeed.replace("Line 5 original.", "Line 5 from Tab B."));
-                await tabA.locator("#companion-pane textarea[data-file-editor]").fill(bylawsSeed.replace("# Bylaws", "# Rockford Bylaws"));
-                await tabA.locator("#companion-pane button[data-file-save]").click();
-                await tabA.waitForFunction(() => document.querySelector("#companion-pane [data-file-sync-status]")?.textContent === "Saved.");
+                await tabA.locator("#workspace-settings textarea[data-file-editor]").fill(bylawsSeed.replace("# Bylaws", "# Rockford Bylaws"));
+                await tabA.locator("#workspace-settings button[data-file-save]").click();
+                await tabA.waitForFunction(() => document.querySelector("#workspace-settings [data-file-sync-status]")?.textContent === "Saved.");
 
                 await tabB.waitForFunction(() => {
                     const el = document.querySelector("textarea[data-file-editor]");

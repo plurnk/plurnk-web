@@ -97,9 +97,9 @@ export default function observeSession(element, { main: suppliedMain = $("#main"
     void import("@plurnk/plurnk-contracts").catch(() => {});
 
     /** @type {string | null | undefined} */
-    let workspaceProjectRoot = $(main.ownerDocument.body, '#session-workspace [aria-label="Folderless workspace"]') ? null : undefined;
-    let latestWorkspaceName = $('#session-workspace [data-text="workspace-name"]')?.textContent?.trim()
-        || $("#session-workspace")?.textContent?.trim()
+    let workspaceProjectRoot = undefined;
+    let latestWorkspaceName = $("#workspace-tabs")?.getAttribute("data-workspace-name")?.trim()
+        || main.dataset.requestedWorkspace?.trim()
         || "";
     /** @type {import("@plurnk/plurnk-acp/client").AcpSessionStatus | undefined} */
     let status;
@@ -148,7 +148,8 @@ export default function observeSession(element, { main: suppliedMain = $("#main"
         toggleYolo,
         getContext: () => ({
             workspaceName: latestWorkspaceName
-                || $('#session-workspace [data-text="workspace-name"]')?.textContent?.trim()
+                || $("#workspace-tabs")?.getAttribute("data-workspace-name")?.trim()
+                || main.dataset.requestedWorkspace?.trim()
                 || "default",
             sessionName: element.dataset.sessionName || "session1",
         }),

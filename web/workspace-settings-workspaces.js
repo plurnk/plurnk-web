@@ -303,7 +303,7 @@ export function mountWorkspacesSettingsController(article, {
         void runMutation(async () => {
             const ctx = getContext();
             await invoke("workspace.archive", { workspaceId: ctx.workspaceId, archived: false });
-            navigateTo(directoryPath({ kind: "workspace", workspace: ctx.workspaceName }) ?? "/settings/search");
+            navigateTo(directoryPath({ kind: "workspace", workspace: ctx.workspaceName }) ?? "/search");
             return "Workspace unarchived.";
         });
     });

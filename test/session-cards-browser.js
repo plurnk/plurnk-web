@@ -147,8 +147,8 @@ export default async function verifySessionCards(t) {
             acpFixture.handleHttp(request, response);
             return;
         }
-        if (path === "/settings/search" || path === "/settings/search/" || path === "/settings/search/index.html") {
-            const body = documents.settings("search", {
+        if (path === "/search" || path === "/search/") {
+            const body = documents.search({
                 workspace: url.searchParams.get("workspace") ?? undefined,
                 session: url.searchParams.get("session") ?? undefined,
                 q: url.searchParams.get("q") ?? undefined,
@@ -161,7 +161,7 @@ export default async function verifySessionCards(t) {
             return;
         }
         if (path.startsWith("/~/")) {
-            // Serve a lightweight placeholder HTML page when testing navigation links off /settings/search
+            // Serve a lightweight placeholder HTML page when testing navigation links off /search
             response.writeHead(200, { ...privateHeaders, "content-type": "text/html; charset=utf-8" });
             response.end("<!doctype html><html lang=\"en\"><head><title>Workspace</title></head><body><main></main></body></html>");
             return;
@@ -217,7 +217,7 @@ export default async function verifySessionCards(t) {
                     currentWorkspaces = [{ id: 7, name, projectRoot, projectLabel: projectRoot, archivedAt: null }];
                     currentSessions = structuredClone(baseSessions);
 
-                    await page.goto(new URL("/settings/search", base).href, { waitUntil: "domcontentloaded" });
+                    await page.goto(new URL("/search", base).href, { waitUntil: "domcontentloaded" });
                     const wsArticle = page.locator('#search-workspaces > ul > li[data-directory-entry="workspace"][data-workspace-id="7"] > article');
                     await wsArticle.waitFor();
                     assert.equal(await wsArticle.getAttribute("aria-label"), projectRoot === null ? "Folderless workspace" : "Project workspace");
@@ -327,7 +327,7 @@ export default async function verifySessionCards(t) {
                     }
                 };
                 notificationRequests.length = 0;
-                await page.goto(new URL("/settings/search", base).href, { waitUntil: "domcontentloaded" });
+                await page.goto(new URL("/search", base).href, { waitUntil: "domcontentloaded" });
                 await page.locator('main[data-connection="connected"]').waitFor();
                 await page.locator('#search-workspaces a[data-session-link][aria-label="done"]').waitFor();
                 assert.equal(notificationRequests.length, 1);

@@ -169,4 +169,34 @@
     [data-folder="false"] {
         --directory-glyph: "☁️";
     }
+
+    /* {§web-search} Semantic error callout inside #search matching settings feedback. */
+    #search [data-search-feedback] {
+        display: flex;
+        align-items: flex-start;
+        gap: calc(var(--otm-spacing) * 0.6);
+        margin-block: 0 var(--otm-spacing);
+        padding: calc(var(--otm-spacing) * 0.6) calc(var(--otm-spacing) * 0.8);
+        border: var(--otm-border-width) solid var(--plurnk-error-border);
+        border-inline-start-width: calc(var(--otm-border-width) * 4);
+        border-radius: var(--otm-border-radius);
+        background-color: var(--plurnk-error-surface);
+    }
+
+    #search [data-search-feedback][data-feedback-level="idle"] {
+        display: none;
+    }
+
+    #search [data-search-feedback] [data-feedback-glyph]::before {
+        content: "⛔" / "";
+    }
+
+    #search [data-search-feedback] [data-feedback-body] > p {
+        margin: 0;
+        overflow-wrap: anywhere;
+    }
+
+    #search [data-search-feedback] [data-feedback-body] > p:empty {
+        display: none;
+    }
 }

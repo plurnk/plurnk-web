@@ -139,7 +139,7 @@ export async function loadWorkbenchSessionsFromAcp(workspaceName, signal, sessio
  *   readonly onSessionArchived?: (id: number, existing: WorkbenchSession | undefined) => void,
  *   readonly onSessionDeleted: (id: number, existing: WorkbenchSession | undefined) => void,
  *   readonly onReconcileTabs: () => void,
- *   readonly onSyncHeaderPlace: () => void,
+ *   readonly onSyncHeaderControls: () => void,
  *   readonly onResync: () => void,
  * }} ctx
  */
@@ -235,7 +235,7 @@ export function applyWorkbenchNotification(raw, ctx) {
             }
             if (changed) {
                 ctx.onReconcileTabs();
-                ctx.onSyncHeaderPlace();
+                ctx.onSyncHeaderControls();
             }
             return;
         }
@@ -307,7 +307,7 @@ export function applyWorkbenchNotification(raw, ctx) {
             if ((cur.title ?? null) === nextTitle) return;
             sessionsById.set(sid, { ...cur, title: nextTitle });
             ctx.onReconcileTabs();
-            ctx.onSyncHeaderPlace();
+            ctx.onSyncHeaderControls();
             return;
         }
         case "session/archived": {

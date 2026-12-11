@@ -408,7 +408,7 @@ test("{§web-workspace-settings} MCP registry, multi-key secrets, Skills Git dis
                         await page.waitForFunction(() => document.querySelectorAll('#workspace-settings [data-settings-panel="mcp"] [data-family-rows] > li').length === 2);
 
                         // Multi-key encrypted MCP secrets across Service & Workspace scopes (inline on service.mcp.replace)
-                        await settingsArticle.locator('[data-scope-link="service"]').click();
+                        await page.locator('header [data-scope-link="service"]').click();
                         await page.waitForURL((url) => new URL(url).pathname === "/settings/mcp" && new URL(url).search === "");
                         await page.waitForFunction(() => document.querySelector('#workspace-settings [data-settings-panel="mcp"]')?.getAttribute("data-panel-scope") === "service" && document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null);
                         await mcpDisclosure.locator("> summary").click();
@@ -427,7 +427,7 @@ test("{§web-workspace-settings} MCP registry, multi-key secrets, Skills Git dis
                         await svcWeatherRow.locator("details[data-entity-disclosure] > summary").click();
                         assert.equal(await svcWeatherRow.locator("[data-family-secrets]").textContent(), "Keys (2)");
 
-                        await settingsArticle.locator("select[data-scope-workspace-select]").selectOption(wsName);
+                        await page.locator("header select[data-scope-workspace-select]").selectOption(wsName);
                         await page.waitForURL((url) => new URL(url).pathname === "/settings/mcp" && new URL(url).searchParams.get("workspace") === wsName);
                         await page.waitForFunction(() => document.querySelector('#workspace-settings [data-settings-panel="mcp"]')?.getAttribute("data-panel-scope") === "workspace" && document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null);
                         const wsWeatherRow = mcpPanel.locator("[data-family-rows] > li", { hasText: "weather-tracker" });
@@ -651,13 +651,13 @@ test("{§web-workspace-settings} MCP registry, multi-key secrets, Skills Git dis
                 assert.equal(await settingsArticle.locator('[data-settings-panel="members"]').isVisible(), false);
                 assert.equal(await settingsArticle.locator('[data-text="ws-settings-message"]').textContent(), "This settings section is unavailable for this workspace.");
 
-                await settingsArticle.locator("select[data-scope-workspace-select]").selectOption("__new__");
+                await page.locator("header select[data-scope-workspace-select]").selectOption("__new__");
                 await page.waitForURL((url) => new URL(url).pathname === "/settings/workspaces" && new URL(url).searchParams.get("new") === "1");
                 await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null);
                 assert.equal(await settingsArticle.locator("[data-service-subnav-wrap]").isVisible(), false);
                 assert.equal(await settingsArticle.locator("form#workspace-create [data-project-folder-toggle]").isVisible(), false);
 
-                await settingsArticle.locator("select[data-scope-workspace-select]").selectOption("headless-confined");
+                await page.locator("header select[data-scope-workspace-select]").selectOption("headless-confined");
                 await page.waitForURL((url) => new URL(url).pathname === "/settings/workspaces" && new URL(url).searchParams.get("workspace") === "headless-confined");
                 await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null);
 

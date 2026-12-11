@@ -9,13 +9,14 @@ import { createServer, preview } from "vite";
 import {
     DEFAULT_SESSION_NAME,
     directoryPath,
-    isServiceTreeSection,
     nextSequentialName,
     parseDirectory,
     parseSessionHash,
     parseSettingsSection,
     resolveSettingsScope,
     scopeTargetHref,
+    searchPath,
+    settingsCloseHref,
     settingsPath,
     subtabHref,
     subtabsForScope,
@@ -121,7 +122,8 @@ test("{§web-workspace-creation} {§web-session-creation} {§web-workspace-setti
     assert.equal(nextSequentialName("workspace", ["workspace1", "workspace3"]), "workspace4");
     assert.equal(nextSequentialName("session", ["session1", "session2", "session0", "session01", "session-1", "custom"]), "session3");
 
-    assert.equal(settingsPath("search"), "/settings/search");
+    assert.equal(searchPath(), "/search");
+    assert.equal(searchPath({ workspace: "work", session: "s1" }), "/search?workspace=work&session=s1");
     assert.equal(settingsPath("workspaces", { workspace: "workspace1" }), "/settings/workspaces?workspace=workspace1");
     assert.equal(settingsPath("workspaces", { workspace: "~/ptl/project", session: "session1" }), "/settings/workspaces?workspace=%7E%2Fptl%2Fproject&session=session1");
     assert.equal(settingsPath("personas", { workspace: "work", session: "session1" }), "/settings/personas?workspace=work&session=session1");
@@ -131,24 +133,23 @@ test("{§web-workspace-creation} {§web-session-creation} {§web-workspace-setti
     assert.equal(settingsPath("workspaces", { workspace: "../legacy" }), null);
     assert.equal(settingsPath("BadSlug"), null);
 
-    const allowed = new Set(["search", "service", "workspaces", "sessions", "account"]);
-    assert.equal(parseSettingsSection("/settings/search", allowed), "search");
-    assert.equal(parseSettingsSection("/settings/search/", allowed), "search");
+    assert.equal(settingsCloseHref({ workspace: "work", session: "s1" }), "/~/work#s1");
+    assert.equal(settingsCloseHref({ workspace: "work" }), "/~/work");
+    assert.equal(settingsCloseHref({ from: "search" }), "/search");
+    assert.equal(settingsCloseHref({}), "/");
+
+    const allowed = new Set(["service", "workspaces", "sessions", "help", "account"]);
     assert.equal(parseSettingsSection("/settings/service", allowed), "service");
+    assert.equal(parseSettingsSection("/settings/service/", allowed), "service");
     assert.equal(parseSettingsSection("/settings/account", allowed), "account");
+    assert.equal(parseSettingsSection("/settings/help", allowed), "help");
     assert.equal(parseSettingsSection("/settings/bogus", allowed), null);
     assert.equal(parseSettingsSection("/settings/", allowed), null);
-    assert.equal(parseSettingsSection("/settings/search/extra", allowed), null);
+    assert.equal(parseSettingsSection("/settings/service/extra", allowed), null);
 
-    // Drillable Service containment scope resolution & href projection
-    assert.equal(isServiceTreeSection("search"), false);
-    assert.equal(isServiceTreeSection("help"), false);
-    assert.equal(isServiceTreeSection("account"), false);
-    assert.equal(isServiceTreeSection("service"), true);
-    assert.equal(isServiceTreeSection("mcp"), true);
-
-    assert.equal(resolveSettingsScope("search", { workspace: "work", session: "s1" }), null);
-    assert.equal(resolveSettingsScope("help", { workspace: "work", session: "s1" }), null);
+    // Containment scope resolution & href projection
+    assert.equal(resolveSettingsScope("help", { workspace: "work", session: "s1" }), "service");
+    assert.equal(resolveSettingsScope("account", { workspace: "work", session: "s1" }), "service");
     assert.equal(resolveSettingsScope("service", { workspace: "work", session: "s1" }), "service");
     assert.equal(resolveSettingsScope("models", {}), "service");
     assert.equal(resolveSettingsScope("models", { workspace: "work" }), "workspace");
@@ -167,11 +168,13 @@ test("{§web-workspace-creation} {§web-session-creation} {§web-workspace-setti
     assert.equal(resolveSettingsScope("env", { workspace: "work" }), "workspace");
     assert.equal(resolveSettingsScope("env", { workspace: "work", session: "s1" }), "session");
 
-    assert.deepEqual(subtabsForScope("service"), ["service", "models", "personas", "skills", "mcp", "env"]);
+    assert.deepEqual(subtabsForScope("service"), ["service", "models", "personas", "skills", "mcp", "env", "help"]);
+    assert.deepEqual(subtabsForScope("service", ["account", "billing"]), ["service", "models", "personas", "skills", "mcp", "env", "account", "billing", "help"]);
     assert.deepEqual(subtabsForScope("workspace"), ["members", "workspaces", "models", "personas", "skills", "mcp", "env", "schedule"]);
     assert.deepEqual(subtabsForScope("session"), ["sessions", "models", "personas", "env"]);
 
     assert.equal(subtabHref("models", "service", { workspace: "work", session: "s1" }), "/settings/models");
+    assert.equal(subtabHref("models", "service", { workspace: "work", session: "s1", extra: { from: "search" } }), "/settings/models?from=search");
     assert.equal(subtabHref("models", "workspace", { workspace: "work", session: "s1" }), "/settings/models?workspace=work");
     assert.equal(subtabHref("models", "workspace", { workspace: "work" }), "/settings/models?workspace=work");
     assert.equal(subtabHref("models", "session", { workspace: "work", session: "s1" }), "/settings/models?workspace=work&session=s1");
@@ -182,13 +185,14 @@ test("{§web-workspace-creation} {§web-session-creation} {§web-workspace-setti
 
     assert.equal(scopeTargetHref("service", "mcp", { workspace: "work", session: "s1" }), "/settings/mcp");
     assert.equal(scopeTargetHref("service", "models", { workspace: "work", session: "s1" }), "/settings/models");
+    assert.equal(scopeTargetHref("service", "help", { workspace: "work", session: "s1" }), "/settings/help");
     assert.equal(scopeTargetHref("service", "schedule", { workspace: "work", session: "s1" }), "/settings/service");
     assert.equal(scopeTargetHref("workspace", "mcp", { workspace: "work", session: "s1" }), "/settings/mcp?workspace=work");
     assert.equal(scopeTargetHref("workspace", "models", { workspace: "work", session: "s1" }), "/settings/models?workspace=work");
     assert.equal(scopeTargetHref("workspace", "personas", { workspace: "work", session: "s1" }), "/settings/personas?workspace=work");
     assert.equal(scopeTargetHref("workspace", "sessions", { workspace: "work", session: "s1" }), "/settings/workspaces?workspace=work");
     // {§web-workspace-settings} Downward workspace travel: rooted workspaces default to Files, folderless to Workspace; a section with a workspace contract always wins.
-    for (const unconstrained of ["service", "sessions", "search"]) {
+    for (const unconstrained of ["service", "sessions", "help"]) {
         assert.equal(scopeTargetHref("workspace", unconstrained, { workspace: "work", workspaceRooted: true }), `/settings/members?workspace=work`, unconstrained);
         assert.equal(scopeTargetHref("workspace", unconstrained, { workspace: "work" }), `/settings/workspaces?workspace=work`, unconstrained);
         assert.equal(scopeTargetHref("workspace", unconstrained, { workspace: "work", workspaceRooted: false }), `/settings/workspaces?workspace=work`, unconstrained);

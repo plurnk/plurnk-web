@@ -5,10 +5,9 @@ import {
     directoryPath,
     nextSequentialName,
     projectScopeBarState,
-    scopeTargetHref,
 } from "../src/directory-addresses.js";
 import { syncProjectFolderField } from "./dialogs.js";
-import { daemonPolicy, onDaemonPolicy } from "./endpoints.js";
+import { daemonPolicy, isFilesOnlyPolicy, onDaemonPolicy, resolveWorkspaceFileAccess } from "./endpoints.js";
 import managementAction from "./management-action.js";
 
 export { isRecord };
@@ -162,7 +161,7 @@ export async function allocateSequentialResource(kind, seenNames, attemptCreate,
 }
 
 /**
- * Shared DOM projection for `<nav data-service-scope-bar>` across `/settings/<section>` and `#companion-pane`.
+ * Shared DOM projection for `<nav data-service-scope-bar>` in `body > header` for Settings mode (`/settings/<section>`).
  *
  * @param {HTMLElement} hostEl
  * @param {HTMLElement} scopeBar
@@ -172,10 +171,8 @@ export async function allocateSequentialResource(kind, seenNames, attemptCreate,
  *   readonly workspaceName: string,
  *   readonly sessionName: string | null,
  *   readonly openCreate?: boolean,
+ *   readonly from?: string | null,
  *   readonly workspaceGlyph?: string,
- *   readonly showSessionOverride?: boolean,
- *   readonly serviceAvailable?: boolean,
- *   readonly explicitScopeLinks?: boolean,
  * }} state
  */
 export function renderScopeBarDom(hostEl, scopeBar, {
@@ -184,22 +181,20 @@ export function renderScopeBarDom(hostEl, scopeBar, {
     workspaceName,
     sessionName,
     openCreate = false,
+    from = null,
     workspaceGlyph,
-    showSessionOverride,
-    serviceAvailable = true,
-    explicitScopeLinks = false,
 }) {
     const projected = projectScopeBarState(section, activeScope, {
         workspace: workspaceName || null,
         session: sessionName,
         openCreate,
+        from,
     });
     scopeBar.dataset.activeScope = activeScope;
     hostEl.dataset.activeScope = activeScope;
 
     const svcLink = $(scopeBar, 'a[data-scope-link="service"]');
     if (svcLink instanceof HTMLAnchorElement) {
-        svcLink.hidden = !serviceAvailable;
         svcLink.href = projected.serviceHref;
         if (projected.serviceCurrent) svcLink.setAttribute("aria-current", "true");
         else svcLink.removeAttribute("aria-current");
@@ -211,12 +206,10 @@ export function renderScopeBarDom(hostEl, scopeBar, {
     if (wsSegment instanceof HTMLElement) {
         wsSegment.dataset.scopeActive = projected.wsSegmentActive ? "true" : "false";
     }
-    const wsLabel = explicitScopeLinks ? (projected.wsParam ?? (workspaceName || null)) : projected.wsParam;
+    const wsLabel = projected.wsParam;
     if (wsLink instanceof HTMLAnchorElement) {
         wsLink.hidden = wsLabel === null;
-        wsLink.href = explicitScopeLinks
-            ? (scopeTargetHref("workspace", section, { workspace: wsLabel }) ?? projected.workspaceHref)
-            : projected.workspaceHref;
+        wsLink.href = projected.workspaceHref;
         if (projected.wsCurrent) wsLink.setAttribute("aria-current", "true");
         else wsLink.removeAttribute("aria-current");
         the(wsLink, {
@@ -228,7 +221,7 @@ export function renderScopeBarDom(hostEl, scopeBar, {
         wsSelect.setAttribute("aria-label", wsLabel !== null ? "Switch workspace" : "Select workspace");
     }
 
-    const showSess = showSessionOverride !== undefined ? showSessionOverride : projected.showSessionSegment;
+    const showSess = projected.showSessionSegment;
     const sessSep = $(scopeBar, "[data-scope-session-sep]");
     const sessSegment = $(scopeBar, '[data-scope-segment="session"]');
     const sessLink = $(scopeBar, 'a[data-scope-link="session"]');
@@ -239,12 +232,10 @@ export function renderScopeBarDom(hostEl, scopeBar, {
         sessSegment.dataset.scopeActive = projected.sessSegmentActive ? "true" : "false";
     }
     if (sessLink instanceof HTMLAnchorElement) {
-        const sessParam = showSess ? (projected.sessParam ?? sessionName) : null;
+        const sessParam = showSess ? projected.sessParam : null;
         sessLink.hidden = sessParam === null;
         if (sessParam !== null) {
-            sessLink.href = explicitScopeLinks
-                ? (scopeTargetHref("session", section, { workspace: workspaceName, session: sessParam }) ?? projected.sessionHref)
-                : projected.sessionHref;
+            sessLink.href = projected.sessionHref;
             if (projected.sessCurrent) sessLink.setAttribute("aria-current", "true");
             else sessLink.removeAttribute("aria-current");
             the(sessLink, { "scope-session-label": `#${sessParam}` });
@@ -255,6 +246,94 @@ export function renderScopeBarDom(hostEl, scopeBar, {
     }
 
     return projected;
+}
+
+/**
+ * {§web-page-shell} Populate the Regular-mode header `[ Workspace ▾ ]` `<select>` (`data-header-workspace-select`).
+ * @param {HTMLSelectElement} selectEl
+ * @param {readonly WorkspaceSummary[]} workspaces
+ * @param {{
+ *   readonly currentWorkspaceName?: string,
+ *   readonly filesOnly?: boolean,
+ * }} [options]
+ */
+export function populateHeaderWorkspaceSelect(selectEl, workspaces, {
+    currentWorkspaceName = "",
+    filesOnly = false,
+} = {}) {
+    const visibleWorkspaces = workspaces
+        .filter((ws) => filesOnly
+            ? (ws.archivedAt === null && resolveWorkspaceFileAccess(ws) !== "none")
+            : (ws.archivedAt === null || ws.name === currentWorkspaceName))
+        .filter((ws) => directoryPath({ kind: "workspace", workspace: ws.name }) !== null);
+
+    const hasCurrent = currentWorkspaceName !== ""
+        && visibleWorkspaces.some((ws) => ws.name === currentWorkspaceName);
+
+    const choices = [
+        ...(currentWorkspaceName === ""
+            ? [{ value: "", label: "Workspace…", hidden: false, disabled: true }]
+            : (!hasCurrent
+                ? [{ value: currentWorkspaceName, label: `☁️ ${currentWorkspaceName}`, hidden: false, disabled: false }]
+                : [])),
+        ...visibleWorkspaces.map((ws) => {
+            const glyph = (ws.projectLabel ?? ws.projectRoot) !== null ? "🗂️" : "☁️";
+            const suffix = ws.archivedAt !== null
+                ? " (archived)"
+                : (filesOnly && resolveWorkspaceFileAccess(ws) === "read" ? " (read-only)" : "");
+            return {
+                value: ws.name,
+                label: `${glyph} ${ws.name}${suffix}`,
+                hidden: false,
+                disabled: false,
+            };
+        }),
+        ...(!filesOnly ? [{ value: "__new__", label: "+ New workspace…", hidden: false, disabled: false }] : []),
+    ];
+
+    $.cloneEach(selectEl, "#setting-option", choices, (optEl, choice) => {
+        the(optEl, {
+            "option-value": choice.value,
+            "option-label": choice.label,
+            "option-disabled": choice.disabled ? "" : null,
+        });
+        if (optEl instanceof HTMLOptionElement) optEl.hidden = choice.hidden;
+    });
+    selectEl.value = currentWorkspaceName;
+}
+
+/**
+ * {§web-page-shell} Wire `change` on `select[data-header-workspace-select]` inside `header` to navigate directly to `/~/<workspace>` or `/settings/workspaces?new=1`.
+ * @param {HTMLElement} header
+ * @param {{
+ *   readonly getCurrentWorkspaceName: () => string,
+ *   readonly confirmDiscard?: () => boolean,
+ *   readonly navigate: (url: string) => void,
+ * }} options
+ */
+export function wireHeaderWorkspaceSelect(header, {
+    getCurrentWorkspaceName,
+    confirmDiscard = () => true,
+    navigate,
+}) {
+    return on(header, "change", "select[data-header-workspace-select]", (_event, selectEl) => {
+        if (!(selectEl instanceof HTMLSelectElement)) return;
+        const val = selectEl.value;
+        const current = getCurrentWorkspaceName();
+        if (!val || val === current) return;
+        if (!confirmDiscard()) {
+            selectEl.value = current;
+            return;
+        }
+        selectEl.value = current;
+        if (val === "__new__") {
+            if (isFilesOnlyPolicy()) return;
+            navigate("/settings/workspaces?new=1");
+            return;
+        }
+        const dest = directoryPath({ kind: "workspace", workspace: val });
+        if (dest !== null) navigate(dest);
+    });
 }
 
 /**

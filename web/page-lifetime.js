@@ -97,6 +97,28 @@ if (typeof window !== "undefined" && typeof window.addEventListener === "functio
             }
         }
     });
+    if (typeof document !== "undefined") {
+        on.target(document, "click", (event) => {
+            if (event.defaultPrevented || !(event instanceof MouseEvent)) return;
+            if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+            const target = event.target;
+            if (!(target instanceof Element)) return;
+            const link = target.closest("a[href]");
+            if (!(link instanceof HTMLAnchorElement) || link.hasAttribute("download")) return;
+            const targetAttr = (link.getAttribute("target") ?? "").trim().toLowerCase();
+            if (targetAttr && targetAttr !== "_self") return;
+            const rawHref = link.getAttribute("href") ?? "";
+            if (!rawHref || rawHref.startsWith("#")) return;
+            try {
+                const parsed = new URL(link.href, location.href);
+                if (parsed.origin === location.origin && !isSameDocumentHashNavigation(parsed.href)) {
+                    notifySuspend(true);
+                }
+            } catch {
+                // Ignore unparseable hrefs.
+            }
+        });
+    }
 }
 
 /**

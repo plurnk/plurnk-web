@@ -294,8 +294,9 @@ test("{§web-workspace-files} {§web-arrival} {§web-configuration} {§web-diagr
         await page.waitForURL((u) => new URL(u).pathname === "/~/solo-docs");
         await page.locator('li[data-file-row][data-file-path="notes.md"]').waitFor({ state: "visible" });
         assert.equal(await page.locator("#workspace-tabs").isVisible(), false, "No session tab strip");
-        assert.equal(await page.locator("#header-companion").isVisible(), false, "No companion toggle");
-        assert.equal(await page.locator("[data-service-scope-bar]").isVisible(), false, "No workspace switcher for single workspace");
+        assert.equal(await page.locator('header a[data-nav="search"]').isVisible(), false, "Search hidden in files-only mode");
+        assert.equal(await page.locator("header [data-header-settings]").isVisible(), false, "Settings gear hidden in files-only mode");
+        assert.equal(await page.locator("header select[data-header-workspace-select]").isVisible(), false, "No workspace switcher for single workspace");
         assert.equal(await page.locator("details[data-members-rules]").isVisible(), false, "Rules disclosure withheld in files-only mode");
         assert.equal(singleFx.seenMethods.some((m) => m.startsWith("session/") || m.includes("workspace.members")), false);
         checkBrowser();
@@ -363,7 +364,7 @@ test("{§web-workspace-files} {§web-arrival} {§web-configuration} {§web-diagr
         assert.equal(await page.locator('li[data-workspace-name="docs-ro"] [data-files-access-badge]').textContent(), "Read-only");
         assert.equal(await page.locator('li[data-workspace-name="docs-rw"] [data-files-access-badge]').textContent(), "Read & write");
 
-        // Ctrl+K stays on / rather than navigating to unreachable /settings/search.
+        // Ctrl+K stays on / rather than navigating to /search.
         await page.keyboard.press("Control+k");
         assert.equal(new URL(page.url()).pathname, "/");
 
@@ -377,7 +378,7 @@ test("{§web-workspace-files} {§web-arrival} {§web-configuration} {§web-diagr
         assert.equal(await page.locator('li[data-file-path="notes.md"] button[data-file-untrack]').isVisible(), true);
         assert.equal(await page.locator('li[data-file-path="notes.md"] button[data-file-delete]').isVisible(), true);
         assert.equal(await page.locator("details[data-members-rules]").isVisible(), false);
-        const switcherValues = await page.locator("select[data-scope-workspace-select] option").evaluateAll(
+        const switcherValues = await page.locator("header select[data-header-workspace-select] option").evaluateAll(
             (opts) => opts.map((o) => /** @type {HTMLOptionElement} */ (o).value),
         );
         assert.equal(switcherValues.includes("__new__"), false, "Files-only switcher omits + New workspace…");
@@ -424,7 +425,7 @@ test("{§web-workspace-files} {§web-arrival} {§web-configuration} {§web-diagr
         await conflictBanner.waitFor({ state: "hidden" });
 
         // 4. Switch to RO workspace docs-ro via workspace switcher.
-        await page.locator("select[data-scope-workspace-select]").selectOption("docs-ro");
+        await page.locator("header select[data-header-workspace-select]").selectOption("docs-ro");
         await page.waitForURL((u) => new URL(u).pathname === "/~/docs-ro");
         await page.locator('li[data-file-row][data-file-path="README.md"]').waitFor({ state: "visible" });
 
@@ -477,16 +478,14 @@ test("{§web-workspace-files} {§web-arrival} {§web-configuration} {§web-diagr
         // 8. Direct `/settings/members?workspace=docs-ro` presents Files directly as full-width primary surface without unreachable settings chrome.
         await page.goto(`${fx.base}/settings/members?workspace=docs-ro`);
         await page.locator('li[data-file-row][data-file-path="README.md"]').waitFor({ state: "visible" });
-        assert.equal(await page.locator('ul[data-settings-nav] a[data-settings-section="service"]').isVisible(), false);
-        assert.equal(await page.locator('ul[data-settings-nav] a[data-settings-section="search"]').isVisible(), false);
-        assert.equal(await page.locator('ul[data-settings-nav] a[data-settings-section="help"]').isVisible(), false);
+        assert.equal(await page.locator('header [data-scope-link="service"]').isVisible(), false);
+        assert.equal(await page.locator('header [data-scope-segment="session"]').isVisible(), false);
         assert.equal(await page.locator("[data-service-subnav-wrap]").isVisible(), false);
-        assert.equal(await page.locator("[data-settings-dock]").isVisible(), false);
         assert.equal(await page.locator("[data-settings-close]").isVisible(), false);
         assert.equal(await page.locator("button[data-files-upload-trigger]").isVisible(), false);
 
-        // 9. Navigating to unreachable `/settings/service`, `/settings/models`, and `/settings/search` renders terminal 403 Forbidden.
-        for (const unreachable of ["/settings/service", "/settings/models?workspace=docs-rw", "/settings/search"]) {
+        // 9. Navigating to unreachable `/settings/service` and `/settings/models` renders terminal 403 Forbidden.
+        for (const unreachable of ["/settings/service", "/settings/models?workspace=docs-rw"]) {
             await page.goto(`${fx.base}${unreachable}`);
             await page.locator("#error-title").waitFor({ state: "visible" });
             assert.match(await page.locator("#error-title").textContent() ?? "", /403 Forbidden/u, unreachable);
@@ -587,11 +586,10 @@ test("{§web-workspace-files} {§web-arrival} {§web-configuration} {§web-diagr
         await page.goto(`${fx.base}/settings/members?workspace=full-ws`);
         await page.locator('li[data-file-row][data-file-path="notes.md"]').waitFor({ state: "visible" });
         assert.equal(await page.evaluate(() => document.body.dataset.policyMode ?? null), null);
-        assert.equal(await page.locator('header a[data-nav="search"]').isVisible(), true);
+        assert.equal(await page.locator('header [data-scope-link="service"]').isVisible(), true);
+        assert.equal(await page.locator("header a[data-settings-close]").isVisible(), true);
         assert.equal(await page.locator("details[data-members-rules]").isVisible(), true);
         assert.equal(await page.locator("button[data-files-upload-trigger]").isVisible(), true);
-        assert.equal(await page.locator('ul[data-settings-nav] a[data-settings-section="service"]').isVisible(), true);
-        // Binary row stays static-name for full-authority principals (no capability-driven change).
         await page.locator('details[data-files-dir][data-dir-path="assets"] > summary').click();
         const logoRow = page.locator('li[data-file-row][data-file-path="assets/logo.png"]');
         assert.equal(await logoRow.locator("button[data-file-open]").isVisible(), false);

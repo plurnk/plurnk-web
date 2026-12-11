@@ -9,7 +9,7 @@ import { navigateTo } from "./page-lifetime.js";
 import { isRecord } from "./workspace-records.js";
 
 /**
- * @typedef {"search" | "service" | "workspaces" | "sessions" | "models" | "mcp" | "skills" | "schedule" | "personas" | "members" | "env" | "help"} SettingsSection
+ * @typedef {"service" | "workspaces" | "sessions" | "models" | "mcp" | "skills" | "schedule" | "personas" | "members" | "env" | "help"} SettingsSection
  */
 
 /** @typedef {import("./workspace-records.js").WorkspaceSettingsContext} WorkspaceSettingsContext */
@@ -17,7 +17,6 @@ import { isRecord } from "./workspace-records.js";
 /** @typedef {import("../src/directory-addresses.js").SettingsScope} SettingsScope */
 
 export const SECTIONS = /** @type {const} */ ([
-    "search",
     "service",
     "workspaces",
     "sessions",
@@ -39,7 +38,7 @@ export const isSettingsSection = (value) =>
     typeof value === "string" && /** @type {readonly string[]} */ (SECTIONS).includes(value);
 
 /**
- * {§web-workspace-settings} {§web-companion-pane} Check whether a built-in settings section is enabled under `daemonPolicy()`.
+ * {§web-workspace-settings} Check whether a built-in settings section is enabled under `daemonPolicy()`.
  * @param {string} section
  * @param {{ readonly scope?: SettingsScope | null, readonly sessionName?: string | null }} [options]
  * @returns {boolean}
@@ -105,7 +104,7 @@ export function topicAffectsActiveSection(activeSection, familyOrTopic) {
 }
 
 /**
- * @param {HTMLElement} article
+ * @param {HTMLElement} scopeBar
  * @param {readonly WorkspaceSummary[]} workspaces
  * @param {{
  *   readonly ctx: WorkspaceSettingsContext,
@@ -113,8 +112,8 @@ export function topicAffectsActiveSection(activeSection, familyOrTopic) {
  *   readonly creatingWorkspace: boolean,
  * }} options
  */
-export function populateScopeWorkspaceSelect(article, workspaces, { ctx, effectiveScope, creatingWorkspace }) {
-    const wsSelect = $(article, "select[data-scope-workspace-select]");
+export function populateScopeWorkspaceSelect(scopeBar, workspaces, { ctx, effectiveScope, creatingWorkspace }) {
+    const wsSelect = $(scopeBar, "select[data-scope-workspace-select]");
     if (!(wsSelect instanceof HTMLSelectElement)) return;
     const filesOnly = isFilesOnlyPolicy();
     const hasBoundWs = !creatingWorkspace
@@ -156,7 +155,7 @@ export function populateScopeWorkspaceSelect(article, workspaces, { ctx, effecti
 }
 
 /**
- * @param {HTMLElement} article
+ * @param {HTMLElement} scopeBar
  * @param {readonly { readonly name: string, readonly title?: string | null, readonly archived?: boolean }[]} sessions
  * @param {{
  *   readonly ctx: WorkspaceSettingsContext,
@@ -165,13 +164,13 @@ export function populateScopeWorkspaceSelect(article, workspaces, { ctx, effecti
  *   readonly workspaceArchived?: boolean,
  * }} options
  */
-export function populateScopeSessionSelect(article, sessions, {
+export function populateScopeSessionSelect(scopeBar, sessions, {
     ctx,
     effectiveScope,
     creatingSession,
-    workspaceArchived = article.dataset.workspaceArchived === "true",
+    workspaceArchived = false,
 }) {
-    const sessSelect = $(article, "select[data-scope-session-select]");
+    const sessSelect = $(scopeBar, "select[data-scope-session-select]");
     if (!(sessSelect instanceof HTMLSelectElement)) return;
     const hasBoundSess = !creatingSession
         && effectiveScope === "session"
@@ -205,7 +204,7 @@ export function populateScopeSessionSelect(article, sessions, {
 }
 
 /**
- * @param {HTMLElement} article
+ * @param {HTMLElement} scopeBar
  * @param {{
  *   readonly activeSection: string,
  *   readonly creatingWorkspace: boolean,
@@ -215,7 +214,7 @@ export function populateScopeSessionSelect(article, sessions, {
  *   readonly resolveWorkspaceHref?: (workspaceName: string, workspaceRooted: boolean) => string | null,
  * }} options
  */
-export function wireScopeBarNavigation(article, {
+export function wireScopeBarNavigation(scopeBar, {
     activeSection,
     creatingWorkspace,
     creatingSession,
@@ -223,7 +222,7 @@ export function wireScopeBarNavigation(article, {
     confirmDiscard,
     resolveWorkspaceHref,
 }) {
-    on(article, "change", "select[data-scope-workspace-select]", (_event, select) => {
+    on(scopeBar, "change", "select[data-scope-workspace-select]", (_event, select) => {
         if (!(select instanceof HTMLSelectElement)) return;
         const val = select.value;
         const chosen = select.selectedOptions[0];
@@ -254,7 +253,7 @@ export function wireScopeBarNavigation(article, {
         if (dest !== null) navigateTo(dest);
     });
 
-    on(article, "change", "select[data-scope-session-select]", (_event, select) => {
+    on(scopeBar, "change", "select[data-scope-session-select]", (_event, select) => {
         if (!(select instanceof HTMLSelectElement)) return;
         const val = select.value;
         select.value = creatingSession ? "__new__" : "";
@@ -278,7 +277,7 @@ export function wireScopeBarNavigation(article, {
 }
 
 /**
- * {§web-workspace-settings} {§web-companion-pane} Shared Watch SSE dispatcher across full-page Settings and the docked Companion Pane.
+ * {§web-workspace-settings} Shared Watch SSE dispatcher for `/settings/<section>` and files-only `/~/<workspace>`.
  * @param {unknown} raw
  * @param {{
  *   readonly workspaceId: number,

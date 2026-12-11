@@ -183,17 +183,18 @@ export default async function verifyWorkspaceTabs({ t, withDaemon }) {
                 leadingOrder: barGeometry.leadingOrder,
             }, { belowStatus: true, atBottom: true, leadingOrder: true }, `Bottom tab bar geometry: ${JSON.stringify(barGeometry)}`);
 
-            // Clicking the already-active tab on desktop docks Session in #companion-pane; saving a title updates the tab label live with zero WS drop
+            // Clicking the already-active tab opens full-page /settings/sessions; saving a title updates the tab label when returning via [ ✕ ]
             await tabs.locator('a[data-tab-session="user"]').click();
-            const sessionPanel = page.locator('#companion-pane [data-settings-panel="sessions"]');
+            await page.waitForURL((url) => new URL(url).pathname === "/settings/sessions");
+            const sessionPanel = page.locator('#workspace-settings [data-settings-panel="sessions"]');
             await sessionPanel.waitFor({ state: "visible" });
-            await page.waitForFunction(() => document.querySelector("#companion-pane #workspace-settings")?.getAttribute("aria-busy") === null);
+            await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null);
             await sessionPanel.locator('#session-title input[name="title"]').fill("Main chat");
             await sessionPanel.getByRole("button", { name: "Save title", exact: true }).click();
-            await page.waitForFunction(() => document.querySelector("#companion-pane [data-text='ws-settings-message']")?.textContent === "Title: Main chat.");
+            await page.waitForFunction(() => document.querySelector("#workspace-settings [data-text='ws-settings-message']")?.textContent === "Title: Main chat.");
+            await page.locator("header a[data-settings-close]").click();
+            await waitConnectedSession(page, "user");
             await page.waitForFunction(() => document.querySelector('#workspace-tabs a[data-tab-session="user"] [data-tab-label]')?.textContent === "Main chat");
-            await page.locator("#companion-pane [data-companion-close]").click();
-            await page.waitForFunction(() => document.querySelector("#companion-pane") === null);
 
             // Clicking + navigates to /settings/sessions?…&new=1 standalone creation view; confirming empty creates a sequential unarchived tab that stays visible per archived_at IS NULL until archived via its inline × button!
             await plusLink.click();
@@ -255,23 +256,23 @@ export default async function verifyWorkspaceTabs({ t, withDaemon }) {
             assert.equal(await workerTab.count(), 1, "unarchived worker remains in #workspace-tabs after switching away");
             assert.equal(await tabs.locator('li[data-session-kind="fork"] a[data-tab-session="branch"]').count(), 1, "unarchived fork remains in tabs");
 
-            // Ctrl+K / Meta+K navigate to /settings/search preserving active workspace & session; Ctrl+K on /settings/search focuses the search field
+            // Ctrl+K / Meta+K navigate to /search preserving active workspace & session; Ctrl+K on /search focuses the search field
             await page.keyboard.press("Control+KeyK");
-            await page.waitForURL((url) => new URL(url).pathname === "/settings/search");
+            await page.waitForURL((url) => new URL(url).pathname === "/search");
             await page.locator('main[data-connection="connected"]').waitFor();
             const searchInput = page.locator("#search-controls input[data-overview-search]");
             await searchInput.fill("worker");
             await page.locator('#search-workspaces a[data-session-link][aria-label="worker"]').waitFor({ state: "visible" });
             await searchInput.fill("");
-            await page.locator("[data-settings-back]").focus();
+            await page.locator('header a[data-nav="settings"]').focus();
             await page.keyboard.press("Control+KeyK");
-            assert.equal(await page.evaluate(() => document.activeElement?.hasAttribute("data-overview-search")), true, "Ctrl+K focuses search input when already on /settings/search");
-            await page.locator("[data-settings-back]").click();
+            assert.equal(await page.evaluate(() => document.activeElement?.hasAttribute("data-overview-search")), true, "Ctrl+K focuses search input when already on /search");
+            await page.goBack();
             await waitConnectedSession(page, "user");
 
             await page.keyboard.press("Meta+KeyK");
-            await page.waitForURL((url) => new URL(url).pathname === "/settings/search");
-            await page.locator("[data-settings-back]").click();
+            await page.waitForURL((url) => new URL(url).pathname === "/search");
+            await page.locator("header select[data-header-workspace-select]").selectOption(workspace);
             await waitConnectedSession(page, "user");
 
             await tabs.locator('button[data-tab-archive="worker"]').click();
@@ -321,19 +322,20 @@ export default async function verifyWorkspaceTabs({ t, withDaemon }) {
             await waitConnectedSession(page, "branch");
             await tabs.locator('a[data-tab-session="user"]').click();
             await waitConnectedSession(page, "user");
-            await page.locator("#session-workspace").click();
-            await page.locator('#companion-pane [data-settings-panel="workspaces"]').waitFor({ state: "visible" });
-            await page.locator("#companion-pane #workspace-settings [data-sessions-rows] > li").first().waitFor({ state: "visible" });
-            await page.waitForFunction(() => document.querySelector("#companion-pane #workspace-settings")?.getAttribute("aria-busy") === null);
-            await page.locator('#companion-pane #workspace-settings [data-settings-panel="workspaces"] [data-collection-filter-form] select[name="state"]').selectOption("archived");
-            const archivedRow = page.locator('#companion-pane #workspace-settings [data-sessions-rows] > li', { hasText: "#chord-session" });
+            await page.locator('header a[data-nav="settings"]').click();
+            await page.waitForURL((url) => new URL(url).pathname === "/settings/sessions");
+            await page.locator('header [data-scope-link="workspace"]').click();
+            await page.waitForURL((url) => new URL(url).pathname === "/settings/workspaces");
+            await page.locator('#workspace-settings [data-sessions-rows] > li').first().waitFor({ state: "visible" });
+            await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null);
+            await page.locator('#workspace-settings [data-settings-panel="workspaces"] [data-collection-filter-form] select[name="state"]').selectOption("archived");
+            const archivedRow = page.locator('#workspace-settings [data-sessions-rows] > li', { hasText: "#chord-session" });
             await archivedRow.waitFor({ state: "visible" });
             assert.equal(await archivedRow.getByRole("button", { name: "Unarchive", exact: true }).isVisible(), true);
-
             checkBrowser();
             await context.close();
 
-            // Below 768px (320px mobile), #workspace-tabs hides, top bar collapses to [🔍] WSLabel#SessionLabel, #session-model stays in status strip, and #header-session opens /settings/sessions without horizontal overflow!
+            // Below 768px (320px mobile), #workspace-tabs swaps the <ul> tab strip for a compact session <select>, top row keeps [🔍] [Workspace ▾] [⚙], and #session-model stays in status strip without horizontal overflow!
             const mobileContext = await browser.newContext({ viewport: { width: 320, height: 640 } });
             const checkMobile = browserDiagnostics(mobileContext);
             const mobilePage = await mobileContext.newPage();
@@ -341,25 +343,28 @@ export default async function verifyWorkspaceTabs({ t, withDaemon }) {
             await mobilePage.goto(new URL(userPath, base).href);
             await waitConnectedSession(mobilePage, "user");
             const mobileTabs = mobilePage.locator("#workspace-tabs");
-            assert.equal(await mobileTabs.isVisible(), false, "below 768px hides the bottom tab bar");
-            assert.deepEqual(await mobilePage.locator("#header-place > a").evaluateAll((links) => links.map((a) => a.id)), ["session-workspace", "header-session"], "top bar place holds only workspace and session links");
+            const mobileSessionSelect = mobileTabs.locator("select[data-mobile-session-select]");
+            assert.equal(await mobileTabs.isVisible(), true, "below 768px keeps bottom bar visible for compact session <select>");
+            assert.equal(await mobileTabs.locator("> ul").isVisible(), false, "below 768px hides the desktop <ul> tab strip");
+            assert.equal(await mobileSessionSelect.isVisible(), true, "below 768px shows compact session <select>");
+            assert.equal(await mobilePage.locator("header select[data-header-workspace-select]").isVisible(), true, "320px keeps [ Workspace ▾ ] in top row");
+            assert.equal(await mobilePage.locator('header a[data-nav="settings"]').isVisible(), true, "320px keeps [ ⚙ ] in top row");
             assert.equal(await mobilePage.locator("#session-model").isVisible(), true, "below 768px keeps #session-model in status strip");
-            const mobileHeaderSession = mobilePage.locator("#header-session");
-            assert.equal(await mobileHeaderSession.isVisible(), true, "below 768px keeps #header-session in top bar");
-            assert.equal(await mobileHeaderSession.locator('[data-text="header-session-name"]').textContent(), "user");
             assert.ok((await mobilePage.evaluate(() => document.documentElement.scrollWidth)) <= 320, "320px session view has no horizontal overflow");
-            await mobileHeaderSession.click();
+            await mobileSessionSelect.selectOption("branch");
+            await waitConnectedSession(mobilePage, "branch");
+            await mobilePage.locator('header a[data-nav="settings"]').click();
             await mobilePage.waitForURL((url) => new URL(url).pathname === "/settings/sessions");
             await mobilePage.locator('#workspace-settings [data-settings-panel="sessions"]').waitFor({ state: "visible" });
             await mobilePage.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null);
             assert.ok((await mobilePage.evaluate(() => document.documentElement.scrollWidth)) <= 320, "320px /settings/sessions has no horizontal overflow");
-            await mobilePage.locator('#workspace-settings [data-scope-link="workspace"]').click();
+            await mobilePage.locator('header [data-scope-link="workspace"]').click();
             await mobilePage.waitForURL((url) => new URL(url).pathname === "/settings/workspaces");
             await mobilePage.locator("#workspace-settings [data-sessions-rows] > li").first().waitFor({ state: "visible" });
             assert.ok((await mobilePage.evaluate(() => document.documentElement.scrollWidth)) <= 320, "320px /settings/workspaces has no horizontal overflow");
-            await mobilePage.locator('#workspace-settings [data-sessions-rows] a[data-session-link]', { hasText: "#branch" }).click();
-            await waitConnectedSession(mobilePage, "branch");
-            assert.equal(await mobileHeaderSession.locator('[data-text="header-session-name"]').textContent(), "branch");
+            await mobilePage.locator('#workspace-settings [data-sessions-rows] a[data-session-link]', { hasText: "#user" }).click();
+            await waitConnectedSession(mobilePage, "user");
+            assert.equal(await mobileSessionSelect.inputValue(), "user");
             checkMobile();
             await mobileContext.close();
         } finally {

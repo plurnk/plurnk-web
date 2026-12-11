@@ -84,7 +84,7 @@ export default async function verifyRouteSettlement(t, createModule) {
         for (const [path, method] of [
             ["/", "GET"],
             ["/manifest.webmanifest", "GET"],
-            ["/settings/search", "GET"],
+            ["/search", "GET"],
             ["/~/", "GET"],
             ["/~/example", "GET"],
             ["/settings/", "GET"],
