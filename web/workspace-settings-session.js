@@ -410,7 +410,7 @@ export function mountWorkspaceAndSessionSettings(article, {
             if (article.dataset.workspaceArchived === "true") {
                 await invoke("workspace.archive", { workspaceId: ctx.workspaceId, archived: false });
             }
-            navigateTo(directoryPath({ kind: "session", workspace: ctx.workspaceName, session: ctx.sessionName }) ?? "/settings/search");
+            navigateTo(directoryPath({ kind: "session", workspace: ctx.workspaceName, session: ctx.sessionName }) ?? "/search");
             return "Session unarchived.";
         });
     });

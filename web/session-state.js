@@ -12,7 +12,7 @@ export default function sessionState(element, main = $("#main")) {
     if (!sessionId || !sessionName) throw new Error("Session identity is incomplete.");
     const folder = main instanceof HTMLElement ? $(main, "#session-folder") : null;
     const connectionNotice = main instanceof HTMLElement ? $(main, "#session-connection") : null;
-    if (!(main instanceof HTMLElement) || !folder || !connectionNotice || (main.isConnected && !$("#session-workspace"))) {
+    if (!(main instanceof HTMLElement) || !folder || !connectionNotice) {
         throw new Error("Session status document is incomplete.");
     }
     const presentDescendants = sessionDescendants(element);
@@ -24,25 +24,11 @@ export default function sessionState(element, main = $("#main")) {
         the("page-title", latestIdentity.pageTitle);
         const searchNav = $('header a[data-nav="search"]');
         if (searchNav) {
-            the(searchNav, { "search-settings-path": latestIdentity.searchSettingsPath });
+            the(searchNav, { "search-path": latestIdentity.searchPath });
         }
-        const wsControl = $("#session-workspace");
-        if (wsControl) {
-            the(wsControl, {
-                "workspace-name": latestIdentity.workspaceName,
-                "workspace-path": latestIdentity.workspacePath,
-                "workspace-settings-path": latestIdentity.workspaceSettingsPath,
-                "workspace-icon": latestIdentity.workspaceIcon,
-                "workspace-icon-label": latestIdentity.workspaceIconLabel,
-            });
-        }
-        const headerSession = $("#header-session");
-        if (headerSession instanceof HTMLElement) {
-            headerSession.hidden = false;
-            the(headerSession, {
-                "header-session-name": sessionName,
-                "header-session-settings-path": latestIdentity.sessionSettingsPath,
-            });
+        const settingsNav = $('header a[data-nav="settings"]');
+        if (settingsNav) {
+            the(settingsNav, { "settings-path": latestIdentity.sessionSettingsPath });
         }
         for (const el of $$('[data-text="active-session-name"]')) {
             if (el.textContent !== sessionName) el.textContent = sessionName;

@@ -24,14 +24,16 @@ export default function renderInPageError(main, status, message, recovery = "") 
     the("page-title", formatPageTitle(title));
     main.dataset.page = "error";
     delete main.dataset.connection;
-    const place = $("#header-place");
-    if (place instanceof HTMLElement) place.remove();
-    const companionToggle = $("#header-companion");
-    if (companionToggle instanceof HTMLElement) companionToggle.remove();
-    const footer = $("#session-status");
-    if (footer instanceof HTMLElement) footer.remove();
-    const tabs = $("#workspace-tabs");
-    if (tabs instanceof HTMLElement) tabs.remove();
+    for (const staleSelector of [
+        "header [data-header-workspace-select]",
+        "header [data-service-scope-bar]",
+        "header [data-header-settings]",
+        "header [data-header-close]",
+    ]) {
+        $(staleSelector)?.remove();
+    }
+    $("#session-status")?.remove();
+    $("#workspace-tabs")?.remove();
     main.replaceChildren();
     const card = $.clone(main, "#error-view");
     the(card, {

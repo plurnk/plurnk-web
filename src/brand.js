@@ -27,7 +27,6 @@ export const BUG_REPORT_URL = "https://github.com/plurnk/plurnk/issues";
 export const BRAND_THEME_CSS_PATH = "/brand/theme.css";
 export const MAX_BRAND_FILE_BYTES = 1024 * 1024;
 export const BUILTIN_SETTINGS_SECTIONS = Object.freeze([
-    "search",
     "service",
     "workspaces",
     "sessions",
@@ -40,7 +39,7 @@ export const BUILTIN_SETTINGS_SECTIONS = Object.freeze([
     "env",
     "help",
 ]);
-const RESERVED_SETTINGS_SECTION_SET = new Set([...BUILTIN_SETTINGS_SECTIONS, "about"]);
+const RESERVED_SETTINGS_SECTION_SET = new Set([...BUILTIN_SETTINGS_SECTIONS, "search", "about"]);
 const MAX_APP_NAME_CHARS = 100;
 const MAX_APP_DESCRIPTION_CHARS = 300;
 const MAX_ABOUT_LINKS = 20;

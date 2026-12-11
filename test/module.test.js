@@ -124,12 +124,12 @@ test("{§web-configuration} {§web-browser-security} PLURNK_ACP_URL stamps boot 
     const base = `http://127.0.0.1:${server.address().port}`;
 
     const daemonDir = await fetch(`${base}/~/`, { redirect: "manual" });
-    assert.equal(daemonDir.status, 303, "{§web-search} GET /~/ redirects to /settings/search");
-    assert.equal(daemonDir.headers.get("location"), "/settings/search");
+    assert.equal(daemonDir.status, 303, "{§web-search} GET /~/ redirects to /search");
+    assert.equal(daemonDir.headers.get("location"), "/search");
 
     const settingsRoot = await fetch(`${base}/settings/?workspace=work`, { redirect: "manual" });
-    assert.equal(settingsRoot.status, 303, "{§web-workspace-settings} GET /settings/ redirects to /settings/search preserving query");
-    assert.equal(settingsRoot.headers.get("location"), "/settings/search?workspace=work");
+    assert.equal(settingsRoot.status, 303, "{§web-workspace-settings} GET /settings/ redirects to /settings/service preserving query");
+    assert.equal(settingsRoot.headers.get("location"), "/settings/service?workspace=work");
 
     const settingsAbout = await fetch(`${base}/settings/about?workspace=work`, { redirect: "manual" });
     assert.equal(settingsAbout.status, 303, "{§web-workspace-settings} GET /settings/about redirects to /settings/help#about preserving query");
@@ -141,9 +141,9 @@ test("{§web-configuration} {§web-browser-security} PLURNK_ACP_URL stamps boot 
     for (const [path, expectedPage] of /** @type {const} */ ([
         ["/", "home"],
         ["/index.html", "home"],
+        ["/search", "search"],
         ["/~/work", "session"],
         ["/~/team/project", "session"],
-        ["/settings/search", "settings"],
         ["/settings/service", "settings"],
         ["/settings/workspaces?workspace=work", "settings"],
         ["/settings/sessions?workspace=work", "settings"],
@@ -736,7 +736,7 @@ test("{§web-bff-auth} {§web-configuration} {§web-browser-security} PLURNK_WEB
     await once(server, "listening");
     const base = `http://127.0.0.1:${server.address().port}`;
 
-    for (const path of ["/", "/settings/search", "/settings/workspaces", "/~/work"]) {
+    for (const path of ["/", "/search", "/settings/workspaces", "/~/work"]) {
         const res = await fetch(`${base}${path}`);
         assert.equal(res.status, 200, path);
         assert.match(res.headers.get("content-security-policy") ?? "", /script-src 'self'[\s\S]*form-action 'self'[\s\S]*frame-ancestors 'none'/u);
@@ -933,7 +933,7 @@ test("{§web-brand} {§web-document} default XDG theme.css discovery, live reloa
     const checkBrowser = browserDiagnostics(context);
     try {
         const page = await context.newPage();
-        await page.goto(`${base}/settings/search`);
+        await page.goto(`${base}/search`);
         const draftInput = page.locator('#search-controls input[name="q"]');
         await draftInput.waitFor();
         // Wait for Watch SSE subscriber to connect before triggering live reload

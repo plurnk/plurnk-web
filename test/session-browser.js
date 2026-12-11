@@ -908,7 +908,7 @@ export default async function verifySessionPage({ t, withDaemon }) {
                         await page.waitForFunction(() => document.querySelector('[data-status-field="lifecycle"]')?.getAttribute("aria-label") === "completed");
                         await connected();
                         assert.equal(observations.at(-1).params.sessionId, identity, "the open page reattaches by ID after another client renames its workspace");
-                        assert.equal(await page.locator("#session-workspace [data-text=workspace-name]").textContent(), renamed);
+                        assert.equal(await page.locator("header select[data-header-workspace-select]").inputValue(), renamed);
                         assert.equal(await page.locator("#session-reconnect").getAttribute("action"), directoryPath({ kind: "session", workspace: renamed, session: sessionId }));
                         assert.equal(await page.title(), `${renamed}#user — Plurnk`);
                         assert.equal(page.url(), new URL(path, base).href, "a live rename does not rewrite browser history");
@@ -970,7 +970,7 @@ export default async function verifySessionPage({ t, withDaemon }) {
                         ]);
                         assert.equal(await value(page, "lifecycle"), "running");
                         const second = await context.newPage();
-                        await second.goto(new URL("/settings/search", base).href);
+                        await second.goto(new URL("/search", base).href);
                         await second.getByRole("button", { name: "Sign out", exact: true }).click();
                         await second.waitForURL((url) => new URL(url).origin === idp.issuer && new URL(url).pathname === "/authorize");
                         await page.waitForFunction(() => document.querySelector("#session-status")?.dataset.connection === "signed-out");
@@ -1025,7 +1025,7 @@ export default async function verifySessionPage({ t, withDaemon }) {
                                 observations.push(body);
                             }
                         });
-                        await page.goto(new URL("/settings/search", proxy.url).href);
+                        await page.goto(new URL("/search", proxy.url).href);
                         assert.equal(
                             requests.some((request) => /\/(?:session-[A-Za-z0-9_-]{8}|session-commands-[^/]+|workspace-workbench-[^/]+)\.js$/u.test(new URL(request.url()).pathname)),
                             false,

@@ -1,4 +1,4 @@
-import { directoryPath, settingsPath } from "../src/directory-addresses.js";
+import { directoryPath, searchPath, settingsPath } from "../src/directory-addresses.js";
 import { formatPageTitle } from "./endpoints.js";
 
 /** @typedef {Omit<import("@plurnk/plurnk-acp/client").AcpDescendantState, "gates"> & {gates: import("@plurnk/plurnk-acp/client").AcpDescendantState["gates"] | number}} DescendantItem */
@@ -234,7 +234,7 @@ export function workspaceIdentity({ name, projectLabel }, session) {
         workspaceName: name,
         workspacePath,
         sessionPath,
-        searchSettingsPath: settingsPath("search", { workspace: name, session }) ?? "/settings/search",
+        searchPath: searchPath({ workspace: name, session }),
         workspaceSettingsPath: settingsPath("workspaces", { workspace: name }) ?? "/settings/workspaces",
         sessionSettingsPath: settingsPath("sessions", { workspace: name, session }) ?? "/settings/sessions",
         modelsSettingsPath: settingsPath("models", { workspace: name, session }) ?? "/settings/models",

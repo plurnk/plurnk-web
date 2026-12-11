@@ -266,7 +266,7 @@ test("{§web-package} packed module on the candidate daemon", { timeout: 600_000
                 const checkBrowser = browserDiagnostics(context);
                 try {
                     const page = await context.newPage();
-                    await page.goto(new URL("/settings/search", base).href);
+                    await page.goto(new URL("/search", base).href);
                     await page.locator('main[data-connection="connected"]').waitFor();
                     assert.equal(await page.title(), "Search — Acme Studio");
                     assert.equal(await page.locator('meta[name="theme-color"]').getAttribute("content"), "#0055aa");
@@ -344,7 +344,7 @@ test("{§web-package} packed module on the candidate daemon", { timeout: 600_000
             assert.equal(accountRes.status, 200);
             assert.equal(accountRes.headers.get("x-frame-options"), "DENY");
             assert.match(accountRes.headers.get("content-security-policy") ?? "", /script-src 'self'[\s\S]*frame-ancestors 'none'/u);
-            const searchHtml = await (await fetch(new URL("/settings/search", base))).text();
+            const searchHtml = await (await fetch(new URL("/search", base))).text();
             assert.doesNotMatch(searchHtml, /\/brand\/tabs\/account\.js/u, "other pages never load extension scripts");
 
             const browser = await launchBrowser(chromium);
@@ -361,11 +361,11 @@ test("{§web-package} packed module on the candidate daemon", { timeout: 600_000
                     await page.waitForFunction(() => document.querySelector("[data-ext-rendered]")?.textContent === "account|ws=|sess=none");
                     assert.equal(await page.locator('#workspace-settings [data-settings-section="account"]').getAttribute("aria-current"), "page");
 
-                    const navOrder = await page.locator("#workspace-settings [data-settings-nav] a[data-settings-section]").evaluateAll(
+                    const navOrder = await page.locator("#workspace-settings [data-service-subnav] a[data-settings-section]").evaluateAll(
                         (els) => els.map((el) => el.getAttribute("data-settings-section")),
                     );
-                    assert.deepEqual(navOrder, ["search", "service", "account", "billing", "help"]);
-                    assert.equal(await page.locator("#workspace-settings [data-service-scope-bar]").count(), 0, "extension tab renders zero second-layer Service scope chrome");
+                    assert.deepEqual(navOrder, ["service", "models", "personas", "skills", "mcp", "env", "account", "billing", "help"]);
+                    assert.equal(await page.locator("header [data-service-scope-bar]").getAttribute("data-active-scope"), "service");
 
                     // 2. HTML-only extension tab renders via path navigation without errors.
                     await page.locator('#workspace-settings [data-settings-section="billing"]').click();
@@ -383,31 +383,29 @@ test("{§web-package} packed module on the candidate daemon", { timeout: 600_000
                     await accountPanel.waitFor({ state: "visible" });
                     await page.waitForFunction(() => document.querySelector("[data-ext-rendered]")?.textContent === "account|ws=workspace1|sess=session1");
                     assert.ok(Number(await accountPanel.locator("[data-ext-count]").textContent()) >= 1);
+                    assert.equal(await page.locator("header a[data-settings-close]").getAttribute("href"), "/~/workspace1#session1");
 
-                    // 4. Switch to Service tab (entering at active session depth), travel upward via workspace & service scope links, drill back down via dropdowns, and return to Account without errors.
-                    await page.locator('#workspace-settings [data-settings-nav] [data-settings-section="service"]').click();
-                    await page.waitForURL((url) => new URL(url).pathname === "/settings/sessions" && new URL(url).searchParams.get("session") === "session1");
-                    await page.locator('#workspace-settings [data-settings-panel="sessions"]').waitFor({ state: "visible" });
-                    await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null);
-                    await page.locator('#workspace-settings [data-scope-link="workspace"]').click();
-                    await page.waitForURL((url) => new URL(url).pathname === "/settings/workspaces" && new URL(url).searchParams.get("session") === null);
-                    await page.locator('#workspace-settings [data-settings-panel="workspaces"]').waitFor({ state: "visible" });
-                    await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null);
-                    await page.locator('#workspace-settings [data-scope-link="service"]').click();
-                    await page.waitForURL((url) => new URL(url).pathname === "/settings/service" && new URL(url).search === "");
+                    // 4. Switch to Service tab (Service scope), drill down into Workspace & Session scopes via header scope controls, travel back up to Service, and return to Account without errors.
+                    await page.locator('#workspace-settings [data-service-subnav] [data-settings-section="service"]').click();
+                    await page.waitForURL((url) => new URL(url).pathname === "/settings/service");
                     await page.locator('#workspace-settings [data-settings-panel="service"]').waitFor({ state: "visible" });
                     await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null);
-                    await page.locator("#workspace-settings select[data-scope-workspace-select]").selectOption("workspace1");
+                    await page.locator("header select[data-scope-workspace-select]").selectOption("workspace1");
                     await page.waitForURL((url) => new URL(url).pathname === "/settings/workspaces" && new URL(url).searchParams.get("workspace") === "workspace1");
                     await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null);
-                    await page.locator("#workspace-settings select[data-scope-session-select]").selectOption("session1");
+                    await page.locator("header select[data-scope-session-select]").selectOption("session1");
                     await page.waitForURL((url) => new URL(url).pathname === "/settings/sessions" && new URL(url).searchParams.get("session") === "session1");
                     await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null);
-                    await page.locator('#workspace-settings [data-settings-nav] [data-settings-section="account"]').click();
-                    await page.waitForURL((url) => new URL(url).pathname === "/settings/account" && new URL(url).searchParams.get("session") === "session1");
+                    await page.locator('header [data-scope-link="workspace"]').click();
+                    await page.waitForURL((url) => new URL(url).pathname === "/settings/workspaces" && new URL(url).searchParams.get("session") === null);
+                    await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null);
+                    await page.locator('header [data-scope-link="service"]').click();
+                    await page.waitForURL((url) => new URL(url).pathname === "/settings/service" && new URL(url).search === "");
+                    await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null);
+                    await page.locator('#workspace-settings [data-service-subnav] [data-settings-section="account"]').click();
+                    await page.waitForURL((url) => new URL(url).pathname === "/settings/account");
                     await accountPanel.waitFor({ state: "visible" });
-                    await page.waitForFunction(() => document.querySelector("[data-ext-rendered]")?.textContent === "account|ws=workspace1|sess=session1");
-
+                    await page.waitForFunction(() => document.querySelector("[data-ext-rendered]")?.textContent === "account|ws=|sess=none");
                     checkBrowser();
                 } finally {
                     await context.close();

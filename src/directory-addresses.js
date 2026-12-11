@@ -69,51 +69,39 @@ export function nextSequentialName(prefix, existingNames) {
     }
     return `${prefix}${max + 1}`;
 }
-
 const SETTINGS_SECTION_PATTERN = /^[a-z0-9][a-z0-9-]{0,31}$/u;
 
 /** @typedef {"service" | "workspace" | "session"} SettingsScope */
 
-export const SERVICE_TREE_SECTIONS = Object.freeze([
-    "service",
-    "workspaces",
-    "sessions",
-    "models",
-    "mcp",
-    "skills",
-    "schedule",
-    "personas",
-    "members",
-    "env",
-]);
-const SERVICE_TREE_SECTION_SET = new Set(SERVICE_TREE_SECTIONS);
-export const SERVICE_SCOPE_SECTIONS = Object.freeze(["service", "models", "personas", "skills", "mcp", "env"]);
+export const SERVICE_SCOPE_SECTIONS = Object.freeze(["service", "models", "personas", "skills", "mcp", "env", "help"]);
 export const WORKSPACE_SCOPE_SECTIONS = Object.freeze(["members", "workspaces", "models", "personas", "skills", "mcp", "env", "schedule"]);
 export const SESSION_SCOPE_SECTIONS = Object.freeze(["sessions", "models", "personas", "env"]);
+const SERVICE_SCOPE_SECTION_SET = new Set(SERVICE_SCOPE_SECTIONS);
+const WORKSPACE_SCOPE_SECTION_SET = new Set(WORKSPACE_SCOPE_SECTIONS);
+const SESSION_SCOPE_SECTION_SET = new Set(SESSION_SCOPE_SECTIONS);
+const WORKSPACE_ONLY_SECTION_SET = new Set(["workspaces", "schedule", "members"]);
 const THREE_SCOPE_SECTION_SET = new Set(["models", "personas", "env"]);
+const TWO_SCOPE_SECTION_SET = new Set(["mcp", "skills"]);
 
 /**
- * {§web-workspace-settings} Return whether a settings section belongs to the drillable `Service` hierarchy.
- * @param {string} section
- * @returns {boolean}
- */
-export function isServiceTreeSection(section) {
-    return SERVICE_TREE_SECTION_SET.has(section);
-}
-
-/**
- * {§web-workspace-settings} Return the ordered sub-tab section ids valid for a containment scope.
+ * {§web-workspace-settings} {§web-settings-extensions} Return the ordered tab section ids valid for a containment scope.
+ * Extension tabs sit at Service scope immediately before `help`.
  * @param {SettingsScope} scope
+ * @param {readonly string[]} [extensionIds]
  * @returns {readonly string[]}
  */
-export function subtabsForScope(scope) {
-    if (scope === "service") return SERVICE_SCOPE_SECTIONS;
+export function subtabsForScope(scope, extensionIds = []) {
+    if (scope === "service") {
+        if (extensionIds.length === 0) return SERVICE_SCOPE_SECTIONS;
+        return ["service", "models", "personas", "skills", "mcp", "env", ...extensionIds, "help"];
+    }
     if (scope === "session") return SESSION_SCOPE_SECTIONS;
     return WORKSPACE_SCOPE_SECTIONS;
 }
 
 /**
- * {§web-workspace-settings} Resolve the active containment scope from URL path and query depth (`null` for single-layer top tabs).
+ * {§web-workspace-settings} {§web-settings-extensions} Resolve the active containment scope from URL path and query depth.
+ * `service`, `help`, and host extension tabs always resolve to `"service"`.
  * @param {string} section
  * @param {{
  *   readonly workspace?: string | null,
@@ -122,16 +110,18 @@ export function subtabsForScope(scope) {
  * @returns {SettingsScope | null}
  */
 export function resolveSettingsScope(section, { workspace = null, session = null } = {}) {
-    if (!SERVICE_TREE_SECTION_SET.has(section)) return null;
-    if (section === "service") return "service";
-    if (section === "workspaces" || section === "schedule" || section === "members") return "workspace";
+    if (!SETTINGS_SECTION_PATTERN.test(section)) return null;
+    if (WORKSPACE_ONLY_SECTION_SET.has(section)) return "workspace";
     if (section === "sessions") return "session";
     const hasWorkspace = workspace !== null && workspace !== "" && directoryPath({ kind: "workspace", workspace }) !== null;
     const hasSession = hasWorkspace && session !== null && session !== "" && session.isWellFormed();
     if (THREE_SCOPE_SECTION_SET.has(section)) {
         return hasSession ? "session" : hasWorkspace ? "workspace" : "service";
     }
-    return hasWorkspace ? "workspace" : "service";
+    if (TWO_SCOPE_SECTION_SET.has(section)) {
+        return hasWorkspace ? "workspace" : "service";
+    }
+    return "service";
 }
 
 /**
@@ -167,22 +157,77 @@ export function settingsPath(section, { workspace = null, session = null, extra 
 }
 
 /**
+ * {§web-search} Build `/search[?workspace=<workspace>[&session=<session>][&...]]`.
+ * @param {{
+ *   readonly workspace?: string | null,
+ *   readonly session?: string | null,
+ *   readonly extra?: Readonly<Record<string, string | null | undefined>>,
+ * }} [options]
+ * @returns {string}
+ */
+export function searchPath({ workspace = null, session = null, extra = undefined } = {}) {
+    const params = new URLSearchParams();
+    if (workspace !== null && workspace !== "" && directoryPath({ kind: "workspace", workspace }) !== null) {
+        params.set("workspace", workspace);
+        if (session !== null && session !== "" && session.isWellFormed()) {
+            params.set("session", session);
+        }
+    }
+    if (extra) {
+        for (const [key, value] of Object.entries(extra)) {
+            if (typeof value === "string" && value !== "" && value.isWellFormed()) {
+                params.set(key, value);
+            }
+        }
+    }
+    const query = params.toString();
+    return query ? `/search?${query}` : "/search";
+}
+
+/**
+ * {§web-workspace-settings} Derive the `[ ✕ ]` close link target from URL context without sessionStorage.
+ * @param {{
+ *   readonly workspace?: string | null,
+ *   readonly session?: string | null,
+ *   readonly from?: string | null,
+ * }} [context]
+ * @returns {string}
+ */
+export function settingsCloseHref({ workspace = null, session = null, from = null } = {}) {
+    if (workspace !== null && workspace !== "") {
+        if (session !== null && session !== "" && session.isWellFormed()) {
+            const sessionTarget = directoryPath({ kind: "session", workspace, session });
+            if (sessionTarget !== null) return sessionTarget;
+        }
+        const workspaceTarget = directoryPath({ kind: "workspace", workspace });
+        if (workspaceTarget !== null) return workspaceTarget;
+    }
+    if (from === "search") return "/search";
+    return "/";
+}
+
+/**
  * {§web-workspace-settings} Build a sub-tab href preserving the active containment scope depth.
  * @param {string} subtabSection
  * @param {SettingsScope} activeScope
- * @param {{ readonly workspace?: string | null, readonly session?: string | null }} [context]
+ * @param {{
+ *   readonly workspace?: string | null,
+ *   readonly session?: string | null,
+ *   readonly extra?: Readonly<Record<string, string | null | undefined>>,
+ * }} [context]
  * @returns {string | null}
  */
-export function subtabHref(subtabSection, activeScope, { workspace = null, session = null } = {}) {
-    if (activeScope === "service") return settingsPath(subtabSection);
+export function subtabHref(subtabSection, activeScope, { workspace = null, session = null, extra = undefined } = {}) {
+    if (activeScope === "service") return settingsPath(subtabSection, { extra });
     const hasWorkspace = workspace !== null && workspace !== "" && directoryPath({ kind: "workspace", workspace }) !== null;
     const normalizedWs = hasWorkspace ? workspace : null;
     if (activeScope === "workspace") {
-        return settingsPath(subtabSection, { workspace: normalizedWs });
+        return settingsPath(subtabSection, { workspace: normalizedWs, extra });
     }
     return settingsPath(subtabSection, {
         workspace: normalizedWs,
         session: hasWorkspace ? session : null,
+        extra,
     });
 }
 
@@ -200,32 +245,36 @@ export function subtabHref(subtabSection, activeScope, { workspace = null, sessi
  */
 export function scopeTargetHref(targetScope, currentSection, { workspace = null, session = null, extra = undefined, workspaceRooted = false } = {}) {
     if (targetScope === "service") {
-        const dest = /** @type {readonly string[]} */ (SERVICE_SCOPE_SECTIONS).includes(currentSection) ? currentSection : "service";
+        const keepSection = SERVICE_SCOPE_SECTION_SET.has(currentSection)
+            || (!WORKSPACE_ONLY_SECTION_SET.has(currentSection) && currentSection !== "sessions");
+        const dest = keepSection ? currentSection : "service";
         return settingsPath(dest, { extra });
     }
     if (targetScope === "workspace") {
-        const dest = /** @type {readonly string[]} */ (WORKSPACE_SCOPE_SECTIONS).includes(currentSection) ? currentSection : (workspaceRooted ? "members" : "workspaces");
+        const dest = WORKSPACE_SCOPE_SECTION_SET.has(currentSection) ? currentSection : (workspaceRooted ? "members" : "workspaces");
         return settingsPath(dest, { workspace, extra });
     }
-    const dest = /** @type {readonly string[]} */ (SESSION_SCOPE_SECTIONS).includes(currentSection) ? currentSection : "sessions";
+    const dest = SESSION_SCOPE_SECTION_SET.has(currentSection) ? currentSection : "sessions";
     return settingsPath(dest, { workspace, session, extra });
 }
 
 /**
- * {§web-workspace-settings} Project the exact state and URLs for the containment scope bar (`Service › Workspace › Session`)
- * shared identically by server-rendered HTML (`Documents`) and browser navigation (`workspace-settings.js` / `companion-pane.js`).
+ * {§web-workspace-settings} Project the exact state and URLs for the containment scope bar (`[ Service ] [ Workspace ▾ ] [ Session ▾ ]`)
+ * shared identically by server-rendered HTML (`Documents`) and browser navigation (`workspace-settings-page.js`).
  * @param {string} section
  * @param {SettingsScope} activeScope
  * @param {{
  *   readonly workspace?: string | null,
  *   readonly session?: string | null,
  *   readonly openCreate?: boolean,
+ *   readonly from?: string | null,
  * }} [options]
  */
 export function projectScopeBarState(section, activeScope, {
     workspace = null,
     session = null,
     openCreate = false,
+    from = null,
 } = {}) {
     const creatingWorkspace = section === "workspaces" && openCreate;
     const creatingSession = section === "sessions" && openCreate;
@@ -246,8 +295,9 @@ export function projectScopeBarState(section, activeScope, {
         ? sessTrimmed
         : null;
     const scopeCtx = { workspace: wsParam, session: sessParam };
+    const serviceExtra = from === "search" ? { from: "search" } : undefined;
 
-    const serviceHref = scopeTargetHref("service", standaloneCreate ? "service" : section, scopeCtx) ?? "/settings/service";
+    const serviceHref = scopeTargetHref("service", standaloneCreate ? "service" : section, { ...scopeCtx, extra: serviceExtra }) ?? "/settings/service";
     const workspaceHref = (wsParam !== null ? scopeTargetHref("workspace", creatingSession ? "workspaces" : section, scopeCtx) : null)
         ?? "/settings/workspaces";
     const sessionHref = (wsParam !== null && sessParam !== null ? scopeTargetHref("session", section, scopeCtx) : null)
@@ -261,6 +311,7 @@ export function projectScopeBarState(section, activeScope, {
         wsParam,
         sessParam,
         scopeCtx,
+        serviceExtra,
         serviceHref,
         workspaceHref,
         sessionHref,
@@ -283,39 +334,6 @@ export function parseSettingsSection(pathname, allowedSections) {
     const match = /^\/settings\/([a-z0-9][a-z0-9-]{0,31})\/?$/u.exec(pathname);
     if (!match) return null;
     return allowedSections.has(match[1]) ? match[1] : null;
-}
-
-/**
- * {§web-companion-pane} Build `/~/<workspace>?pane=<section>[&scope=<scope>][&file=<path>][#<session>]` for docking Settings/Files beside chat.
- * Returns `null` when the workspace address or pane section is invalid.
- * @param {{
- *   readonly workspace: string,
- *   readonly session?: string | null,
- *   readonly pane: string,
- *   readonly scope?: SettingsScope | null,
- *   readonly file?: string | null,
- * }} options
- * @returns {string | null}
- */
-export function workbenchPaneHref({ workspace, session = null, pane, scope = null, file = null }) {
-    if (!SETTINGS_SECTION_PATTERN.test(pane)) return null;
-    const base = directoryPath({ kind: "workspace", workspace });
-    if (base === null) return null;
-    const params = new URLSearchParams();
-    params.set("pane", pane);
-    if (scope === "service" || scope === "workspace" || scope === "session") {
-        const natural = resolveSettingsScope(pane, { workspace, session });
-        if (natural !== null && scope !== natural) {
-            params.set("scope", scope);
-        }
-    }
-    if (typeof file === "string" && file !== "" && file.isWellFormed()) {
-        params.set("file", file);
-    }
-    const hash = session !== null && session !== "" && session.isWellFormed()
-        ? `#${encodeURIComponent(session)}`
-        : "";
-    return `${base}?${params.toString()}${hash}`;
 }
 
 /**

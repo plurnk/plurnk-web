@@ -1,7 +1,7 @@
 @layer state {
     /* {§web-workspace-files} Collaborative project-file browser, upload dropzone, and adaptive editor/preview layout. */
     [data-settings-panel="members"] {
-        container: companion / inline-size;
+        container: settings / inline-size;
     }
 
     [data-files-headless] {
@@ -324,7 +324,7 @@
         display: none;
     }
 
-    @container companion (width < 52rem) {
+    @container settings (width < 52rem) {
         [data-files-editor-view]:has([data-file-editor-surface][data-editor-mode="split"]) [data-editor-mode-controls] > button[data-editor-mode-btn="edit"] {
             border-color: var(--otm-primary);
             color: var(--otm-primary);
@@ -443,8 +443,8 @@
         display: none;
     }
 
-    /* {§web-workspace-files} {§web-companion-pane} Wide companion pane or full-screen Settings upgrades Markdown into side-by-side [Edit | Preview]. */
-    @container companion (width >= 52rem) {
+    /* {§web-workspace-files} Wide settings surface upgrades Markdown into side-by-side [Edit | Preview]. */
+    @container settings (width >= 52rem) {
         [data-editor-mode-controls] > button[data-editor-mode-btn="split"] {
             display: inline-flex;
         }

@@ -77,7 +77,7 @@ export default async function verifySessions({ t, consumer, withDaemon, webPacka
     await mkdir(projectRoot, { recursive: true });
     t.after(() => rm(projectRoot, { recursive: true, force: true }));
 
-    await t.test("{§web-arrival} {§web-directory-documents} {§web-search} {§web-workspace-creation} {§web-session-creation} {§web-workspace-rename} {§web-workspace-settings} pure-ACP arrival, /settings/search directory, inline create disclosures, rename/archive, Help/About, and 404 safety", { timeout: 120_000 }, async () => {
+    await t.test("{§web-arrival} {§web-directory-documents} {§web-search} {§web-workspace-creation} {§web-session-creation} {§web-workspace-rename} {§web-workspace-settings} pure-ACP arrival, /search directory, inline create disclosures, rename/archive, Help/About, and 404 safety", { timeout: 120_000 }, async () => {
         await withDaemon({ PLURNK_WEB_OVERVIEW_SESSIONS: "6" }, async (base) => {
             const names = ['~/repo with space/@%2F/<script>&"', "folderless", "分析", `~/project/${"long-name-".repeat(8)}`];
             for (const name of names) {
@@ -139,7 +139,7 @@ export default async function verifySessions({ t, consumer, withDaemon, webPacka
                     const page = await context.newPage();
                     page.setDefaultTimeout(10_000);
 
-                    // 1. GET / arrives over /acp; GET /~/ redirects 303 to /settings/search
+                    // 1. GET / arrives over /acp; GET /~/ redirects 303 to /search
                     await page.goto(base);
                     await page.waitForURL((url) => new URL(url).pathname.startsWith("/~/"));
                     await page.waitForFunction(() => document.querySelector("#session-status")?.dataset.connection === "connected");
@@ -148,16 +148,16 @@ export default async function verifySessions({ t, consumer, withDaemon, webPacka
 
                     const tildeRes = await fetch(new URL("/~/", base), { redirect: "manual" });
                     assert.equal(tildeRes.status, 303);
-                    assert.equal(tildeRes.headers.get("location"), "/settings/search");
+                    assert.equal(tildeRes.headers.get("location"), "/search");
 
-                    // 2. /settings/search directory bounded overview, workspace markers, and tree verification
+                    // 2. /search directory bounded overview, workspace markers, and tree verification
                     await page.getByRole("banner").getByRole("link", { name: "Search", exact: true }).click();
-                    await page.waitForURL((url) => new URL(url).pathname === "/settings/search");
+                    await page.waitForURL((url) => new URL(url).pathname === "/search");
                     await page.locator('main[data-connection="connected"]').waitFor();
                     assert.ok(new URL(page.url()).searchParams.get("workspace"), "banner Search preserves active workspace return context");
-                    await page.goto(new URL("/settings/search", base).href);
+                    await page.goto(new URL("/search", base).href);
                     await page.locator('main[data-connection="connected"]').waitFor();
-                    await verifyPageShell(page, { title: "Search — Plurnk", kind: "settings" });
+                    await verifyPageShell(page, { title: "Search — Plurnk", kind: "search" });
                     assert.equal(await page.locator("main h1").count(), 1);
 
                     for (const ws of initial) {
@@ -172,10 +172,9 @@ export default async function verifySessions({ t, consumer, withDaemon, webPacka
 
                     const primaryWs = initial.find((ws) => ws.name === names[0]);
                     assert.ok(primaryWs);
-                    await page.goto(new URL(`/settings/search?${new URLSearchParams({ filterWorkspace: primaryWs.name })}`, base).href);
+                    await page.goto(new URL(`/search?${new URLSearchParams({ filterWorkspace: primaryWs.name })}`, base).href);
                     await page.locator('main[data-connection="connected"]').waitFor();
                     await verifySessionDirectory(page, primaryWs);
-
                     // 3. Missing /~/missing/ renders in-page 404 without creating a workspace on the daemon
                     await page.goto(new URL("/~/missing", base).href);
                     await page.locator("#error-title").waitFor();
@@ -184,19 +183,19 @@ export default async function verifySessions({ t, consumer, withDaemon, webPacka
                     const afterMissing = await readAcpCensus(base);
                     assert.equal(afterMissing.some((ws) => ws.name === "missing"), false, "missing /~/<workspace> never allocates a workspace");
 
-                    // 4. Archive & inline Unarchive over /acp on /settings/search?status=archived
+                    // 4. Archive & inline Unarchive over /acp on /search?status=archived
                     const shelved = initial.find((ws) => ws.name === "folderless");
                     assert.ok(shelved);
                     const archiver = createAgent(base);
                     assert.equal((await archiver.send({ workspace: shelved.name, action: { kind: "workspace.archive", workspaceId: shelved.id, archived: true } })).result.ok, true);
                     archiver.close();
 
-                    await page.goto(new URL("/settings/search", base).href);
+                    await page.goto(new URL("/search", base).href);
                     await page.locator('main[data-connection="connected"]').waitFor();
                     const activeNames = await page.locator("#search-workspaces > ul > li > article > header > a[data-text='name']").allTextContents();
-                    assert.equal(activeNames.includes("folderless"), false, "archived workspace leaves active /settings/search");
+                    assert.equal(activeNames.includes("folderless"), false, "archived workspace leaves active /search");
 
-                    await page.goto(new URL("/settings/search?status=archived", base).href);
+                    await page.goto(new URL("/search?status=archived", base).href);
                     await page.locator('main[data-connection="connected"]').waitFor();
                     const unarchiveForm = page.locator('#search-workspaces form[data-inline-unarchive="workspace"]').filter({
                         has: page.locator('input[name="workspace"][value="folderless"]'),
@@ -211,7 +210,7 @@ export default async function verifySessions({ t, consumer, withDaemon, webPacka
                     await settingsArticle.waitFor({ state: "visible" });
                     await settingsArticle.locator("[data-workspaces-rows] > li").first().waitFor({ state: "visible" });
                     await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null);
-                    await settingsArticle.locator("select[data-scope-workspace-select]").selectOption("__new__");
+                    await page.locator("header select[data-scope-workspace-select]").selectOption("__new__");
                     await page.waitForURL((url) => new URL(url).pathname === "/settings/workspaces" && new URL(url).searchParams.get("new") === "1");
                     const wsCreateForm = settingsArticle.locator("form#workspace-create");
                     await wsCreateForm.waitFor({ state: "visible" });
@@ -250,14 +249,14 @@ export default async function verifySessions({ t, consumer, withDaemon, webPacka
                     await page.waitForURL((url) => new URL(url).pathname === `/~/${createdWsName}` && new URL(url).hash === "#added-session");
                     await page.waitForFunction(() => document.querySelector('#workspace-tabs a[aria-current="true"]')?.getAttribute("data-tab-session") === "added-session");
 
-                    // Desktop #session-workspace docks Workspace beside chat; expanding opens full-page /settings/workspaces for Rename + unified /settings/help#about (service version, package web version, MIT, issues link)
-                    await page.locator("#session-workspace").click();
-                    await page.locator('#companion-pane [data-settings-panel="workspaces"]').waitFor({ state: "visible" });
-                    await page.locator("#companion-pane a[data-companion-expand]").click();
-                    await page.waitForURL((url) => new URL(url).pathname === "/settings/workspaces");
+                    // Desktop [ ⚙ ] opens /settings/sessions; Service scope opens Help & About; Workspace scope opens /settings/workspaces for Rename
+                    await page.locator('header a[data-nav="settings"]').click();
+                    await page.waitForURL((url) => new URL(url).pathname === "/settings/sessions");
                     await settingsArticle.waitFor({ state: "visible" });
+                    await page.locator('header [data-scope-link="service"]').click();
+                    await page.waitForURL((url) => new URL(url).pathname === "/settings/service");
 
-                    await settingsArticle.getByRole("link", { name: "Help", exact: true }).click();
+                    await settingsArticle.locator('[data-service-subnav] a[data-settings-section="help"]').click();
                     await page.waitForURL((url) => new URL(url).pathname === "/settings/help");
                     const aboutPanel = settingsArticle.locator("[data-about-section]");
                     await aboutPanel.waitFor({ state: "visible" });
@@ -270,9 +269,7 @@ export default async function verifySessions({ t, consumer, withDaemon, webPacka
                         1,
                     );
 
-                    await settingsArticle.locator('[data-settings-nav] a[data-settings-section="service"]').click();
-                    await page.waitForURL((url) => new URL(url).pathname === "/settings/sessions");
-                    await settingsArticle.locator('[data-scope-link="workspace"]').click();
+                    await page.locator("header select[data-scope-workspace-select]").selectOption(createdWsName);
                     await page.waitForURL((url) => new URL(url).pathname === "/settings/workspaces");
                     await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null);
                     const renameForm = settingsArticle.locator("form#workspace-rename");
@@ -399,7 +396,7 @@ export default async function verifySessions({ t, consumer, withDaemon, webPacka
                         assert.deepEqual(mermaidOrigins, [originA], "POST /render/mermaid stays same-origin on port A");
 
                         await page.getByRole("banner").getByRole("link", { name: "Search", exact: true }).click();
-                        await page.waitForURL(`${originA}/settings/search?workspace=workspace1&session=session1`);
+                        await page.waitForURL(`${originA}/search?workspace=workspace1&session=session1`);
                         await page.locator('main[data-connection="connected"]').waitFor();
                         const session1Card = page.locator('#search-workspaces a[data-session-link][aria-label="session1"]');
                         await session1Card.waitFor();
@@ -494,13 +491,13 @@ export default async function verifySessions({ t, consumer, withDaemon, webPacka
                         await figure.waitFor();
                         assert.equal(await figure.locator("img").evaluate((img) => img.complete && img.naturalWidth > 0), true);
 
-                        // Browser 2 signs into /settings/search independently
+                        // Browser 2 signs into /search independently
                         const second = await other.newPage();
                         second.setDefaultTimeout(10_000);
-                        await second.goto(new URL("/settings/search", base).href);
+                        await second.goto(new URL("/search", base).href);
                         await second.waitForURL((url) => new URL(url).origin === idp.issuer && new URL(url).pathname === "/authorize");
                         await second.getByRole("button", { name: "Continue", exact: true }).click();
-                        await second.waitForURL(new URL("/settings/search", base).href);
+                        await second.waitForURL(new URL("/search", base).href);
                         await second.locator('main[data-connection="connected"]').waitFor();
                         checkOther([
                             Object.assign(httpFailure("/acp", 401), { optional: true }),
@@ -519,7 +516,7 @@ export default async function verifySessions({ t, consumer, withDaemon, webPacka
 
                         await second.reload();
                         await second.locator('main[data-connection="connected"]').waitFor();
-                        assert.equal(new URL(second.url()).pathname, "/settings/search", "independent browser context retains its own OIDC grant");
+                        assert.equal(new URL(second.url()).pathname, "/search", "independent browser context retains its own OIDC grant");
 
                         checkBrowser();
                         checkOther();

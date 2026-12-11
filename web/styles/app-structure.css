@@ -54,7 +54,7 @@
         max-inline-size: 100%;
     }
 
-    /* {§web-page-shell} Single header row: broad-to-narrow scope bar, flex spacer, and right-aligned navigation actions. */
+    /* {§web-page-shell} Single header row: broad-to-narrow lead controls, flex spacer, and right-aligned navigation actions. */
     body > header {
         container-type: inline-size;
         display: flex;
@@ -71,6 +71,20 @@
         gap: 0.35ch;
     }
 
+    body > header > select {
+        flex: 0 1 auto;
+        inline-size: auto;
+        max-inline-size: min(18rem, 48vw);
+        min-inline-size: 0;
+        min-block-size: 2rem;
+        margin: 0;
+        padding: 0.2rem 1.75rem 0.2rem 0.55rem;
+        overflow: hidden;
+        font-size: 0.875rem;
+        text-overflow: ellipsis;
+        cursor: pointer;
+    }
+
     body > header :where(svg) {
         display: inline-block;
         inline-size: 1.75ch;
@@ -78,35 +92,19 @@
         vertical-align: middle;
     }
 
-    body > header > :where(#header-place) {
-        display: flex;
-        flex: 1 1 auto;
-        align-items: center;
-        justify-content: flex-start;
-        gap: calc(var(--otm-spacing) * 0.45);
-        min-inline-size: 0;
-        padding-block: calc(var(--otm-spacing) * 0.25);
-        overflow-x: auto;
-        white-space: nowrap;
-    }
-
-    #header-place > a {
-        flex: 0 0 auto;
-    }
-
     body > header > nav[aria-label="Main navigation"] {
         flex: 0 0 auto;
         margin-inline-start: auto;
     }
 
-    body > header > nav[aria-label] > ul {
+    body > header > nav[aria-label="Main navigation"] > ul {
         flex-wrap: nowrap;
         gap: calc(var(--otm-spacing) * 0.4);
         margin: 0;
         padding: 0;
     }
 
-    body > header > nav[aria-label] li {
+    body > header > nav[aria-label="Main navigation"] li {
         display: inline-flex;
         align-items: center;
         flex: 0 0 auto;
@@ -135,7 +133,7 @@
         gap: 0.35ch;
     }
 
-    header :where(#header-place a, #header-place button, nav button) {
+    header :where(nav[aria-label="Main navigation"] button) {
         --otm-form-element-spacing-block: 0;
         --otm-form-element-spacing-inline: 0;
 
@@ -149,21 +147,6 @@
         border-width: 0;
         line-height: inherit;
         white-space: nowrap;
-    }
-
-    header :where(#header-place a, #header-place button) {
-        padding: calc(var(--otm-spacing) * 0.2) calc(var(--otm-spacing) * 0.3);
-    }
-
-    @container (width < 48rem) {
-        body > header > #header-place {
-            gap: 0;
-        }
-
-        body > header > #header-place > a {
-            gap: 0;
-            padding-inline: 0.15ch;
-        }
     }
 
     /* Grouped inline controls (<fieldset role="group">) */
@@ -338,6 +321,18 @@
         line-height: 1;
     }
 
+    #workspace-tabs > select {
+        flex: 1 1 auto;
+        inline-size: 100%;
+        max-inline-size: 100%;
+        min-block-size: 2.25rem;
+        margin: 0.25rem 0 0;
+        padding: 0.25rem 2rem 0.25rem 0.6rem;
+        overflow: hidden;
+        font-size: 0.9rem;
+        text-overflow: ellipsis;
+    }
+
     /* {§web-workspace-settings} Full-bleed settings hub layout. */
     #workspace-settings {
         --otm-table-cell-spacing-block: calc(var(--otm-spacing) * 0.45);
@@ -346,36 +341,6 @@
         container: settings / inline-size;
         position: relative;
         padding-block: 0.35rem 2rem;
-    }
-
-    #workspace-settings > header {
-        display: flex;
-        align-items: center;
-        gap: 0.75rem;
-        min-inline-size: 0;
-        margin-block-end: 0.65rem;
-    }
-
-    #workspace-settings > header > nav {
-        flex: 1 1 auto;
-        min-inline-size: 0;
-    }
-
-    #workspace-settings-title {
-        display: inline-flex;
-        flex: 0 0 auto;
-        align-items: center;
-        gap: 0.35rem;
-        margin: 0;
-        font-size: 0.95rem;
-        font-weight: 600;
-        white-space: nowrap;
-    }
-
-    #workspace-settings-title > img {
-        inline-size: 1.15em;
-        block-size: 1.15em;
-        object-fit: contain;
     }
 
     #workspace-settings :where(nav[aria-label] > ul) {

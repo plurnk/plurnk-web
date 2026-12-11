@@ -59,16 +59,16 @@ export default async function verifyShell(t) {
                     const tabs = page.locator("body > #workspace-tabs");
                     const footerModel = page.locator('#session-status [data-status-field="model"]');
                     assert.ok(main.height > 0 && main.y >= header.y + header.height - 1 && main.y + main.height <= footer.y + 1);
-                    assert.deepEqual(await page.locator("#header-place > a").evaluateAll((links) => links.map((a) => a.id)), ["session-workspace", "header-session"], "top bar place holds only workspace and session links");
+                    assert.equal(await page.locator("header > select[data-header-workspace-select]").count(), 1, "top bar holds workspace <select>");
                     assert.equal(await footerModel.isVisible(), true, `${viewport.width}px: model readout stays directly above chat input across all viewports`);
+                    const tabsBox = await tabs.boundingBox();
+                    assert.equal(await tabs.isVisible(), true, `${viewport.width}px: bottom session navigation bar stays visible`);
+                    assert.ok(Math.abs(footer.y + footer.height - tabsBox.y) < 1, "composer footer sits directly above the bottom session bar");
+                    assert.ok(Math.abs(tabsBox.y + tabsBox.height - viewport.height) < 1, "bottom session bar sits at the viewport bottom");
                     if (viewport.width >= 768) {
-                        assert.equal(await tabs.isVisible(), true, `${viewport.width}px: bottom Google Sheets session bar is visible`);
-                        const tabsBox = await tabs.boundingBox();
-                        assert.ok(Math.abs(footer.y + footer.height - tabsBox.y) < 1, "composer footer sits directly above the bottom session bar");
-                        assert.ok(Math.abs(tabsBox.y + tabsBox.height - viewport.height) < 1, "bottom session bar sits at the viewport bottom");
+                        assert.equal(await tabs.locator("> ul").isVisible(), true, `${viewport.width}px: desktop shows bottom Google Sheets tab strip`);
                     } else {
-                        assert.equal(await tabs.isVisible(), false, `${viewport.width}px: bottom session bar hides below 768px`);
-                        assert.ok(Math.abs(footer.y + footer.height - viewport.height) < 1, "composer footer remains at the viewport bottom below 768px");
+                        assert.equal(await tabs.locator("> ul").isVisible(), false, `${viewport.width}px: mobile hides bottom tab strip`);
                     }
                     assert.equal(await page.locator("main").evaluate((element) => {
                         element.scrollTop = element.scrollHeight;

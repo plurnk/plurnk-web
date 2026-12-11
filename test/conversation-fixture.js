@@ -40,7 +40,7 @@ export function buildPreseededSessionDocument(documents, template, {
     const encodedWs = encodeURIComponent(workspaceName);
     const encodedSess = encodeURIComponent(sessionName);
     const sessionPath = `/~/${encodedWs}#${encodedSess}`;
-    const searchSettingsHref = `/settings/search?workspace=${encodedWs}&amp;session=${encodedSess}`;
+    const searchHref = `/search?workspace=${encodedWs}&amp;session=${encodedSess}`;
     const wsSettingsHref = `/settings/workspaces?workspace=${encodedWs}`;
     const sessionSettingsHref = `/settings/sessions?workspace=${encodedWs}&amp;session=${encodedSess}`;
     const newSessionHref = `/settings/sessions?workspace=${encodedWs}&amp;new=1`;
@@ -81,16 +81,12 @@ export function buildPreseededSessionDocument(documents, template, {
             `<title data-text="page-title">${workspaceName}#${sessionName} — Plurnk</title>`,
         )
         .replace(
-            'href="/settings/search" data-nav="search"',
-            `href="${searchSettingsHref}" data-nav="search"`,
+            'href="/search" data-nav="search"',
+            `href="${searchHref}" data-nav="search"`,
         )
         .replace(
-            `href="/settings/workspaces?workspace=${encodedWs}"`,
-            `href="${wsSettingsHref}"`,
-        )
-        .replace(
-            `<a id="header-session" href="/settings/sessions?workspace=${encodedWs}" data-bind="href:header-session-settings-path" aria-label="Sessions" title="Sessions" hidden><span data-header-glyph aria-hidden="true" data-text="header-session-icon">💬</span> <span data-header-session-label>#<span data-text="header-session-name"></span></span></a>`,
-            `<a id="header-session" href="${sessionSettingsHref}" data-bind="href:header-session-settings-path" aria-label="Sessions" title="Sessions"><span data-header-glyph aria-hidden="true" data-text="header-session-icon">💬</span> <span data-header-session-label>#<span data-text="header-session-name">${sessionName}</span></span></a>`,
+            `href="${wsSettingsHref}" data-nav="settings"`,
+            `href="${sessionSettingsHref}" data-nav="settings"`,
         )
         .replace(
             `href="/settings/sessions?workspace=${encodedWs}&amp;new=1" data-tab-new`,

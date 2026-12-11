@@ -253,27 +253,27 @@ export default function createModule(assets = productionAssets()) {
                         await diagrams.serve(req, res);
                         return;
                     }
-
                     const directory = parseDirectory(pathname);
                     const home = indexDocument(pathname) === "/index.html";
+                    const searchPage = pathname === "/search" || pathname === "/search/";
                     const settingsIndex = indexDocument(pathname) === "/settings/index.html";
                     const settingsAbout = /^\/settings\/about\/?$/u.test(pathname);
                     const settingsSection = parseSettingsSection(pathname, documents.settingsSections);
                     const callback = pathname === "/auth/callback";
 
-                    if (directory !== null || home || settingsIndex || settingsAbout || settingsSection !== null || callback) {
+                    if (directory !== null || home || searchPage || settingsIndex || settingsAbout || settingsSection !== null || callback) {
                         if (req.method !== "GET" && req.method !== "HEAD") {
                             res.setHeader("allow", "GET, HEAD");
                             throw new RequestError(405, "Method not allowed.");
                         }
                         if (directory?.kind === "daemon") {
-                            redirect(res, "/settings/search", headers);
+                            redirect(res, "/search", headers);
                             return;
                         }
                         if (settingsIndex) {
                             const qsIndex = rawUrl.indexOf("?");
                             const qs = qsIndex >= 0 ? rawUrl.slice(qsIndex) : "";
-                            redirect(res, `/settings/search${qs}`, headers);
+                            redirect(res, `/settings/service${qs}`, headers);
                             return;
                         }
                         if (settingsAbout) {
@@ -285,7 +285,7 @@ export default function createModule(assets = productionAssets()) {
                         if (acpEndpoint === null) {
                             throw new RequestError(503, "The web client is unavailable because PLURNK_ACP_URL is invalid.");
                         }
-                        if (settingsSection === "search" && (overviewSessions === null || overviewExcerptChars === null)) {
+                        if (searchPage && (overviewSessions === null || overviewExcerptChars === null)) {
                             throw new RequestError(503, "Search is unavailable because its overview configuration is invalid.");
                         }
                         let body;
@@ -293,17 +293,24 @@ export default function createModule(assets = productionAssets()) {
                             body = documents.home();
                         } else if (callback) {
                             body = documents.callback();
+                        } else if (searchPage) {
+                            const params = new URL(rawUrl, "http://search.local").searchParams;
+                            body = documents.search({
+                                workspace: params.get("workspace") ?? undefined,
+                                session: params.get("session"),
+                                q: params.get("q") ?? undefined,
+                                status: params.get("status") ?? undefined,
+                                kind: params.get("kind") ?? undefined,
+                                filterWorkspace: params.get("filterWorkspace") ?? undefined,
+                            });
                         } else if (settingsSection !== null) {
                             const params = new URL(rawUrl, "http://settings.local").searchParams;
                             body = documents.settings(settingsSection, {
                                 workspace: params.get("workspace") ?? undefined,
                                 session: params.get("session"),
                                 file: params.get("file") ?? undefined,
-                                q: params.get("q") ?? undefined,
-                                status: params.get("status") ?? undefined,
-                                kind: params.get("kind") ?? undefined,
-                                filterWorkspace: params.get("filterWorkspace") ?? undefined,
                                 openCreate: params.get("new") === "1",
+                                from: params.get("from"),
                             });
                         } else if (directory !== null) {
                             body = documents.session(directory.workspace);

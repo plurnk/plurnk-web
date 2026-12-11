@@ -65,11 +65,10 @@ export default async function verifyStatus(t) {
                     await page.locator("#session-status").evaluate((element) => element.setAttribute("data-connection", "initial"));
                     await page.setViewportSize({ width: 320, height: 700 });
                     await draft.focus();
-                    const headerSessionLink = page.locator("#header-session");
-                    assert.equal(await headerSessionLink.isVisible(), true, "top bar surfaces #session link across mobile and desktop");
-                    assert.equal(await headerSessionLink.locator("[data-text='header-session-name']").textContent(), "session1");
-                    assert.equal(await headerSessionLink.getAttribute("href"), "/settings/sessions?workspace=conversation&session=session1");
-                    assert.deepEqual(await page.locator("#header-place > a").evaluateAll((links) => links.map((a) => a.id)), ["session-workspace", "header-session"], "top bar place holds only workspace and session links");
+                    const headerSettingsLink = page.locator('header a[data-nav="settings"]');
+                    assert.equal(await headerSettingsLink.isVisible(), true, "top bar surfaces Settings gear link across mobile and desktop");
+                    assert.equal(await headerSettingsLink.getAttribute("href"), "/settings/sessions?workspace=conversation&session=session1");
+                    assert.equal(await page.locator("header select[data-header-workspace-select]").count(), 1, "top bar holds workspace <select>");
                     assert.equal(await page.locator("#session-model").isVisible(), true, "mobile shows #session-model in status strip");
                     assert.equal(await page.locator("#session-model").getAttribute("href"), "/settings/models?workspace=conversation&session=session1");
                     assert.deepEqual(
@@ -104,7 +103,6 @@ export default async function verifyStatus(t) {
                     assert.equal(await page.locator("#session-usage").evaluate((el) => /** @type {HTMLDetailsElement} */ (el).open), false, "usage details start collapsed behind ⓘ");
                     assert.equal(await page.locator("#session-status dl, #session-status table, #session-accounting, #workspace-activity, #session-inbox").count(), 0);
                     assert.equal(await page.locator("#session-folder").isVisible(), false);
-                    assert.equal(await page.locator("#session-workspace [role=img]").getAttribute("aria-label"), "Folderless workspace");
 
                     const active = structuredClone(initial);
                     active.plurnk.workspace = { ...active.plurnk.workspace, name: 'review <script>&@%', projectRoot: "/private/home/project", projectLabel: "~/project",
@@ -159,7 +157,10 @@ export default async function verifyStatus(t) {
                     assert.match(await field("cost").ariaSnapshot(), /unknown total; known subtotal 0.0000000123/u);
                     await page.locator("#session-usage > summary").click();
                     assert.equal(await page.locator("#session-status > [data-status-line] [aria-live], #session-status > [data-status-line] [role=status]").count(), 0, "ticking gauges do not announce every second");
-                    assert.equal(await page.locator("#session-workspace [data-text=workspace-name]").textContent(), active.plurnk.workspace.name);
+                    assert.equal(
+                        await page.locator('header a[data-nav="settings"]').getAttribute("href"),
+                        "/settings/sessions?workspace=review+%3Cscript%3E%26%40%25&session=session1",
+                    );
                     assert.equal(await page.locator('#session-directory').count(), 0);
                     assert.equal(await page.locator('#workspace-tabs a[aria-current="true"]').getAttribute("data-tab-session"), "session1");
                     assert.equal(await page.locator("#session-reconnect").getAttribute("action"), "/~/review%20%3Cscript%3E%26%40%25#session1");
@@ -185,7 +186,7 @@ export default async function verifyStatus(t) {
                     await page.evaluate(() => { window.descendantLink = document.querySelector('[data-descendant-id="11"] > a'); });
                     assert.equal(await value("preparation"), 'publishing mcp/<img src="/probe">');
                     assert.equal(await field("activity").getAttribute("title"), '<script>malicious()</script>');
-                    assert.equal(await page.locator("#session-status img, #session-status script, #session-workspace script").count(), 0);
+                    assert.equal(await page.locator("#session-status img, #session-status script, header select[data-header-workspace-select] script").count(), 0);
                     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, "status fits a narrow viewport");
                     await receive(active, 70_000);
                     assert.equal(await page.evaluate(() => window.descendantLink === document.querySelector('[data-descendant-id="11"] > a')), true,
@@ -236,7 +237,6 @@ export default async function verifyStatus(t) {
                     assert.equal(await family.isVisible(), false);
                     assert.equal(await family.evaluate((el) => el.open), true, "a census replacement preserves the containing disclosure");
                     assert.equal(await page.locator("#session-folder").isVisible(), false);
-                    assert.equal(await page.locator("#session-workspace [data-text=workspace-name]").textContent(), "conversation");
                     assert.equal(await page.locator("#session-status").getAttribute("data-connection"), "initial", "state projection does not own delivery or approval");
                     assert.equal(requests.length, requestCount, "projection and disclosure do not request more state or authored resources");
                     assert.equal(await page.locator("[data-messages] > li").count(), 0, "status and inbox are not conversation messages");
@@ -255,7 +255,7 @@ export default async function verifyStatus(t) {
                     const compactTelemetry = await telemetry.boundingBox();
                     assert.ok(Math.abs(compactControls.y - compactTelemetry.y) < 6, "controls and telemetry share a row when they fit");
                     await page.setViewportSize({ width: 1440, height: 900 });
-                    assert.deepEqual(await page.locator("#header-place > a").evaluateAll((links) => links.map((a) => a.id)), ["session-workspace", "header-session"], "desktop top bar holds only workspace and session links");
+                    assert.equal(await page.locator("header select[data-header-workspace-select]").isVisible(), true, "desktop top bar keeps workspace selector");
                     assert.equal(await page.locator("#session-model").isVisible(), true, "desktop keeps #session-model directly above chat input");
                     assert.equal(await page.locator("#session-model").getAttribute("href"), "/settings/models?workspace=conversation&session=session1", "No model links to /settings/models");
                     checkBrowser();

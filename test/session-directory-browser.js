@@ -100,7 +100,7 @@ export default async function verifySessionDirectory(page, workspace) {
     await summary.click({ position: { x: summaryBox.width - 8, y: 10 } });
     await entry(review).locator(":scope > details > summary").press("Space");
     assert.equal(await link(evidence).isVisible(), true);
-    await verifyPageShell(page, { title: "Search — Plurnk", kind: "settings" });
+    await verifyPageShell(page, { title: "Search — Plurnk", kind: "search" });
     await link(evidence).click();
     await page.waitForFunction(
         (expected) => document.querySelector('#workspace-tabs a[aria-current="true"]')?.getAttribute("data-tab-session") === expected,
@@ -112,7 +112,7 @@ export default async function verifySessionDirectory(page, workspace) {
         if (await activeTab.isVisible()) {
             await activeTab.click();
         } else {
-            await page.locator("#header-session").click();
+            await page.locator('header a[data-nav="settings"]').click();
         }
         await page.waitForURL((url) => new URL(url).pathname === "/settings/sessions");
     };

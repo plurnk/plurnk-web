@@ -48,7 +48,7 @@ async function seedCollabProjectRepo(projectRoot) {
     await run("git", ["commit", "-q", "--no-verify", "-m", "chore: seed"], { cwd: projectRoot });
 }
 
-test("{§web-workspace-files} {§web-companion-pane} collaborative project files, 3-way merge, and dockable companion pane on the daemon across engines", { timeout: 240_000 }, async (t) => {
+test("{§web-workspace-files} collaborative project files, 3-way merge, full-width Split preview, and Settings navigation on the daemon across engines", { timeout: 240_000 }, async (t) => {
     const { withDaemon } = await getDaemonHarness();
     const { model, base } = await acquireSharedDaemon(withDaemon, false);
     const sandboxRoot = await mkdtemp(join(tmpdir(), "plurnk-web-collab-"));
@@ -399,11 +399,11 @@ test("{§web-workspace-files} {§web-companion-pane} collaborative project files
                     }
                 });
 
-                await t.test("{§web-companion-pane} {§web-workspace-files} dockable [Chat | Companion Pane] and [Chat | [Edit | Preview]] keep zero WebSocket drops across docking, tabs, resize, deep links, Back/Forward, and responsive viewports", async () => {
-                    const { wsName, workspaceId, projectRoot } = await createCollabWorkspace(`${engine.name()}-dock`);
+                await t.test("{§web-workspace-files} {§web-workspace-settings} full-width Files Split preview, chat deep links, Settings scope navigation, inline archive, and responsive reflow", async () => {
+                    const { wsName, workspaceId, projectRoot } = await createCollabWorkspace(`${engine.name()}-files`);
                     const sessionHref = directoryPath({ kind: "session", workspace: wsName, session: "session1" });
-                    const wsPath = directoryPath({ kind: "workspace", workspace: wsName });
-                    model.setCollabLink(`${wsPath}?pane=members&file=docs%2Fbylaws.md#session1`);
+                    const filesDeepHref = `/settings/members?workspace=${encodeURIComponent(wsName)}&session=session1&file=docs%2Fbylaws.md`;
+                    model.setCollabLink(filesDeepHref);
 
                     // Seed a real conversation reply containing the deep link to docs/bylaws.md on session1.
                     const seeder = createDaemonTestAgent({ url: new URL("/acp", base).href, sessionId: "session1" });
@@ -413,206 +413,95 @@ test("{§web-workspace-files} {§web-companion-pane} collaborative project files
                             action: { kind: "session/set_config_option", configId: "model", value: "browser" },
                         });
                         assert.equal(setModel.result.ok, true, JSON.stringify(setModel.result));
-                        const turnRes = await seeder.send({
+                        const seeded = await seeder.send({
                             workspace: wsName,
                             message: { id: crypto.randomUUID(), role: "user", content: "Lifecycle fixture: collab-bylaws-link." },
                         });
-                        assert.equal(turnRes.stopReason, "end_turn");
+                        assert.equal(seeded.stopReason, "end_turn");
                     } finally {
                         seeder.close();
                     }
 
-                    const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
-                    context.setDefaultTimeout(10_000);
+                    const context = await browser.newContext({ viewport: { width: 1920, height: 1080 } });
+                    t.after(async () => { await context.close(); });
                     const checkBrowser = browserDiagnostics(context);
-                    const page = await context.newPage();
-                    let wsConnectCount = 0;
-                    page.on("websocket", (ws) => {
-                        if (new URL(ws.url()).pathname === "/acp") {
-                            wsConnectCount += 1;
-                        }
-                    });
                     try {
+                        const page = await context.newPage();
+                        page.setDefaultTimeout(15_000);
+
                         await page.goto(new URL(sessionHref, base).href);
                         await page.waitForFunction(() => document.querySelector("#session-status")?.dataset.connection === "connected");
-                        assert.equal(wsConnectCount, 1);
-                        assert.equal(await page.locator("#companion-pane").count(), 0, "Companion pane defaults closed");
+                        // 1. Clicking a chat deep link to /settings/members opens full-width Files Split mode; [ ✕ ] returns cleanly to chat.
+                        await page.locator('#session-conversation a[href*="file=docs%2Fbylaws.md"]').first().click();
+                        await page.waitForURL((u) => new URL(u).pathname === "/settings/members" && new URL(u).searchParams.get("file") === "docs/bylaws.md");
+                        await page.locator("#workspace-settings [data-file-editor]").waitFor({ state: "visible" });
+                        assert.equal(await page.locator('#workspace-settings button[data-editor-mode-btn="split"]').isVisible(), true);
+                        assert.equal(await page.locator('#workspace-settings [data-file-editor-surface]').getAttribute("data-editor-mode"), "split");
+                        assert.equal(await page.locator('#workspace-settings article[data-file-preview]').isVisible(), true);
 
-                        // 1. Clicking chat deep link to docs/bylaws.md opens docked editor directly with ZERO WS teardown.
-                        const chatFileLink = page.locator('#session-conversation a[href*="pane=members"]');
-                        await chatFileLink.waitFor({ state: "visible" });
-                        await chatFileLink.click();
-                        await page.locator("#companion-pane textarea[data-file-editor]").waitFor({ state: "visible" });
-                        assert.equal(wsConnectCount, 1, "Opening companion pane via chat link must not reconnect chat WebSocket");
-                        assert.match(page.url(), /\?pane=members&file=docs%2Fbylaws\.md#session1$/u);
-                        assert.equal(await page.evaluate(() => document.body.dataset.companionOpen), "true");
-
-                        // 2. Switching companion tabs (Models -> Files) keeps WS intact.
-                        await page.locator('#companion-pane button[data-companion-tab="models"]').click();
-                        await page.locator('#companion-pane [data-settings-panel="models"]').waitFor({ state: "visible" });
-                        assert.equal(wsConnectCount, 1);
-                        await page.locator('#companion-pane button[data-companion-tab="members"]').click();
-                        await page.locator('#companion-pane details[data-files-dir][data-dir-path="docs"] > summary').click();
-                        await page.locator('#companion-pane li[data-file-row][data-file-path="docs/bylaws.md"] button[data-file-open]').click();
-                        await page.locator("#companion-pane textarea[data-file-editor]").waitFor({ state: "visible" });
-                        assert.equal(wsConnectCount, 1);
-
-                        // 3. Keyboard resizing on #companion-splitter adjusts discrete data-split-ratio & sessionStorage.
-                        const splitter = page.locator("#companion-splitter");
-                        await splitter.focus();
-                        await splitter.press("ArrowLeft");
-                        assert.equal(await page.evaluate(() => document.body.dataset.splitRatio), "45");
-                        await splitter.press("Home");
-                        assert.equal(await page.evaluate(() => document.body.dataset.splitRatio), "30");
-                        await splitter.press("End");
-                        assert.equal(await page.evaluate(() => document.body.dataset.splitRatio), "70");
-                        await splitter.press("Enter");
-                        assert.equal(await page.evaluate(() => document.body.dataset.splitRatio), "50");
-                        await splitter.press("ArrowLeft");
-                        await splitter.press("ArrowLeft");
-                        assert.equal(await page.evaluate(() => document.body.dataset.splitRatio), "40");
-                        assert.equal(await page.evaluate(() => sessionStorage.getItem("plurnk_companion_split")), "40");
-                        assert.equal(wsConnectCount, 1);
-
-                        // 4. Ultrawide [Chat | [Edit | Preview]] composition at 1920x1080 with 40/60 split (companion >= 52rem).
-                        await page.setViewportSize({ width: 1920, height: 1080 });
-                        await page.locator("#companion-pane article[data-file-preview] h1").waitFor({ state: "visible" });
-                        const layoutBoxes = await page.evaluate(() => {
-                            const chat = document.querySelector("#main")?.getBoundingClientRect();
-                            const editor = document.querySelector("#companion-pane textarea[data-file-editor]")?.getBoundingClientRect();
-                            const preview = document.querySelector("#companion-pane article[data-file-preview]")?.getBoundingClientRect();
-                            return {
-                                chatRight: chat?.right ?? 0,
-                                editorLeft: editor?.left ?? 0,
-                                editorRight: editor?.right ?? 0,
-                                previewLeft: preview?.left ?? 0,
-                                previewWidth: preview?.width ?? 0,
-                                overflow: document.documentElement.scrollWidth > window.innerWidth,
-                            };
+                        // Live SSE updates work directly in full-width Split mode.
+                        await runRealModelFileEdit(
+                            wsName,
+                            projectRoot,
+                            "docs/bylaws.md",
+                            `${INITIAL_BYLAWS}\nArticle 3: Full-width split live edit.\n`,
+                        );
+                        await page.waitForFunction(() => {
+                            const ta = document.querySelector("#workspace-settings textarea[data-file-editor]");
+                            return ta instanceof HTMLTextAreaElement && ta.value.includes("Full-width split live edit");
                         });
-                        assert.ok(layoutBoxes.chatRight <= layoutBoxes.editorLeft + 16, `Chat and editor overlap: ${JSON.stringify(layoutBoxes)}`);
-                        assert.ok(layoutBoxes.editorRight <= layoutBoxes.previewLeft + 8, `Editor and preview not side-by-side: ${JSON.stringify(layoutBoxes)}`);
-                        assert.ok(layoutBoxes.previewWidth > 200, `Preview column too narrow: ${JSON.stringify(layoutBoxes)}`);
-                        assert.equal(layoutBoxes.overflow, false, "1920px [Chat | [Edit | Preview]] has zero horizontal overflow");
-                        assert.equal(await page.locator("#companion-pane article[data-file-preview] strong").textContent(), "five");
 
-                        // 5. Browser Back closes/reverts docked pane with zero WS reconnect.
-                        const beforeBackWs = wsConnectCount;
-                        await page.goBack();
-                        await page.locator('#companion-pane [data-settings-panel="models"]').waitFor({ state: "visible" });
-                        await page.goBack();
-                        await page.goBack();
-                        await page.waitForFunction(() => document.querySelector("#companion-pane") === null);
-                        assert.equal(wsConnectCount, beforeBackWs, "popstate Back/Forward must never drop chat WebSocket");
+                        // 2. Scope bar & single tab strip navigation across Service, Workspace, Session, and Help.
+                        await page.locator('#workspace-settings [data-service-subnav] a[data-settings-section="models"]').click();
+                        await page.waitForURL((u) => new URL(u).pathname === "/settings/models");
+                        await page.locator('#workspace-settings [data-settings-panel="models"]').waitFor({ state: "visible" });
 
-                        // 6. Unified docking: #header-place carries only workspace/session, #session-model docks Models, #session-workspace docks Workspace, #header-companion toggles Files — all with ZERO WS drop.
-                        assert.deepEqual(await page.locator("#header-place > a").evaluateAll((links) => links.map((a) => a.id)), ["session-workspace", "header-session"]);
-                        await page.locator("#session-model").click();
-                        await page.locator('#companion-pane [data-settings-panel="models"]').waitFor({ state: "visible" });
-                        assert.equal(wsConnectCount, beforeBackWs);
-                        await page.locator("#session-workspace").click();
-                        await page.locator('#companion-pane [data-settings-panel="workspaces"]').waitFor({ state: "visible" });
-                        await page.waitForFunction(() => document.querySelector("#companion-pane #workspace-settings")?.getAttribute("aria-busy") === null);
-                        assert.equal(await page.locator('#companion-pane form#workspace-rename input[name="name"]').inputValue(), wsName);
-                        const labelText = await page.locator('#companion-pane [data-settings-folder] [data-text="project-label"]').textContent() ?? "";
-                        assert.ok(labelText.endsWith(`/${wsName}`) || labelText === projectRoot, `Unexpected project label: ${labelText}`);
-                        assert.equal(await page.locator("#companion-pane [data-workspace-archive-btn]").isVisible(), true);
-                        assert.equal(await page.locator("#companion-pane [data-workspace-delete-btn]").isVisible(), true);
-                        assert.equal(wsConnectCount, beforeBackWs);
+                        await page.locator('header [data-scope-link="service"]').click();
+                        await page.waitForURL((u) => new URL(u).pathname === "/settings/models" && new URL(u).search === "");
+                        await page.locator('#workspace-settings [data-service-subnav] a[data-settings-section="help"]').click();
+                        await page.waitForURL((u) => new URL(u).pathname === "/settings/help");
+                        await page.locator("#workspace-settings [data-about-section]").waitFor({ state: "visible" });
+                        await page.locator("#workspace-settings input[data-help-filter]").fill("rollback");
+                        assert.equal(await page.locator('#workspace-settings [data-command-name="rollback"]').isVisible(), true);
+                        await page.locator("#workspace-settings input[data-help-filter]").fill("not-a-real-command-xyz");
+                        await page.locator("#workspace-settings [data-help-empty]").waitFor({ state: "visible" });
 
-                        // Clicking #header-session docks full Session management card directly beside chat with zero WS drop.
-                        await page.locator("#header-session").click();
-                        await page.locator('#companion-pane [data-settings-panel="sessions"] form#session-title').waitFor({ state: "visible" });
-                        await page.waitForFunction(() => document.querySelector("#companion-pane #workspace-settings")?.getAttribute("aria-busy") === null);
-                        assert.equal(await page.locator('#companion-pane [data-text="session-heading-code"]').textContent(), "#session1");
-                        assert.equal(await page.locator("#companion-pane [data-session-fork]").isVisible(), true);
-                        assert.equal(await page.locator("#companion-pane [data-session-archive-btn]").isVisible(), true);
-                        const nextTitle = `${engine.name()} Bylaws`;
-                        await page.locator('#companion-pane form#session-title input[name="title"]').fill(nextTitle);
-                        await page.locator('#companion-pane form#session-title button[type="submit"]:not([form])').click();
-                        await page.waitForFunction(
-                            (expected) => (document.querySelector('#companion-pane [data-text="ws-settings-message"]')?.textContent ?? "").includes(`Title: ${expected}.`),
-                            nextTitle,
-                        );
-                        assert.equal(await page.locator('#companion-pane form#session-title input[name="title"]').inputValue(), nextTitle);
-                        assert.equal(wsConnectCount, beforeBackWs);
+                        await page.locator("header select[data-scope-workspace-select]").selectOption(wsName);
+                        await page.waitForURL((u) => new URL(u).pathname === "/settings/members" && new URL(u).searchParams.get("workspace") === wsName);
+                        await page.locator("#workspace-settings [data-files-browser]").waitFor({ state: "visible" });
 
-                        // Docked multi-scope bar switches Session -> Workspace -> Service in-place, and docked Help includes #about.
-                        await page.locator('#companion-pane button[data-companion-tab="models"]').click();
-                        await page.locator('#companion-pane [data-service-scope-bar][data-active-scope="session"]').waitFor({ state: "visible" });
-                        await page.locator('#companion-pane a[data-scope-link="workspace"]').click();
-                        await page.locator('#companion-pane [data-service-scope-bar][data-active-scope="workspace"]').waitFor({ state: "visible" });
-                        assert.match(page.url(), /\?pane=models&scope=workspace#session1$/u);
-                        await page.locator('#companion-pane a[data-scope-link="service"]').click();
-                        await page.locator('#companion-pane [data-service-scope-bar][data-active-scope="service"]').waitFor({ state: "visible" });
-                        assert.match(page.url(), /\?pane=models&scope=service#session1$/u);
-                        assert.equal(await page.locator('#companion-pane a[data-scope-link="workspace"]').isVisible(), true, "Docked Service scope retains visible workspace breadcrumb link");
-                        assert.equal(
-                            await page.evaluate(() => {
-                                const closeBtn = document.querySelector("#companion-pane [data-companion-close]")?.getBoundingClientRect();
-                                return Boolean(closeBtn && closeBtn.right <= window.innerWidth + 1);
-                            }),
-                            true,
-                            "Companion close control stays within viewport bounds",
-                        );
-                        await page.locator('#companion-pane button[data-companion-tab="help"]').click();
-                        await page.locator("#companion-pane [data-about-section]").waitFor({ state: "visible" });
-                        await page.locator('#companion-pane [data-help-filter]').fill("nonexistent-command-xyz");
-                        await page.locator('#companion-pane [data-help-empty]').waitFor({ state: "visible" });
-                        await page.locator('#companion-pane [data-help-filter]').fill("");
-                        await page.locator('#companion-pane [data-help-empty]').waitFor({ state: "hidden" });
-                        assert.equal(wsConnectCount, beforeBackWs);
+                        await page.locator("header a[data-settings-close]").click();
+                        await page.waitForURL((u) => new URL(u).pathname === `/~/${wsName}`);
+                        await page.waitForFunction(() => document.querySelector("#session-status")?.dataset.connection === "connected");
 
-                        await page.locator("#header-companion").click();
-                        await page.waitForFunction(() => document.querySelector("#companion-pane") === null);
-                        await page.locator("#header-companion").click();
-                        await page.locator('#companion-pane [data-settings-panel="members"]').waitFor({ state: "visible" });
-                        assert.equal(wsConnectCount, beforeBackWs);
-
-                        await chatFileLink.click();
-                        await page.locator("#companion-pane textarea[data-file-editor]").waitFor({ state: "visible" });
-                        await page.goBack();
-                        await page.locator("#companion-pane [data-files-browser]").waitFor({ state: "visible" });
-                        assert.equal(await page.locator("#companion-pane textarea[data-file-editor]").isVisible(), false);
-                        await page.goForward();
-                        await page.locator("#companion-pane textarea[data-file-editor]").waitFor({ state: "visible" });
-
-                        // 7. Reload restores `?pane=members&file=docs%2Fbylaws.md#session1` and split ratio from sessionStorage.
-                        await page.reload();
-                        await page.locator("#companion-pane textarea[data-file-editor]").waitFor({ state: "visible" });
-                        assert.equal(await page.evaluate(() => document.body.dataset.splitRatio), "40");
-
-                        // 8. Inline tab × archive:
-                        //    (a) transient 503 Problem surfaces diagnostic without hiding tab or leaving × disabled;
-                        //    (b) archiving an actively running session cancels its subtree work on the real daemon and lands on #workspace-empty.
+                        // 3. Inline workspace-tab × archive: refusal surfaces in #session-diagnostics; real session/archive cancels active work.
+                        const activeTab = (await page.locator('#workspace-tabs a[aria-current="true"]').getAttribute("data-tab-session")) ?? "";
+                        assert.ok(activeTab.length > 0, "an active workspace tab is selected");
                         await page.evaluate(() => {
                             const orig = window.fetch.bind(window);
-                            let failed = false;
+                            let failedOnce = false;
                             window.fetch = async (input, init) => {
-                                const body = typeof init?.body === "string" ? init.body : "";
-                                if (!failed && body.includes('"session/archive"')) {
-                                    failed = true;
-                                    window.fetch = orig;
+                                if (!failedOnce && typeof init?.body === "string" && init.body.includes("session/archive")) {
+                                    failedOnce = true;
                                     return new Response(JSON.stringify({
-                                        type: "https://problems.plurnk.xyz/http/503",
-                                        title: "Service Unavailable",
+                                        type: "urn:plurnk:problem:archive-refused",
+                                        title: "Archive refused",
                                         status: 503,
-                                        detail: "Daemon temporarily busy.",
-                                    }), {
-                                        status: 503,
-                                        headers: { "content-type": "application/problem+json" },
-                                    });
+                                        detail: "Session archive temporarily unavailable.",
+                                        recovery: "Retry archiving the session.",
+                                    }), { status: 503, headers: { "content-type": "application/problem+json" } });
                                 }
                                 return orig(input, init);
                             };
                         });
-                        await page.locator('#workspace-tabs button[data-tab-archive="session1"]').click();
+                        await page.locator(`#workspace-tabs button[data-tab-archive="${activeTab}"]`).click();
                         await page.locator('#session-diagnostics [data-diagnostic-level="error"]').waitFor({ state: "visible" });
-                        assert.equal(await page.locator('#workspace-tabs a[data-tab-session="session1"]').count(), 1, "refused archive keeps tab intact");
-                        assert.equal(await page.locator('#workspace-tabs button[data-tab-archive="session1"]').isDisabled(), false, "refused archive re-enables button");
+                        assert.equal(await page.locator(`#workspace-tabs a[data-tab-session="${activeTab}"]`).count(), 1, "refused archive keeps tab intact");
+                        assert.equal(await page.locator(`#workspace-tabs button[data-tab-archive="${activeTab}"]`).isDisabled(), false, "refused archive re-enables button");
 
+                        // Real held turn on activeTab cancelled and archived via inline tab × archive.
                         const heldName = `held-collab-archive-${engine.name()}`;
-                        const runner = createDaemonTestAgent({ url: new URL("/acp", base).href, sessionId: "session1" });
+                        const runner = createDaemonTestAgent({ url: new URL("/acp", base).href, sessionId: activeTab });
                         const runAbort = new AbortController();
                         const thoughtSeen = Promise.withResolvers();
                         const runPromise = runner.send({
@@ -625,53 +514,45 @@ test("{§web-workspace-files} {§web-companion-pane} collaborative project files
                         await thoughtSeen.promise;
                         await page.waitForFunction(() => document.querySelector('#session-status [data-status-field="lifecycle"]')?.getAttribute("aria-label") === "running");
 
-                        await page.locator('#workspace-tabs button[data-tab-archive="session1"]').click();
+                        await page.locator(`#workspace-tabs button[data-tab-archive="${activeTab}"]`).click();
+                        // Also archive the remaining idle session if more than one tab existed in wsName.
+                        while (await page.locator("#workspace-tabs button[data-tab-archive]").count() > 0) {
+                            const nextBtn = page.locator("#workspace-tabs button[data-tab-archive]").first();
+                            const targetName = await nextBtn.getAttribute("data-tab-archive");
+                            await nextBtn.click();
+                            await page.waitForFunction(
+                                (name) => document.querySelector(`#workspace-tabs a[data-tab-session="${name}"]`) === null,
+                                targetName,
+                            );
+                        }
                         await page.locator("#workspace-empty").waitFor({ state: "visible" });
                         assert.equal(await page.locator("#workspace-tabs").getAttribute("data-tab-count"), "0");
                         runAbort.abort();
                         runner.close();
                         await runPromise.catch(() => {});
 
-                        // Verify on the real daemon that session1 was archived and its active work cancelled.
                         const checker = createDaemonTestAgent({ url: new URL("/acp", base).href });
                         const listedAfterArchive = await checker.send({
                             workspace: wsName,
                             action: { kind: "workspace.sessions", workspaceId, includeArchived: true },
                         });
                         checker.close();
-                        const archivedRow = listedAfterArchive.result.result.sessions.find((/** @type {any} */ s) => s.name === "session1");
-                        assert.ok(archivedRow?.archivedAt, "real daemon archived session1");
+                        const archivedRow = listedAfterArchive.result.result.sessions.find((/** @type {any} */ s) => s.name === activeTab);
+                        assert.ok(archivedRow?.archivedAt, "real daemon archived active session");
                         assert.equal(archivedRow?.lifecycle, "cancelled", "real daemon session/archive cancelled active subtree work");
 
-                        // Unarchive session1 via real ACP so we can open `?pane=members&file=docs%2Fbylaws.md#session1` cleanly.
-                        const unarchiver = createDaemonTestAgent({ url: new URL("/acp", base).href, sessionId: `${workspaceId}#session1` });
-                        await unarchiver.send({ workspace: wsName, action: { kind: "session/unarchive" } });
-                        unarchiver.close();
-
-                        await page.goto(new URL(`${wsPath}?pane=members&file=docs%2Fbylaws.md#session1`, base).href);
-                        await page.locator("#companion-pane textarea[data-file-editor]").waitFor({ state: "visible" });
-
-                        // 9. Expand (↗) navigates to full-screen /settings/members preserving ?file=, where Dock (◫) is visible on >= 64rem and hidden on narrow viewports.
-                        await page.locator("#companion-pane a[data-companion-expand]").click();
-                        await page.waitForURL((url) => url.pathname === "/settings/members" && url.searchParams.get("file") === "docs/bylaws.md");
-                        await page.locator("textarea[data-file-editor]").waitFor({ state: "visible" });
-                        assert.equal(await page.locator("a[data-settings-dock]").isVisible(), true);
-
-                        for (const [width, height, expectDockVisible] of /** @type {const} */ ([
-                            [1024, 768, true],
-                            [768, 900, false],
-                            [320, 700, false],
+                        // 4. Full-page /settings/members reflows cleanly across 1024px, 768px, and 320px with zero horizontal overflow.
+                        await page.goto(new URL(`/settings/members?workspace=${encodeURIComponent(wsName)}&file=docs%2Fbylaws.md`, base).href);
+                        await page.locator("#workspace-settings [data-file-editor]").waitFor({ state: "visible" });
+                        for (const [width, height] of /** @type {const} */ ([
+                            [1024, 768],
+                            [768, 900],
+                            [320, 700],
                         ])) {
                             await page.setViewportSize({ width, height });
-                            assert.equal(
-                                await page.locator("a[data-settings-dock]").isVisible(),
-                                expectDockVisible,
-                                `Dock button visibility at ${width}px`,
-                            );
                             const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
                             assert.equal(overflow, false, `No horizontal overflow on /settings/members at ${width}px`);
                         }
-
                         checkBrowser();
                     } finally {
                         await context.close();

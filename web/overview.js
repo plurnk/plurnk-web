@@ -10,7 +10,7 @@ import { subscribeWorkspaceNotifications } from "./workspace-notifications.js";
 
 /**
  * {§web-search} {§web-session-directory} {§web-workspace-archive} {§web-session-archive}
- * Live workspace-grouped Search & Directory panel (`/settings/search`) powered exclusively by `/acp` + `/notifications`.
+ * Live workspace-grouped Search & Directory panel (`/search`) powered exclusively by `/acp` + `/notifications`.
  * @param {HTMLElement} panel
  * @param {{
  *   readonly connectionTarget?: HTMLElement,
@@ -28,7 +28,6 @@ export default function observeOverview(panel, {
     onRefused,
 } = {}) {
     const workspacesOutlet = $(panel, "#search-workspaces") ?? panel;
-    const settingsArticle = panel.closest("#workspace-settings");
     const controlsForm = $(panel, "#search-controls");
     const searchInput = controlsForm ? $(controlsForm, "input[data-overview-search]") : null;
     const suggestionsList = controlsForm ? $(controlsForm, "#search-suggestions") : null;
@@ -57,19 +56,17 @@ export default function observeOverview(panel, {
      * @param {string} [recovery]
      */
     function reportSearchFeedback(message, recovery = "") {
-        if (!(settingsArticle instanceof HTMLElement)) return;
+        const feedbackBox = $(panel, "[data-search-feedback]");
+        if (!(feedbackBox instanceof HTMLElement)) return;
         const hasText = message.length > 0 || recovery.length > 0;
-        the(settingsArticle, {
-            "ws-settings-message": message,
-            "ws-settings-recovery": recovery,
+        the(feedbackBox, {
+            "search-message": message,
+            "search-recovery": recovery,
         });
-        const feedbackBox = $(settingsArticle, "[data-settings-feedback]");
-        if (feedbackBox instanceof HTMLElement) {
-            feedbackBox.dataset.feedbackLevel = hasText ? "error" : "idle";
-            feedbackBox.hidden = !hasText;
-            feedbackBox.setAttribute("role", hasText ? "alert" : "status");
-            feedbackBox.setAttribute("aria-live", hasText ? "assertive" : "polite");
-        }
+        feedbackBox.dataset.feedbackLevel = hasText ? "error" : "idle";
+        feedbackBox.hidden = !hasText;
+        feedbackBox.setAttribute("role", hasText ? "alert" : "status");
+        feedbackBox.setAttribute("aria-live", hasText ? "assertive" : "polite");
     }
 
     const SEARCH_DEBOUNCE_MS = 180;
@@ -99,7 +96,7 @@ export default function observeOverview(panel, {
     });
 
     function syncUrlQuery() {
-        if (location.pathname !== "/settings/search") return;
+        if (location.pathname !== "/search") return;
         const params = new URLSearchParams();
         if (contextWorkspace) {
             params.set("workspace", contextWorkspace);
@@ -196,7 +193,7 @@ export default function observeOverview(panel, {
                         resources.signal,
                         { workspace: wsName, ...(wsEntry ? { workspaceId: wsEntry.id } : {}) },
                     );
-                    navigateTo(directoryPath({ kind: "workspace", workspace: wsName }) ?? "/settings/search");
+                    navigateTo(directoryPath({ kind: "workspace", workspace: wsName }) ?? "/search");
                     return;
                 }
                 if (kind === "session" && sessName && wsEntry) {
@@ -215,7 +212,7 @@ export default function observeOverview(panel, {
                         `${wsEntry.id}#${sessName}`,
                         resources.signal,
                     );
-                    navigateTo(directoryPath({ kind: "session", workspace: wsName, session: sessName }) ?? "/settings/search");
+                    navigateTo(directoryPath({ kind: "session", workspace: wsName, session: sessName }) ?? "/search");
                 }
             } catch (error) {
                 if (resources.signal.aborted || isPageDeparture(error)) return;

@@ -1,6 +1,6 @@
 @layer state {
-    /* {§web-page-shell} Intrinsic header/footer tracks and full-height scroller on chat, settings, and callback pages. */
-    body:has(> main:is([data-page="home"], [data-page="workspace"], [data-page="session"], [data-page="settings"], [data-page="callback"])) {
+    /* {§web-page-shell} Intrinsic header/footer tracks and full-height scroller on search, chat, settings, and callback pages. */
+    body:has(> main:is([data-page="home"], [data-page="search"], [data-page="workspace"], [data-page="session"], [data-page="settings"], [data-page="callback"])) {
         block-size: 100dvh;
         display: grid;
         grid-template-columns: minmax(0, 1fr);
@@ -8,17 +8,15 @@
         overflow: hidden;
     }
 
-    @media (width >= 48rem), (scripting: none) {
-        body:has(> #session-status):has(> #workspace-tabs:not([data-tab-count="0"])):has(> main:is([data-page="workspace"], [data-page="session"])) {
-            grid-template-rows: auto minmax(0, 1fr) auto auto;
-        }
-
-        body:has(> #workspace-tabs:not([data-tab-count="0"])) > #session-status {
-            padding-block-end: calc(var(--otm-spacing) * 0.65);
-        }
+    body:has(> #session-status):has(> #workspace-tabs:not([data-tab-count="0"])):has(> main:is([data-page="workspace"], [data-page="session"])) {
+        grid-template-rows: auto minmax(0, 1fr) auto auto;
     }
 
-    body > main:is([data-page="home"], [data-page="workspace"], [data-page="session"], [data-page="settings"], [data-page="callback"]) {
+    body:has(> #workspace-tabs:not([data-tab-count="0"])) > #session-status {
+        padding-block-end: calc(var(--otm-spacing) * 0.65);
+    }
+
+    body > main:is([data-page="home"], [data-page="search"], [data-page="workspace"], [data-page="session"], [data-page="settings"], [data-page="callback"]) {
         max-inline-size: none;
         min-block-size: 0;
         padding-inline: max(calc(var(--otm-spacing) + env(safe-area-inset-left, 0px)), calc((100% - var(--plurnk-chat-measure)) / 2)) max(calc(var(--otm-spacing) + env(safe-area-inset-right, 0px)), calc((100% - var(--plurnk-chat-measure)) / 2));
@@ -26,12 +24,12 @@
         scrollbar-gutter: stable;
     }
 
-    body > main:is([data-page="settings"], [data-page="callback"]),
+    body > main:is([data-page="search"], [data-page="settings"], [data-page="callback"]),
     body[data-policy-mode="files-only"] > main:is([data-page="home"], [data-page="session"]) {
         padding-inline: max(calc(var(--otm-spacing) + env(safe-area-inset-left, 0px)), calc((100% - var(--plurnk-search-measure)) / 2)) max(calc(var(--otm-spacing) + env(safe-area-inset-right, 0px)), calc((100% - var(--plurnk-search-measure)) / 2));
     }
 
-    body[data-policy-mode="files-only"] > header a[data-nav="search"] {
+    body[data-policy-mode="files-only"] > header :is(a[data-nav="search"], [data-header-settings], [data-header-close]) {
         display: none;
     }
 
@@ -41,19 +39,112 @@
         }
     }
 
-    /* {§web-page-shell} Below 48rem, collapse the workbench top bar to [🔍] WSLabel#SessionLabel [Sign out]. */
-    @container (width < 48rem) {
-        body > header [data-header-glyph] {
-            display: none;
-        }
-
-        body > header > #header-place > a[data-settings-back] {
-            gap: 0.25ch;
-        }
+    header :is(nav button, nav a, > a):is(:hover, :focus-visible) {
+        text-decoration: underline;
     }
 
-    header :is(#header-place a, #header-place button, nav button, nav a, > a):is(:hover, :focus-visible) {
-        text-decoration: underline;
+    /* {§web-workspace-settings} Settings top-row containment scope bar ([ Service ] [ Workspace ▾ ] [ Session ▾ ]). */
+    body > header > [data-service-scope-bar]:not([hidden]) {
+        display: flex;
+        flex: 1 1 auto;
+        flex-wrap: nowrap;
+        align-items: center;
+        justify-content: flex-start;
+        gap: 0.3rem;
+        min-inline-size: 0;
+        padding: 0.1rem 0;
+        overflow-x: auto;
+        scrollbar-width: none;
+    }
+
+    body > header [data-scope-sep] {
+        flex: 0 0 auto;
+        color: var(--otm-muted-color);
+        font-weight: 600;
+        user-select: none;
+    }
+
+    body > header [data-scope-segment]:not([hidden]) {
+        display: inline-flex;
+        flex: 0 0 auto;
+        align-items: stretch;
+        min-inline-size: 0;
+        max-inline-size: 100%;
+    }
+
+    body > header [data-scope-link]:not([hidden]) {
+        display: inline-flex;
+        flex: 0 0 auto;
+        align-items: center;
+        gap: 0.3rem;
+        min-inline-size: 0;
+        min-block-size: 2rem;
+        padding: 0.2rem 0.6rem;
+        border: var(--otm-border-width) solid var(--otm-muted-border-color);
+        border-radius: var(--otm-border-radius);
+        background-color: var(--otm-card-background-color);
+        color: var(--otm-color);
+        font-size: 0.85rem;
+        text-decoration: none;
+        white-space: nowrap;
+    }
+
+    body > header [data-scope-link]:is(:hover, :focus-visible) {
+        background-color: var(--plurnk-surface-hover);
+        text-decoration: none;
+    }
+
+    body > header [data-scope-link] > :is([data-text="scope-workspace-label"], [data-text="scope-session-label"]) {
+        max-inline-size: min(22ch, 42vw);
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+
+    body > header [data-scope-link][aria-current="true"],
+    body > header [data-scope-segment][data-scope-active="true"] > [data-scope-link] {
+        border-color: var(--otm-primary);
+        background-color: var(--plurnk-user-surface);
+        color: var(--otm-color);
+        font-weight: 600;
+    }
+
+    body > header [data-scope-segment]:has(> [data-scope-link]:not([hidden])) > [data-scope-link] {
+        border-start-end-radius: 0;
+        border-end-end-radius: 0;
+    }
+
+    body > header :is([data-scope-workspace-select], [data-scope-session-select]) {
+        inline-size: auto;
+        max-inline-size: min(16rem, 60vw);
+        min-block-size: 2rem;
+        margin: 0;
+        padding: 0.2rem 1.75rem 0.2rem 0.6rem;
+        overflow: hidden;
+        border-color: var(--otm-muted-border-color);
+        background-color: var(--otm-card-background-color);
+        font-size: 0.85rem;
+        text-align: start;
+        text-overflow: ellipsis;
+        cursor: pointer;
+    }
+
+    body > header [data-scope-segment][data-scope-active="true"] > :is([data-scope-workspace-select], [data-scope-session-select]) {
+        border-color: var(--otm-primary);
+        background-color: var(--plurnk-user-surface);
+    }
+
+    body > header [data-scope-segment]:has(> [data-scope-link]:not([hidden])) > :is([data-scope-workspace-select], [data-scope-session-select]) {
+        inline-size: 2rem;
+        min-inline-size: 2rem;
+        max-inline-size: 2rem;
+        margin-inline-start: calc(var(--otm-border-width) * -1);
+        padding: 0;
+        border-start-start-radius: 0;
+        border-end-start-radius: 0;
+        appearance: none;
+        background-image: none;
+        text-align: center;
+        text-align-last: center;
     }
 
     [data-project-folder-note] {
@@ -68,8 +159,8 @@
     }
 
     /* {§web-page-shell} Keep keyboard focus inside header and workspace tab scroll areas. */
-    body > header :is(a, button):focus-visible,
-    #workspace-tabs :is(a, button):focus-visible {
+    body > header :is(a, button, select):focus-visible,
+    #workspace-tabs :is(a, button, select):focus-visible {
         outline-offset: calc(var(--otm-outline-width) * -1);
     }
 
@@ -101,235 +192,8 @@
     }
 
     /* {§web-workspace-settings} {§web-session-commands} Empty feedback occupies no page space. */
-    :is(#workspace-settings, [data-settings-panel], #dialog-command-output > article) > p:empty {
+    :is(#workspace-settings, #search, [data-settings-panel], #dialog-command-output > article) > p:empty {
         display: none;
-    }
-
-    /* {§web-companion-pane} Dock button on full-page Settings and header companion toggle are hidden below 64rem; companion pane splits on >= 64rem. */
-    [data-settings-dock],
-    [data-companion-toggle] {
-        display: none;
-    }
-
-    body[data-companion-open="true"] > [role="separator"],
-    body[data-companion-open="true"] > aside[aria-label="Companion pane"] {
-        display: none;
-    }
-
-    @media (width >= 64rem) {
-        [data-settings-dock]:not([hidden]),
-        [data-companion-toggle]:not([hidden]) {
-            --otm-secondary-background: transparent;
-            --otm-secondary-hover-background: var(--plurnk-surface-hover);
-            --otm-secondary-border: transparent;
-            --otm-secondary-hover-border: transparent;
-
-            display: inline-flex;
-            flex: 0 0 auto;
-            align-items: center;
-            justify-content: center;
-            inline-size: 2.25rem;
-            block-size: 2.25rem;
-            margin: 0;
-            padding: 0.25rem;
-            border: 0;
-            border-radius: var(--otm-border-radius);
-            background-color: transparent;
-            color: var(--otm-muted-color);
-            line-height: 1;
-            text-decoration: none;
-        }
-
-        [data-settings-dock]:is(:hover, :focus-visible),
-        [data-companion-toggle]:is(:hover, :focus-visible) {
-            background-color: var(--plurnk-surface-hover);
-            color: var(--otm-color);
-        }
-
-        [data-companion-toggle][aria-expanded="true"] {
-            color: var(--otm-primary);
-        }
-
-        body[data-companion-open="true"]:has(> main:is([data-page="workspace"], [data-page="session"])) {
-            grid-template-columns: minmax(24rem, min(calc(var(--plurnk-split-ratio, 0.5) * 100%), calc(100% - 26.375rem))) 0.375rem minmax(26rem, 1fr);
-        }
-
-        body[data-companion-open="true"][data-split-ratio="30"] { --plurnk-split-ratio: 0.3; }
-        body[data-companion-open="true"][data-split-ratio="35"] { --plurnk-split-ratio: 0.35; }
-        body[data-companion-open="true"][data-split-ratio="40"] { --plurnk-split-ratio: 0.4; }
-        body[data-companion-open="true"][data-split-ratio="45"] { --plurnk-split-ratio: 0.45; }
-        body[data-companion-open="true"][data-split-ratio="50"] { --plurnk-split-ratio: 0.5; }
-        body[data-companion-open="true"][data-split-ratio="55"] { --plurnk-split-ratio: 0.55; }
-        body[data-companion-open="true"][data-split-ratio="60"] { --plurnk-split-ratio: 0.6; }
-        body[data-companion-open="true"][data-split-ratio="65"] { --plurnk-split-ratio: 0.65; }
-        body[data-companion-open="true"][data-split-ratio="70"] { --plurnk-split-ratio: 0.7; }
-
-        body[data-companion-open="true"] > header {
-            grid-column: 1 / -1;
-            grid-row: 1;
-        }
-
-        body[data-companion-open="true"] > main:is([data-page="workspace"], [data-page="session"]) {
-            container: workbench / inline-size;
-            grid-column: 1;
-            grid-row: 2;
-            padding-inline: var(--otm-spacing);
-        }
-
-        body[data-companion-open="true"] > footer[data-workspace-id] {
-            grid-column: 1;
-            grid-row: 3;
-            padding-inline: var(--otm-spacing);
-        }
-
-        body[data-companion-open="true"] > nav[data-workspace-name] {
-            grid-column: 1;
-            grid-row: 4;
-        }
-
-        body[data-companion-open="true"] > [role="separator"] {
-            display: block;
-            grid-column: 2;
-            grid-row: 2 / -1;
-            background-color: var(--otm-muted-border-color);
-            cursor: col-resize;
-            touch-action: none;
-        }
-
-        body[data-companion-open="true"] > [role="separator"]:is(:hover, :focus-visible) {
-            background-color: var(--otm-primary);
-            outline: none;
-        }
-
-        body[data-companion-resizing="true"] {
-            user-select: none;
-            cursor: col-resize;
-        }
-
-        body[data-companion-open="true"] > aside[aria-label="Companion pane"] {
-            container: companion / inline-size;
-            display: flex;
-            flex-direction: column;
-            grid-column: 3;
-            grid-row: 2 / -1;
-            min-inline-size: 0;
-            min-block-size: 0;
-            overflow: auto;
-            padding: calc(var(--otm-spacing) * 0.5) var(--otm-spacing) var(--otm-spacing);
-            background-color: var(--otm-background-color);
-        }
-
-        [data-companion-header] {
-            display: flex;
-            align-items: center;
-            gap: 0.5rem;
-            padding-block-end: 0.45rem;
-            margin-block-end: 0.5rem;
-            border-block-end: var(--otm-border-width) solid var(--otm-muted-border-color);
-        }
-
-        [data-companion-header] > nav {
-            flex: 1 1 auto;
-            min-inline-size: 0;
-            overflow-x: auto;
-            scrollbar-width: none;
-        }
-
-        ul[data-companion-nav] {
-            display: flex;
-            flex-flow: row nowrap;
-            align-items: center;
-            gap: 0.2rem;
-            margin: 0;
-            padding: 0;
-            list-style: none;
-        }
-
-        ul[data-companion-nav] > li {
-            display: inline-flex;
-            flex: 0 0 auto;
-            margin: 0;
-            padding: 0;
-            list-style: none;
-        }
-
-        button[data-companion-tab] {
-            --otm-secondary-background: transparent;
-            --otm-secondary-hover-background: var(--plurnk-surface-hover);
-            --otm-secondary-border: transparent;
-            --otm-secondary-hover-border: transparent;
-            --otm-secondary: var(--otm-muted-color);
-
-            inline-size: auto;
-            margin: 0;
-            padding: 0.25rem 0.55rem;
-            color: var(--otm-muted-color);
-            font-size: 0.85rem;
-            white-space: nowrap;
-        }
-
-        button[data-companion-tab]:is(:hover, :focus-visible) {
-            color: var(--otm-color);
-        }
-
-        button[data-companion-tab][aria-current="page"] {
-            border-block-end: 2px solid var(--otm-primary);
-            border-radius: 0;
-            color: var(--otm-primary);
-            font-weight: 600;
-        }
-
-        [data-companion-controls] {
-            display: inline-flex;
-            flex: 0 0 auto;
-            align-items: center;
-            gap: 0.2rem;
-        }
-
-        [data-companion-controls] :is(a[data-companion-expand], button[data-companion-close]) {
-            --otm-secondary-background: transparent;
-            --otm-secondary-hover-background: var(--plurnk-surface-hover);
-            --otm-secondary-border: transparent;
-            --otm-secondary-hover-border: transparent;
-
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            inline-size: 2rem;
-            block-size: 2rem;
-            margin: 0;
-            padding: 0;
-            border-radius: var(--otm-border-radius);
-            color: var(--otm-muted-color);
-            text-decoration: none;
-        }
-
-        [data-companion-controls] :is(a[data-companion-expand], button[data-companion-close]):is(:hover, :focus-visible) {
-            background-color: var(--plurnk-surface-hover);
-            color: var(--otm-color);
-        }
-
-        [data-companion-body] {
-            display: flex;
-            flex: 1 1 auto;
-            flex-direction: column;
-            min-inline-size: 0;
-            min-block-size: 0;
-        }
-
-        section[data-docked="true"] {
-            padding-block: 0 1rem;
-        }
-
-        /* Visually hide duplicate section-title-only headings inside docked companion panels while preserving screen-reader landmarks. */
-        section[data-docked="true"] [data-panel-toolbar]:has(> h2:only-child) {
-            position: absolute;
-            inline-size: 1px;
-            block-size: 1px;
-            overflow: hidden;
-            clip-path: inset(50%);
-            white-space: nowrap;
-        }
     }
 
     [hidden] {

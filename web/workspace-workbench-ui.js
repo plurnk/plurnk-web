@@ -7,7 +7,7 @@ import { computeOrderedUnarchived } from "./workspace-workbench-state.js";
 
 /**
  * {§web-workspace-tabs} {§web-session-creation}
- * Bottom tab strip (`#workspace-tabs`) and workbench keyboard shortcuts (`Alt+1…9`, `Alt+[/]`, `Alt+N`).
+ * Bottom tab strip (`#workspace-tabs`), mobile compact `<select data-mobile-session-select>`, and workbench keyboard shortcuts (`Alt+1…9`, `Alt+[/]`, `Alt+N`).
  * @param {{
  *   readonly tabs: HTMLElement,
  *   readonly tabsList: HTMLUListElement,
@@ -15,9 +15,10 @@ import { computeOrderedUnarchived } from "./workspace-workbench-state.js";
  *   readonly getWorkspaceId: () => number,
  *   readonly getWorkspaceName: () => string,
  *   readonly getSelectedSessionName: () => string | null,
- *   readonly onSyncHeaderPlace: () => void,
+ *   readonly onSyncHeaderControls: () => void,
  *   readonly onSelectSession: (sessionName: string, options: { updateHistory: "push" | "replace" | "none" }) => Promise<void>,
  *   readonly onArchiveSession: (sessionName: string, button: HTMLButtonElement) => Promise<void>,
+ *   readonly onNewSession: (url: string) => void,
  * }} host
  */
 export function createWorkbenchTabs({
@@ -27,16 +28,54 @@ export function createWorkbenchTabs({
     getWorkspaceId,
     getWorkspaceName,
     getSelectedSessionName,
-    onSyncHeaderPlace,
+    onSyncHeaderControls,
     onSelectSession,
     onArchiveSession,
+    onNewSession,
 }) {
+    const mobileSelect = $(tabs, "select[data-mobile-session-select]");
+
     function newSessionHref() {
         const currentWorkspaceName = getWorkspaceName();
         return settingsPath("sessions", {
             workspace: currentWorkspaceName || null,
             extra: { new: "1" },
         }) ?? "/settings/sessions?new=1";
+    }
+
+    /**
+     * @param {readonly WorkbenchSession[]} visible
+     * @param {string | null} selectedSessionName
+     * @param {boolean} workspaceArchived
+     */
+    function reconcileMobileSelect(visible, selectedSessionName, workspaceArchived) {
+        if (!(mobileSelect instanceof HTMLSelectElement)) return;
+        mobileSelect.hidden = visible.length === 0;
+        if (visible.length === 0) {
+            mobileSelect.replaceChildren();
+            return;
+        }
+        const choices = [
+            ...visible.map((session) => {
+                const titleText = typeof session.title === "string" && session.title.trim() !== "" ? session.title.trim() : null;
+                const label = titleText !== null ? `${titleText} (#${session.name})` : `#${session.name}`;
+                const suffix = session.archived ? " (archived)" : "";
+                return {
+                    value: session.name,
+                    label: `${label}${suffix}`,
+                    disabled: false,
+                };
+            }),
+            ...(!workspaceArchived ? [{ value: "__new__", label: "+ New session…", disabled: false }] : []),
+        ];
+        $.cloneEach(mobileSelect, "#setting-option", choices, (optEl, choice) => {
+            the(optEl, {
+                "option-value": choice.value,
+                "option-label": choice.label,
+                "option-disabled": choice.disabled ? "" : null,
+            });
+        });
+        mobileSelect.value = selectedSessionName ?? (visible[0]?.name ?? "");
     }
 
     function reconcileTabs() {
@@ -46,7 +85,7 @@ export function createWorkbenchTabs({
         const workspaceArchived = tabs.dataset.workspaceArchived === "true";
         tabs.dataset.workspaceName = currentWorkspaceName;
         the(tabs, "new-session-path", newSessionHref());
-        onSyncHeaderPlace();
+        onSyncHeaderControls();
 
         const visible = computeOrderedUnarchived(sessionsById);
         if (selectedSessionName !== null && !visible.some(({ name }) => name === selectedSessionName)) {
@@ -123,7 +162,25 @@ export function createWorkbenchTabs({
             },
         });
 
+        reconcileMobileSelect(visible, selectedSessionName, workspaceArchived);
         tabs.dataset.tabCount = String(visible.length);
+    }
+
+    if (mobileSelect instanceof HTMLSelectElement) {
+        on(tabs, "change", "select[data-mobile-session-select]", (_event, select) => {
+            if (!(select instanceof HTMLSelectElement)) return;
+            const val = select.value;
+            const current = getSelectedSessionName();
+            if (!val) return;
+            if (val === "__new__") {
+                select.value = current ?? "";
+                onNewSession(newSessionHref());
+                return;
+            }
+            if (val !== current) {
+                void onSelectSession(val, { updateHistory: "push" });
+            }
+        });
     }
 
     on(tabsList, "submit", "form[data-tab-archive-form]", (event, form) => {
@@ -173,7 +230,7 @@ export function createWorkbenchTabs({
         if (rawEvent.code === "KeyN") {
             if (tabs.dataset.workspaceArchived !== "true") {
                 rawEvent.preventDefault();
-                location.assign(newSessionHref());
+                onNewSession(newSessionHref());
             }
         }
     });
