@@ -81,13 +81,13 @@ export default async function observeWorkspaceSettings(main) {
     /**
      * @param {string} wsName
      * @param {string | null} sessName
-     * @param {{ icon?: string, iconLabel?: string }} [marker]
      */
-    function syncNavigationLinks(wsName, sessName, marker) {
+    function syncNavigationLinks(wsName, sessName) {
         const resolvedScope = resolveSettingsScope(activeSection, {
             workspace: wsName || null,
             session: sessName,
         });
+        const workspaceGlyph = hasProjectRoot === true ? "🗂️" : "☁️";
         if (scopeBar instanceof HTMLElement && resolvedScope !== null) {
             const { standaloneCreate, scopeCtx, serviceExtra } = renderScopeBarDom(article, scopeBar, {
                 section: activeSection,
@@ -96,7 +96,8 @@ export default async function observeWorkspaceSettings(main) {
                 sessionName: sessName,
                 openCreate,
                 from,
-                ...(marker?.icon ? { workspaceGlyph: marker.icon } : {}),
+                workspaceRooted: hasProjectRoot === true,
+                workspaceGlyph,
             });
 
             const subnavWrap = $(article, "[data-service-subnav-wrap]");
@@ -209,10 +210,6 @@ export default async function observeWorkspaceSettings(main) {
             if (wsArchived) article.dataset.workspaceArchived = "true";
             else delete article.dataset.workspaceArchived;
 
-            const effectiveProject = matchedWorkspace.projectLabel ?? matchedWorkspace.projectRoot;
-            const iconGlyph = effectiveProject !== null ? "🗂️" : "☁️";
-            const iconLabel = effectiveProject !== null ? "Project workspace" : "Folderless workspace";
-
             if (filesOnly) {
                 sessionName = null;
                 main.dataset.sessionName = "";
@@ -233,7 +230,7 @@ export default async function observeWorkspaceSettings(main) {
             }
 
             the("page-title", formatPageTitle(`${currentWorkspaceName} · ${sectionLabel}`));
-            syncNavigationLinks(currentWorkspaceName, sessionName, { icon: iconGlyph, iconLabel });
+            syncNavigationLinks(currentWorkspaceName, sessionName);
 
             for (const input of $$('input[name="workspace"]')) {
                 if (input instanceof HTMLInputElement && input.type === "hidden" && !input.closest("[data-workspace-row-form]")) {
@@ -283,10 +280,14 @@ export default async function observeWorkspaceSettings(main) {
             onFileChange(nextFile) {
                 openFilePath = nextFile;
                 syncNavigationLinks(currentWorkspaceName, sessionName);
+                const extra = {
+                    ...(nextFile ? { file: nextFile } : {}),
+                    ...(from === "search" ? { from: "search" } : {}),
+                };
                 const nextUrl = settingsPath(activeSection, {
                     workspace: currentWorkspaceName || null,
                     session: sessionName,
-                    extra: nextFile ? { file: nextFile } : undefined,
+                    extra: Object.keys(extra).length > 0 ? extra : undefined,
                 });
                 if (nextUrl !== null && typeof history === "object") {
                     history.replaceState(null, "", nextUrl);
@@ -321,6 +322,9 @@ export default async function observeWorkspaceSettings(main) {
                 onCurrentWorkspaceRenamed(name) {
                     currentWorkspaceName = name;
                     main.dataset.workspaceName = name;
+                    if (preloadedWorkspaces !== undefined) {
+                        preloadedWorkspaces = preloadedWorkspaces.map((ws) => (ws.id === workspaceId ? { ...ws, name } : ws));
+                    }
                     the("page-title", formatPageTitle(`${name} · ${sectionLabel}`));
                     syncNavigationLinks(name, sessionName);
                     for (const input of $$('input[name="workspace"]')) {
@@ -328,9 +332,14 @@ export default async function observeWorkspaceSettings(main) {
                             input.value = name;
                         }
                     }
+                    const extra = {
+                        ...(activeSection === "members" && openFilePath ? { file: openFilePath } : {}),
+                        ...(from === "search" ? { from: "search" } : {}),
+                    };
                     const nextSettingsPath = settingsPath(activeSection, {
                         workspace: name,
                         session: sessionName,
+                        extra: Object.keys(extra).length > 0 ? extra : undefined,
                     });
                     if (nextSettingsPath !== null && typeof history === "object") {
                         history.replaceState(null, "", nextSettingsPath);

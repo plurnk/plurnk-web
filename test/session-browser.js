@@ -911,13 +911,13 @@ export default async function verifySessionPage({ t, withDaemon }) {
                         assert.equal(await page.locator("header select[data-header-workspace-select]").inputValue(), renamed);
                         assert.equal(await page.locator("#session-reconnect").getAttribute("action"), directoryPath({ kind: "session", workspace: renamed, session: sessionId }));
                         assert.equal(await page.title(), `${renamed}#user — Plurnk`);
-                        assert.equal(page.url(), new URL(path, base).href, "a live rename does not rewrite browser history");
+                        const renamedPath = directoryPath({ kind: "session", workspace: renamed, session: sessionId });
+                        assert.equal(page.url(), new URL(renamedPath, base).href, "the workbench updates the live URL via history.replaceState on workspace/renamed");
                         const attempts = observations.length;
-                        assert.equal((await page.reload()).status(), 200, "static shell serves 200 and resolves missing workspace over /acp");
+                        assert.equal((await page.goto(new URL(path, base).href)).status(), 200, "static shell serves 200 and resolves missing workspace over /acp");
                         await page.locator("#error-title").waitFor();
                         assert.equal(await page.title(), "404 Not Found — Plurnk");
                         assert.equal(observations.length, attempts, "a missing directory starts no observation");
-                        const renamedPath = directoryPath({ kind: "session", workspace: renamed, session: sessionId });
                         await page.goto(new URL(renamedPath, base).href);
                         await connected();
                         assert.equal(observations.at(-1).params.sessionId, identity);

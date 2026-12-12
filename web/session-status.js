@@ -1,5 +1,5 @@
 import { directoryPath, searchPath, settingsPath } from "../src/directory-addresses.js";
-import { formatPageTitle } from "./endpoints.js";
+import { daemonPolicy, formatPageTitle } from "./endpoints.js";
 
 /** @typedef {Omit<import("@plurnk/plurnk-acp/client").AcpDescendantState, "gates"> & {gates: import("@plurnk/plurnk-acp/client").AcpDescendantState["gates"] | number}} DescendantItem */
 /** @typedef {{session: DescendantItem, children: DescendantNode[]}} DescendantNode */
@@ -230,12 +230,16 @@ export function workspaceIdentity({ name, projectLabel }, session) {
     const sessionPath = directoryPath({ kind: "session", workspace: name, session });
     if (workspacePath === null || sessionPath === null) throw new Error("Workspace has no directory address.");
     const namedFolder = projectLabel !== null && projectLabel !== name;
+    const policy = daemonPolicy();
+    const membersAllowed = policy?.projectRoot !== "none"
+        && (!Array.isArray(policy?.families) || policy.families.includes("members"));
+    const defaultWorkspaceSection = projectLabel !== null && membersAllowed ? "members" : "workspaces";
     return {
         workspaceName: name,
         workspacePath,
         sessionPath,
         searchPath: searchPath({ workspace: name, session }),
-        workspaceSettingsPath: settingsPath("workspaces", { workspace: name }) ?? "/settings/workspaces",
+        workspaceSettingsPath: settingsPath(defaultWorkspaceSection, { workspace: name, session }) ?? `/settings/${defaultWorkspaceSection}`,
         sessionSettingsPath: settingsPath("sessions", { workspace: name, session }) ?? "/settings/sessions",
         modelsSettingsPath: settingsPath("models", { workspace: name, session }) ?? "/settings/models",
         projectLabel: namedFolder ? projectLabel : "",

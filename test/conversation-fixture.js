@@ -42,7 +42,7 @@ export function buildPreseededSessionDocument(documents, template, {
     const sessionPath = `/~/${encodedWs}#${encodedSess}`;
     const searchHref = `/search?workspace=${encodedWs}&amp;session=${encodedSess}`;
     const wsSettingsHref = `/settings/workspaces?workspace=${encodedWs}`;
-    const sessionSettingsHref = `/settings/sessions?workspace=${encodedWs}&amp;session=${encodedSess}`;
+    const wsSessionSettingsHref = `/settings/workspaces?workspace=${encodedWs}&amp;session=${encodedSess}`;
     const newSessionHref = `/settings/sessions?workspace=${encodedWs}&amp;new=1`;
     const modelsSettingsHref = `/settings/models?workspace=${encodedWs}&amp;session=${encodedSess}`;
 
@@ -86,7 +86,7 @@ export function buildPreseededSessionDocument(documents, template, {
         )
         .replace(
             `href="${wsSettingsHref}" data-nav="settings"`,
-            `href="${sessionSettingsHref}" data-nav="settings"`,
+            `href="${wsSessionSettingsHref}" data-nav="settings"`,
         )
         .replace(
             `href="/settings/sessions?workspace=${encodedWs}&amp;new=1" data-tab-new`,

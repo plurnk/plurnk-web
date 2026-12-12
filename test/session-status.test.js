@@ -139,7 +139,7 @@ test("{§web-session-identity} {§web-workspace-folder} folder labels are compar
         workspacePath: "/~/~/project",
         sessionPath: "/~/~/project#session1",
         searchPath: "/search?workspace=%7E%2Fproject&session=session1",
-        workspaceSettingsPath: "/settings/workspaces?workspace=%7E%2Fproject",
+        workspaceSettingsPath: "/settings/members?workspace=%7E%2Fproject&session=session1",
         sessionSettingsPath: "/settings/sessions?workspace=%7E%2Fproject&session=session1",
         modelsSettingsPath: "/settings/models?workspace=%7E%2Fproject&session=session1",
         projectLabel: "",
@@ -157,6 +157,7 @@ test("{§web-session-identity} {§web-workspace-folder} folder labels are compar
     assert.equal(folderless.workspaceIcon, "☁️");
     assert.equal(folderless.workspaceIconLabel, "Folderless workspace");
     assert.equal(folderless.projectLabel, "");
+    assert.equal(folderless.workspaceSettingsPath, "/settings/workspaces?workspace=scratch&session=session1");
     assert.throws(() => workspaceIdentity({ name: "../bad", projectLabel: null }, "session1"), /Workspace has no directory address/u);
 });
 

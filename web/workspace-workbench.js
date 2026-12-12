@@ -112,10 +112,14 @@ export default async function observeWorkspaceWorkbench(tabs) {
 
     function syncHeaderControls() {
         const searchHref = searchPath({ workspace: currentWorkspaceName, session: selectedSessionName });
-        const workspacesHref = settingsPath("workspaces", { workspace: currentWorkspaceName }) ?? "/settings/workspaces";
-        const sessionsHref = selectedSessionName !== null
-            ? (settingsPath("sessions", { workspace: currentWorkspaceName, session: selectedSessionName }) ?? workspacesHref)
-            : workspacesHref;
+        const policy = daemonPolicy();
+        const membersAllowed = policy?.projectRoot !== "none"
+            && (!Array.isArray(policy?.families) || policy.families.includes("members"));
+        const defaultWorkspaceSection = hasProjectRoot === true && membersAllowed ? "members" : "workspaces";
+        const settingsHref = settingsPath(defaultWorkspaceSection, {
+            workspace: currentWorkspaceName,
+            session: selectedSessionName,
+        }) ?? `/settings/${defaultWorkspaceSection}`;
         const newSessionHref = settingsPath("sessions", {
             workspace: currentWorkspaceName,
             extra: { new: "1" },
@@ -127,7 +131,7 @@ export default async function observeWorkspaceWorkbench(tabs) {
         }
         const settingsNav = $('header a[data-nav="settings"]');
         if (settingsNav) {
-            the(settingsNav, { "settings-path": sessionsHref });
+            the(settingsNav, { "settings-path": settingsHref });
         }
         if (headerWsSelect instanceof HTMLSelectElement && cachedWorkspaces.length > 0 && !isFilesOnlyPolicy()) {
             populateHeaderWorkspaceSelect(headerWsSelect, cachedWorkspaces, { currentWorkspaceName });
@@ -208,7 +212,7 @@ export default async function observeWorkspaceWorkbench(tabs) {
         }
         panesBySession.clear();
         activePane = null;
-        location.assign(targetPath);
+        navigateTo(targetPath);
     }
 
     on(document.body, "click", "#session-conversation a[href]", (event, link) => {
@@ -568,7 +572,7 @@ export default async function observeWorkspaceWorkbench(tabs) {
                 );
                 return;
             }
-            const accessibleWorkspaces = listedWorkspaces.filter(
+            let accessibleWorkspaces = listedWorkspaces.filter(
                 (ws) => ws.archivedAt === null
                     && directoryPath({ kind: "workspace", workspace: ws.name }) !== null
                     && resolveWorkspaceFileAccess(ws) !== "none",
@@ -636,6 +640,7 @@ export default async function observeWorkspaceWorkbench(tabs) {
                         onCurrentWorkspaceRenamed(name) {
                             currentWorkspaceName = name;
                             knownWorkspaceNames.add(name);
+                            accessibleWorkspaces = accessibleWorkspaces.map((ws) => (ws.id === workspaceId ? { ...ws, name } : ws));
                             the("page-title", formatPageTitle(`${name} · Files`));
                             syncFilesOnlyHeaderSelect();
                             const nextPath = directoryPath({ kind: "workspace", workspace: name });
@@ -702,6 +707,15 @@ export default async function observeWorkspaceWorkbench(tabs) {
                     knownWorkspaceNames.add(name);
                     suggestionWorkspaces.add(name);
                     cachedWorkspaces = cachedWorkspaces.map((ws) => (ws.id === workspaceId ? { ...ws, name } : ws));
+                    const nextDir = selectedSessionName !== null
+                        ? directoryPath({ kind: "session", workspace: name, session: selectedSessionName })
+                        : directoryPath({ kind: "workspace", workspace: name });
+                    if (nextDir !== null && typeof history === "object") {
+                        const hashIdx = nextDir.indexOf("#");
+                        const nextPath = hashIdx >= 0 ? nextDir.slice(0, hashIdx) : nextDir;
+                        const nextHash = hashIdx >= 0 ? nextDir.slice(hashIdx) : "";
+                        history.replaceState(null, "", `${nextPath}${location.search}${nextHash}`);
+                    }
                 },
                 onWorkspaceArchived(archived) {
                     if (archived) {

@@ -28,7 +28,7 @@ export default function sessionState(element, main = $("#main")) {
         }
         const settingsNav = $('header a[data-nav="settings"]');
         if (settingsNav) {
-            the(settingsNav, { "settings-path": latestIdentity.sessionSettingsPath });
+            the(settingsNav, { "settings-path": latestIdentity.workspaceSettingsPath });
         }
         for (const el of $$('[data-text="active-session-name"]')) {
             if (el.textContent !== sessionName) el.textContent = sessionName;

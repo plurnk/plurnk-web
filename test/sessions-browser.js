@@ -249,9 +249,9 @@ export default async function verifySessions({ t, consumer, withDaemon, webPacka
                     await page.waitForURL((url) => new URL(url).pathname === `/~/${createdWsName}` && new URL(url).hash === "#added-session");
                     await page.waitForFunction(() => document.querySelector('#workspace-tabs a[aria-current="true"]')?.getAttribute("data-tab-session") === "added-session");
 
-                    // Desktop [ ⚙ ] opens /settings/sessions; Service scope opens Help & About; Workspace scope opens /settings/workspaces for Rename
+                    // Desktop [ ⚙ ] on folderless workspace opens /settings/workspaces; Service scope opens Help & About; Workspace scope offers Rename
                     await page.locator('header a[data-nav="settings"]').click();
-                    await page.waitForURL((url) => new URL(url).pathname === "/settings/sessions");
+                    await page.waitForURL((url) => new URL(url).pathname === "/settings/workspaces");
                     await settingsArticle.waitFor({ state: "visible" });
                     await page.locator('header [data-scope-link="service"]').click();
                     await page.waitForURL((url) => new URL(url).pathname === "/settings/service");

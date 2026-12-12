@@ -668,7 +668,7 @@ export default async function verifySessionObserve(t) {
                         await page.waitForFunction(() => document.querySelector("#session-status")?.dataset.connection === "connected");
                         await page.setViewportSize({ width: 1280, height: 700 });
                         assert.equal(await page.locator("header select[data-header-workspace-select]").isVisible(), true);
-                        assert.equal(await page.locator('header a[data-nav="settings"]').getAttribute("href"), "/settings/sessions?workspace=conversation&session=session1");
+                        assert.equal(await page.locator('header a[data-nav="settings"]').getAttribute("href"), "/settings/workspaces?workspace=conversation&session=session1");
                         assert.equal(await page.locator("#session-model").isVisible(), true);
                         assert.equal(await page.locator("#session-model").getAttribute("href"), "/settings/models?workspace=conversation&session=session1");
                         await page.setViewportSize({ width: 390, height: 600 });

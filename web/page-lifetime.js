@@ -30,6 +30,37 @@ let unloading = false;
 const suspendListeners = new Set();
 /** @type {Set<() => void>} */
 const resumeListeners = new Set();
+/** @type {Set<() => boolean>} */
+const beforeLeaveGuards = new Set();
+let leaveConfirmed = false;
+
+/**
+ * Register a synchronous guard invoked before in-app or same-origin `<a href>` document departure.
+ * Returning `false` cancels navigation without suspending live visit streams.
+ * @param {() => boolean} guard
+ * @returns {() => void}
+ */
+export function onBeforePageLeave(guard) {
+    beforeLeaveGuards.add(guard);
+    return () => { beforeLeaveGuards.delete(guard); };
+}
+
+/** @returns {boolean} */
+export function isPageLeaveConfirmed() {
+    return leaveConfirmed;
+}
+
+/** @returns {boolean} */
+function confirmPageLeave() {
+    if (leaveConfirmed) return true;
+    for (const guard of beforeLeaveGuards) {
+        if (!guard()) return false;
+    }
+    if (beforeLeaveGuards.size > 0) {
+        leaveConfirmed = true;
+    }
+    return true;
+}
 
 /** @param {boolean} persisted */
 function notifySuspend(persisted) {
@@ -66,6 +97,7 @@ function isSameDocumentHashNavigation(url) {
  */
 export function navigateTo(url, { replace = false } = {}) {
     if (!isSameDocumentHashNavigation(url)) {
+        if (!confirmPageLeave()) return;
         notifySuspend(true);
     }
     if (replace) {
@@ -83,6 +115,7 @@ if (typeof window !== "undefined" && typeof window.addEventListener === "functio
         notifySuspend(persisted);
     });
     on.target(window, "pageshow", (event) => {
+        leaveConfirmed = false;
         const persisted = typeof PageTransitionEvent === "function"
             && event instanceof PageTransitionEvent
             && event.persisted;
@@ -112,6 +145,10 @@ if (typeof window !== "undefined" && typeof window.addEventListener === "functio
             try {
                 const parsed = new URL(link.href, location.href);
                 if (parsed.origin === location.origin && !isSameDocumentHashNavigation(parsed.href)) {
+                    if (!confirmPageLeave()) {
+                        event.preventDefault();
+                        return;
+                    }
                     notifySuspend(true);
                 }
             } catch {

@@ -109,7 +109,7 @@ export default async function verifyBodies(t) {
                     ] : [
                         /^error \/acp\/redirect: Failed to load resource:.*$/u,
                         /^error : Not allowed to follow a redirection while loading http:\/\/127\.0\.0\.1:\d+\/acp\/redirect$/u,
-                        /^exception: \/127\.0\.0\.1:\d+\/acp\/redirect due to access control checks\.$/u,
+                        /^(?:exception: |error : Fetch API cannot load http:\/)\/127\.0\.0\.1:\d+\/acp\/redirect due to access control checks\.$/u,
                     ]);
 
                     const delayed = new URL("/acp/held", url).href;

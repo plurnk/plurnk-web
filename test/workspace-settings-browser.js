@@ -497,14 +497,16 @@ export default async function verifyWorkspaceSettings({ t, withDaemon }) {
                 tabA.setDefaultTimeout(12_000);
                 tabB.setDefaultTimeout(12_000);
 
-                // 1. Open workbench in Tab A, navigate via [ ⚙ ] -> Workspace scope -> Files, upload bylaws.md via real HTTP PUT, and verify on disk.
+                // 1. Open workbench in Tab A, navigate via [ ⚙ ] directly to Files (/settings/members), verify Session -> Workspace scope link also lands on Files, upload bylaws.md via real HTTP PUT, and verify on disk.
                 await tabA.goto(new URL(directoryPath({ kind: "session", workspace, session: "session1" }), base).href);
                 await tabA.waitForFunction(() => document.querySelector("#session-status")?.dataset.connection === "connected");
                 await tabA.locator('header a[data-nav="settings"]').click();
+                await tabA.waitForURL((url) => new URL(url).pathname === "/settings/members" && new URL(url).searchParams.get("session") === "session1");
+                await tabA.locator("#workspace-settings [data-files-browser]").waitFor({ state: "visible" });
+                await tabA.locator("header select[data-scope-session-select]").selectOption("session1");
                 await tabA.waitForURL((url) => new URL(url).pathname === "/settings/sessions");
+                await tabA.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null);
                 await tabA.locator('header [data-scope-link="workspace"]').click();
-                await tabA.waitForURL((url) => new URL(url).pathname === "/settings/workspaces");
-                await tabA.locator('#workspace-settings [data-service-subnav] a[data-settings-section="members"]').click();
                 await tabA.waitForURL((url) => new URL(url).pathname === "/settings/members");
                 await tabA.locator("#workspace-settings [data-files-browser]").waitFor({ state: "visible" });
                 const bylawsSeed = ["# Bylaws", "", "Line 3 original.", "", "Line 5 original.", ""].join("\n");
@@ -524,6 +526,21 @@ export default async function verifyWorkspaceSettings({ t, withDaemon }) {
                 await tabB.locator("textarea[data-file-editor]").waitFor({ state: "visible" });
 
                 await tabB.locator("textarea[data-file-editor]").fill(bylawsSeed.replace("Line 5 original.", "Line 5 from Tab B."));
+                // Cancelling a dirty-draft navigation on [ ✕ ] or sibling sub-tab preserves the draft AND keeps live Watch SSE active for 3-way merge!
+                let dismissedPrompts = 0;
+                const dismissOnce = async (/** @type {import("playwright").Dialog} */ dialog) => {
+                    dismissedPrompts += 1;
+                    await dialog.dismiss();
+                };
+                tabB.once("dialog", dismissOnce);
+                await tabB.locator('header a[data-settings-close]').click();
+                assert.equal(dismissedPrompts, 1, "clicking [ ✕ ] with unsaved file draft prompts confirmation");
+                assert.equal(new URL(tabB.url()).pathname, "/settings/members", "dismissed close keeps editor open");
+                tabB.once("dialog", dismissOnce);
+                await tabB.locator('#workspace-settings [data-service-subnav] a[data-settings-section="workspaces"]').click();
+                assert.equal(dismissedPrompts, 2, "clicking sibling Settings sub-tab with unsaved file draft prompts confirmation");
+                assert.equal(new URL(tabB.url()).pathname, "/settings/members", "dismissed sub-tab click keeps editor open");
+
                 await tabA.locator("#workspace-settings textarea[data-file-editor]").fill(bylawsSeed.replace("# Bylaws", "# Rockford Bylaws"));
                 await tabA.locator("#workspace-settings button[data-file-save]").click();
                 await tabA.waitForFunction(() => document.querySelector("#workspace-settings [data-file-sync-status]")?.textContent === "Saved.");

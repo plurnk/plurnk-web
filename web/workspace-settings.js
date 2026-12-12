@@ -48,9 +48,6 @@ export {
  *   readonly from?: string | null,
  *   readonly scopeBar?: HTMLElement | null,
  *   readonly onFileChange?: (path: string | null) => void,
- *   readonly onClose?: () => void,
- *   readonly onNavigateWorkbenchSession?: (sessionName: string | null) => void,
- *   readonly resolveWorkspaceHref?: (workspaceName: string, workspaceRooted: boolean) => string | null,
  *   readonly preloadedWorkspaces?: readonly WorkspaceSummary[],
  *   readonly preloadedSessions?: { readonly sessions: readonly SessionDirectoryRow[], readonly knownNames?: Iterable<string> },
  * }} [options]
@@ -65,9 +62,6 @@ export async function createWorkspaceSettingsController(article, getContext, {
     from = null,
     scopeBar = $("header [data-service-scope-bar]"),
     onFileChange,
-    onClose,
-    onNavigateWorkbenchSession,
-    resolveWorkspaceHref,
     preloadedWorkspaces,
     preloadedSessions,
 } = {}) {
@@ -444,7 +438,6 @@ export async function createWorkspaceSettingsController(article, getContext, {
                 creatingSession,
                 getContext,
                 confirmDiscard: () => filesPanelController?.confirmDiscardIfDirty() ?? true,
-                resolveWorkspaceHref,
             });
         }
 
@@ -488,7 +481,6 @@ export async function createWorkspaceSettingsController(article, getContext, {
                 refreshWorkspacesSection: () => refreshActiveSection(false),
                 onWorkspacesLoaded: (workspaces) => { renderWorkspaceSelect(workspaces); },
                 onSessionsLoaded: (sessions) => { renderSessionSelect(sessions); },
-                onNavigateWorkbenchSession,
                 openCreate,
             });
         } else if (activeSection === "models") {
@@ -579,11 +571,6 @@ export async function createWorkspaceSettingsController(article, getContext, {
         syncPolicyVisibility();
 
         const navigateClose = () => {
-            if (!(filesPanelController?.confirmDiscardIfDirty() ?? true)) return;
-            if (onClose) {
-                onClose();
-                return;
-            }
             const closeLink = $("header a[data-settings-close]");
             const href = closeLink instanceof HTMLAnchorElement ? closeLink.getAttribute("href") : null;
             if (href) navigateTo(href);

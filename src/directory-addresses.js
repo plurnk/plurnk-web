@@ -268,6 +268,7 @@ export function scopeTargetHref(targetScope, currentSection, { workspace = null,
  *   readonly session?: string | null,
  *   readonly openCreate?: boolean,
  *   readonly from?: string | null,
+ *   readonly workspaceRooted?: boolean,
  * }} [options]
  */
 export function projectScopeBarState(section, activeScope, {
@@ -275,6 +276,7 @@ export function projectScopeBarState(section, activeScope, {
     session = null,
     openCreate = false,
     from = null,
+    workspaceRooted = false,
 } = {}) {
     const creatingWorkspace = section === "workspaces" && openCreate;
     const creatingSession = section === "sessions" && openCreate;
@@ -298,7 +300,9 @@ export function projectScopeBarState(section, activeScope, {
     const serviceExtra = from === "search" ? { from: "search" } : undefined;
 
     const serviceHref = scopeTargetHref("service", standaloneCreate ? "service" : section, { ...scopeCtx, extra: serviceExtra }) ?? "/settings/service";
-    const workspaceHref = (wsParam !== null ? scopeTargetHref("workspace", creatingSession ? "workspaces" : section, scopeCtx) : null)
+    const workspaceHref = (wsParam !== null
+        ? scopeTargetHref("workspace", creatingSession ? "workspaces" : section, { ...scopeCtx, workspaceRooted })
+        : null)
         ?? "/settings/workspaces";
     const sessionHref = (wsParam !== null && sessParam !== null ? scopeTargetHref("session", section, scopeCtx) : null)
         ?? settingsPath("sessions", { workspace: wsParam })

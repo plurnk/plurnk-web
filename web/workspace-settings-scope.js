@@ -211,7 +211,6 @@ export function populateScopeSessionSelect(scopeBar, sessions, {
  *   readonly creatingSession: boolean,
  *   readonly getContext: () => WorkspaceSettingsContext,
  *   readonly confirmDiscard: () => boolean,
- *   readonly resolveWorkspaceHref?: (workspaceName: string, workspaceRooted: boolean) => string | null,
  * }} options
  */
 export function wireScopeBarNavigation(scopeBar, {
@@ -220,7 +219,6 @@ export function wireScopeBarNavigation(scopeBar, {
     creatingSession,
     getContext,
     confirmDiscard,
-    resolveWorkspaceHref,
 }) {
     on(scopeBar, "change", "select[data-scope-workspace-select]", (_event, select) => {
         if (!(select instanceof HTMLSelectElement)) return;
@@ -233,11 +231,6 @@ export function wireScopeBarNavigation(scopeBar, {
             if (isFilesOnlyPolicy()) return;
             const dest = settingsPath("workspaces", { extra: { new: "1" } }) ?? "/settings/workspaces?new=1";
             navigateTo(dest);
-            return;
-        }
-        if (resolveWorkspaceHref) {
-            const customDest = resolveWorkspaceHref(val, workspaceRooted);
-            if (customDest !== null) navigateTo(customDest);
             return;
         }
         if (isFilesOnlyPolicy()) {
