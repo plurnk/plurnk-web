@@ -279,6 +279,11 @@ test("{§web-workspace-files} {§web-arrival} {§web-configuration} {§web-diagr
         assert.equal(await page.locator('header a[data-nav="search"]').isVisible(), false, "Search hidden in files-only mode");
         assert.equal(emptyFx.seenMethods.some((m) => m.startsWith("session/")), false, "Zero session RPCs issued in files-only mode");
 
+        await page.goto(`${emptyFx.base}/~/`);
+        await page.locator("[data-files-home-empty]").waitFor({ state: "visible" });
+        assert.equal(new URL(page.url()).pathname, "/", "/~/ -> /search redirects files-only principals cleanly to /");
+        assert.equal(emptyFx.seenMethods.some((m) => m.startsWith("session/")), false, "/search issues zero session RPCs in files-only mode");
+
         const singleFx = await startCapabilityFixture(t, {
             policy: { projectRoot: "confined", capabilities: { acp: false, files: "write" }, families: [], familyScopes: {} },
             workspaces: [

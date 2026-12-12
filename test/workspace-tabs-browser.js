@@ -323,8 +323,6 @@ export default async function verifyWorkspaceTabs({ t, withDaemon }) {
             await tabs.locator('a[data-tab-session="user"]').click();
             await waitConnectedSession(page, "user");
             await page.locator('header a[data-nav="settings"]').click();
-            await page.waitForURL((url) => new URL(url).pathname === "/settings/sessions");
-            await page.locator('header [data-scope-link="workspace"]').click();
             await page.waitForURL((url) => new URL(url).pathname === "/settings/workspaces");
             await page.locator('#workspace-settings [data-sessions-rows] > li').first().waitFor({ state: "visible" });
             await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null);
@@ -354,6 +352,10 @@ export default async function verifyWorkspaceTabs({ t, withDaemon }) {
             await mobileSessionSelect.selectOption("branch");
             await waitConnectedSession(mobilePage, "branch");
             await mobilePage.locator('header a[data-nav="settings"]').click();
+            await mobilePage.waitForURL((url) => new URL(url).pathname === "/settings/workspaces");
+            await mobilePage.locator("#workspace-settings [data-sessions-rows] > li").first().waitFor({ state: "visible" });
+            assert.ok((await mobilePage.evaluate(() => document.documentElement.scrollWidth)) <= 320, "320px /settings/workspaces has no horizontal overflow");
+            await mobilePage.locator("header select[data-scope-session-select]").selectOption("branch");
             await mobilePage.waitForURL((url) => new URL(url).pathname === "/settings/sessions");
             await mobilePage.locator('#workspace-settings [data-settings-panel="sessions"]').waitFor({ state: "visible" });
             await mobilePage.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null);
@@ -361,7 +363,6 @@ export default async function verifyWorkspaceTabs({ t, withDaemon }) {
             await mobilePage.locator('header [data-scope-link="workspace"]').click();
             await mobilePage.waitForURL((url) => new URL(url).pathname === "/settings/workspaces");
             await mobilePage.locator("#workspace-settings [data-sessions-rows] > li").first().waitFor({ state: "visible" });
-            assert.ok((await mobilePage.evaluate(() => document.documentElement.scrollWidth)) <= 320, "320px /settings/workspaces has no horizontal overflow");
             await mobilePage.locator('#workspace-settings [data-sessions-rows] a[data-session-link]', { hasText: "#user" }).click();
             await waitConnectedSession(mobilePage, "user");
             assert.equal(await mobileSessionSelect.inputValue(), "user");

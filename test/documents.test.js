@@ -54,7 +54,7 @@ test("{§web-directory-documents} {§web-page-shell} {§web-workspace-tabs} {§w
         const newSessionHref = `/settings/sessions?${new URLSearchParams({ workspace: name, new: "1" })}`.replaceAll("&", "&amp;");
         assert.ok(html.includes(`<title data-text="page-title">${escaped} — Plurnk</title>`));
         assert.ok(html.includes('href="/search" data-nav="search"'));
-        assert.ok(html.includes(`<select data-header-workspace-select aria-label="Switch workspace"><option value="" selected hidden>☁️ ${escaped}</option>`));
+        assert.ok(html.includes(`<select data-header-workspace-select aria-label="Switch workspace"><option value="${escaped}" selected>☁️ ${escaped}</option>`));
         assert.ok(html.includes(`href="${workspacesHref}" data-nav="settings" data-bind="href:settings-path"`));
         assert.ok(html.includes(`<main id="main" data-page="session" data-requested-workspace="${escaped}"><p id="session-folder" data-project-label=""><span role="img" aria-label="Project folder">🗂️</span> <span data-text="project-label"></span></p></main>`));
         assert.ok(html.includes(`<nav id="workspace-tabs" aria-label="Workspace sessions" data-workspace-name="${escaped}" data-tab-count="0"><a href="${newSessionHref}" data-tab-new data-bind="href:new-session-path" aria-label="New session" title="New session (Alt+N)">+</a><ul></ul><select data-mobile-session-select aria-label="Switch session" hidden></select></nav>`));
@@ -103,9 +103,9 @@ test("{§web-workspace-settings} {§web-workspace-files} {§web-workspace-creati
 
     // Top-row containment scope bar & Workspace scope tab strip
     assert.match(wsHtml, /<nav aria-label="Configuration scope" data-service-scope-bar data-active-scope="workspace">/u);
-    assert.match(wsHtml, /<a href="\/settings\/service" data-scope-link="service" title="Service scope">/u);
-    assert.match(wsHtml, /<a href="\/settings\/workspaces\?workspace=alpha" data-scope-link="workspace" aria-current="true" title="Workspace scope">/u);
-    assert.match(wsHtml, /<a href="\/settings\/sessions\?workspace=alpha" data-scope-link="session" hidden title="Session scope">/u);
+    assert.match(wsHtml, /<a href="\/settings\/service" data-scope-link="service" data-bind="href:scope-service-href" title="Service scope">/u);
+    assert.match(wsHtml, /<a href="\/settings\/workspaces\?workspace=alpha" data-scope-link="workspace" data-bind="href:scope-workspace-href" aria-current="true" title="Workspace scope">/u);
+    assert.match(wsHtml, /<a href="\/settings\/sessions\?workspace=alpha" data-scope-link="session" data-bind="href:scope-session-href" hidden title="Session scope">/u);
     const wsSubnavMatch = /<ul data-service-subnav>([\s\S]*?)<\/ul>/u.exec(wsHtml);
     assert.ok(wsSubnavMatch, "workspace tab strip rendered");
     const wsSubtabs = [...wsSubnavMatch[1].matchAll(/data-settings-section="([^"]+)"/gu)].map((m) => m[1]);
@@ -165,9 +165,9 @@ test("{§web-workspace-settings} {§web-workspace-files} {§web-workspace-creati
     // Pure depth upward travel links on multi-scope Models & Personas
     const modelsSessHtml = documents.settings("models", { workspace: "alpha", session: "session1" }).toString();
     assert.match(modelsSessHtml, /<nav aria-label="Configuration scope" data-service-scope-bar data-active-scope="session">/u);
-    assert.match(modelsSessHtml, /<a href="\/settings\/models" data-scope-link="service"/u);
-    assert.match(modelsSessHtml, /<a href="\/settings\/models\?workspace=alpha" data-scope-link="workspace"/u);
-    assert.match(modelsSessHtml, /<a href="\/settings\/models\?workspace=alpha&amp;session=session1" data-scope-link="session" aria-current="true"/u);
+    assert.match(modelsSessHtml, /<a href="\/settings\/models" data-scope-link="service" data-bind="href:scope-service-href"/u);
+    assert.match(modelsSessHtml, /<a href="\/settings\/models\?workspace=alpha" data-scope-link="workspace" data-bind="href:scope-workspace-href"/u);
+    assert.match(modelsSessHtml, /<a href="\/settings\/models\?workspace=alpha&amp;session=session1" data-scope-link="session" data-bind="href:scope-session-href" aria-current="true"/u);
 
     // Help sits in Service scope while retaining optional ?workspace=&session= for Close return
     const helpHtml = documents.settings("help", { workspace: "alpha", session: "session1" }).toString();

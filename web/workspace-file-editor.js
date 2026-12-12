@@ -20,6 +20,7 @@ import {
     rasterMimeForFilename,
 } from "./inline-images.js";
 import { recoverFromUnauthorized } from "./oidc.js";
+import { isPageLeaveConfirmed, onBeforePageLeave } from "./page-lifetime.js";
 import { isRecord } from "./workspace-records.js";
 
 /** @typedef {import("./workspace-records.js").WorkspaceSettingsContext} WorkspaceSettingsContext */
@@ -701,6 +702,16 @@ export function mountWorkspaceFileEditor(panel, {
         on(panel, "click", "[data-file-save]", () => {
             void saveOpenFile();
         }),
+        onBeforePageLeave(() => confirmDiscardIfDirty()),
+        ...(typeof window !== "undefined" && typeof window.addEventListener === "function"
+            ? [on.target(window, "beforeunload", (event) => {
+                if (!isDirty() || isPageLeaveConfirmed()) return;
+                event.preventDefault();
+                if (typeof BeforeUnloadEvent === "function" && event instanceof BeforeUnloadEvent) {
+                    event.returnValue = "";
+                }
+            })]
+            : []),
         on(panel, "click", "[data-file-revert]", () => {
             if (openPath === null) return;
             draftText = baseText;

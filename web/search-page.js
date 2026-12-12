@@ -48,25 +48,33 @@ export default async function observeSearchPage(main) {
             const listed = parseWorkspaceList(
                 await managementAction("workspace.list", { includeArchived: true }, "", pageLifetime.signal),
             );
-            if (pageLifetime.signal.aborted) return;
+            if (pageLifetime.signal.aborted) return false;
             if (isFilesOnlyPolicy()) {
                 location.replace("/");
-                return;
+                return false;
             }
             if (wsSelect instanceof HTMLSelectElement) {
                 populateHeaderWorkspaceSelect(wsSelect, listed, { currentWorkspaceName: "" });
             }
+            return true;
         } catch (error) {
             if (
                 pageLifetime.signal.aborted
                 || isPageDeparture(error)
                 || Reflect.get(Object(error), "oidcRedirecting") === true
             ) {
-                return;
+                return false;
             }
+            return true;
         }
     };
-    void loadWorkspaces();
+
+    const settingsLink = $('header a[data-nav="settings"]');
+    if (settingsLink instanceof HTMLAnchorElement) {
+        the(settingsLink, { "settings-path": "/settings/service?from=search" });
+    }
+
+    if (!(await loadWorkspaces())) return;
 
     const overviewHandle = observeOverview(searchPanel, {
         connectionTarget: main,
@@ -91,9 +99,4 @@ export default async function observeSearchPage(main) {
         offWsSelect();
         overviewHandle.dispose();
     });
-
-    const settingsLink = $('header a[data-nav="settings"]');
-    if (settingsLink instanceof HTMLAnchorElement) {
-        the(settingsLink, { "settings-path": "/settings/service?from=search" });
-    }
 }

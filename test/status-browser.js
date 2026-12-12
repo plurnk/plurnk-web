@@ -67,7 +67,7 @@ export default async function verifyStatus(t) {
                     await draft.focus();
                     const headerSettingsLink = page.locator('header a[data-nav="settings"]');
                     assert.equal(await headerSettingsLink.isVisible(), true, "top bar surfaces Settings gear link across mobile and desktop");
-                    assert.equal(await headerSettingsLink.getAttribute("href"), "/settings/sessions?workspace=conversation&session=session1");
+                    assert.equal(await headerSettingsLink.getAttribute("href"), "/settings/workspaces?workspace=conversation&session=session1");
                     assert.equal(await page.locator("header select[data-header-workspace-select]").count(), 1, "top bar holds workspace <select>");
                     assert.equal(await page.locator("#session-model").isVisible(), true, "mobile shows #session-model in status strip");
                     assert.equal(await page.locator("#session-model").getAttribute("href"), "/settings/models?workspace=conversation&session=session1");
@@ -159,7 +159,7 @@ export default async function verifyStatus(t) {
                     assert.equal(await page.locator("#session-status > [data-status-line] [aria-live], #session-status > [data-status-line] [role=status]").count(), 0, "ticking gauges do not announce every second");
                     assert.equal(
                         await page.locator('header a[data-nav="settings"]').getAttribute("href"),
-                        "/settings/sessions?workspace=review+%3Cscript%3E%26%40%25&session=session1",
+                        "/settings/members?workspace=review+%3Cscript%3E%26%40%25&session=session1",
                     );
                     assert.equal(await page.locator('#session-directory').count(), 0);
                     assert.equal(await page.locator('#workspace-tabs a[aria-current="true"]').getAttribute("data-tab-session"), "session1");

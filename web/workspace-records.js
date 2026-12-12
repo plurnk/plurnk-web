@@ -172,6 +172,7 @@ export async function allocateSequentialResource(kind, seenNames, attemptCreate,
  *   readonly sessionName: string | null,
  *   readonly openCreate?: boolean,
  *   readonly from?: string | null,
+ *   readonly workspaceRooted?: boolean,
  *   readonly workspaceGlyph?: string,
  * }} state
  */
@@ -182,6 +183,7 @@ export function renderScopeBarDom(hostEl, scopeBar, {
     sessionName,
     openCreate = false,
     from = null,
+    workspaceRooted = false,
     workspaceGlyph,
 }) {
     const projected = projectScopeBarState(section, activeScope, {
@@ -189,60 +191,60 @@ export function renderScopeBarDom(hostEl, scopeBar, {
         session: sessionName,
         openCreate,
         from,
+        workspaceRooted,
     });
     scopeBar.dataset.activeScope = activeScope;
     hostEl.dataset.activeScope = activeScope;
 
+    const wsLabel = projected.wsParam;
+    const showSess = projected.showSessionSegment;
+    const sessParam = showSess ? projected.sessParam : null;
+    the(scopeBar, {
+        "scope-service-href": projected.serviceHref,
+        "scope-workspace-href": projected.workspaceHref,
+        "scope-workspace-label": wsLabel ?? "",
+        ...(workspaceGlyph ? { "scope-workspace-glyph": workspaceGlyph } : {}),
+        "scope-workspace-select-label": wsLabel !== null ? "Switch workspace" : "Select workspace",
+        ...(sessParam !== null
+            ? {
+                "scope-session-href": projected.sessionHref,
+                "scope-session-label": `#${sessParam}`,
+            }
+            : {}),
+        "scope-session-select-label": projected.sessParam !== null ? "Switch session" : "Select session",
+    });
+
     const svcLink = $(scopeBar, 'a[data-scope-link="service"]');
     if (svcLink instanceof HTMLAnchorElement) {
-        svcLink.href = projected.serviceHref;
         if (projected.serviceCurrent) svcLink.setAttribute("aria-current", "true");
         else svcLink.removeAttribute("aria-current");
     }
 
     const wsSegment = $(scopeBar, '[data-scope-segment="workspace"]');
     const wsLink = $(scopeBar, 'a[data-scope-link="workspace"]');
-    const wsSelect = $(scopeBar, "select[data-scope-workspace-select]");
     if (wsSegment instanceof HTMLElement) {
         wsSegment.dataset.scopeActive = projected.wsSegmentActive ? "true" : "false";
     }
-    const wsLabel = projected.wsParam;
     if (wsLink instanceof HTMLAnchorElement) {
         wsLink.hidden = wsLabel === null;
-        wsLink.href = projected.workspaceHref;
         if (projected.wsCurrent) wsLink.setAttribute("aria-current", "true");
         else wsLink.removeAttribute("aria-current");
-        the(wsLink, {
-            "scope-workspace-label": wsLabel ?? "",
-            ...(workspaceGlyph ? { "scope-workspace-glyph": workspaceGlyph } : {}),
-        });
-    }
-    if (wsSelect instanceof HTMLSelectElement) {
-        wsSelect.setAttribute("aria-label", wsLabel !== null ? "Switch workspace" : "Select workspace");
     }
 
-    const showSess = projected.showSessionSegment;
     const sessSep = $(scopeBar, "[data-scope-session-sep]");
     const sessSegment = $(scopeBar, '[data-scope-segment="session"]');
     const sessLink = $(scopeBar, 'a[data-scope-link="session"]');
-    const sessSelect = $(scopeBar, "select[data-scope-session-select]");
     if (sessSep instanceof HTMLElement) sessSep.hidden = !showSess;
     if (sessSegment instanceof HTMLElement) {
         sessSegment.hidden = !showSess;
         sessSegment.dataset.scopeActive = projected.sessSegmentActive ? "true" : "false";
     }
     if (sessLink instanceof HTMLAnchorElement) {
-        const sessParam = showSess ? projected.sessParam : null;
         sessLink.hidden = sessParam === null;
         if (sessParam !== null) {
-            sessLink.href = projected.sessionHref;
             if (projected.sessCurrent) sessLink.setAttribute("aria-current", "true");
             else sessLink.removeAttribute("aria-current");
-            the(sessLink, { "scope-session-label": `#${sessParam}` });
         }
-    }
-    if (sessSelect instanceof HTMLSelectElement) {
-        sessSelect.setAttribute("aria-label", projected.sessParam !== null ? "Switch session" : "Select session");
     }
 
     return projected;

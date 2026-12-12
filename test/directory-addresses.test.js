@@ -13,6 +13,7 @@ import {
     parseDirectory,
     parseSessionHash,
     parseSettingsSection,
+    projectScopeBarState,
     resolveSettingsScope,
     scopeTargetHref,
     searchPath,
@@ -203,6 +204,19 @@ test("{§web-workspace-creation} {§web-session-creation} {§web-workspace-setti
     assert.equal(scopeTargetHref("session", "models", { workspace: "work", session: "s1" }), "/settings/models?workspace=work&session=s1");
     assert.equal(scopeTargetHref("session", "personas", { workspace: "work", session: "s1" }), "/settings/personas?workspace=work&session=s1");
     assert.equal(scopeTargetHref("session", "env", { workspace: "work", session: "s1" }), "/settings/env?workspace=work&session=s1");
+
+    const rootedFromSession = projectScopeBarState("sessions", "session", {
+        workspace: "work",
+        session: "s1",
+        workspaceRooted: true,
+    });
+    assert.equal(rootedFromSession.workspaceHref, "/settings/members?workspace=work");
+    const folderlessFromSession = projectScopeBarState("sessions", "session", {
+        workspace: "work",
+        session: "s1",
+        workspaceRooted: false,
+    });
+    assert.equal(folderlessFromSession.workspaceHref, "/settings/workspaces?workspace=work");
 });
 
 test("{§web-directory-addresses} native links round-trip through production, Vite dev and preview fixtures", { timeout: 90_000 }, async (t) => {

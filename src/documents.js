@@ -423,8 +423,7 @@ export default class Documents {
         const workspacesHref = settingsPath("workspaces", { workspace: workspaceName }) ?? "/settings/workspaces";
         const newSessionHref = settingsPath("sessions", { workspace: workspaceName, extra: { new: "1" } }) ?? "/settings/sessions?new=1";
 
-        const wsOptions = `<option value="" selected hidden>☁️ ${escapeHtml(workspaceName)}</option>`
-            + `<option value="${escapeHtml(workspaceName)}">☁️ ${escapeHtml(workspaceName)}</option>`
+        const wsOptions = `<option value="${escapeHtml(workspaceName)}" selected>☁️ ${escapeHtml(workspaceName)}</option>`
             + '<option value="__new__" data-i18n="ws-settings-new-workspace-option">+ New workspace…</option>';
         const headerLead = `${this.#regularSearchLink()}<select data-header-workspace-select aria-label="Switch workspace">${wsOptions}</select>`;
         const headerNavTail = `<li data-header-settings><a href="${escapeHtml(workspacesHref)}" data-nav="settings" data-bind="href:settings-path" aria-label="Settings" title="Settings">${SETTINGS_GEAR_SVG} <span data-header-label data-i18n="settings">Settings</span></a></li>`;
@@ -598,17 +597,20 @@ export default class Documents {
                 ? `<option value="" selected hidden>▾</option><option value="${escapeHtml(sessParam)}">#${escapeHtml(sessParam)}</option><option value="__new__" data-i18n="ws-settings-new-session-option">+ New session…</option>`
                 : '<option value="" selected disabled data-i18n="ws-settings-select-session">Session…</option><option value="__new__" data-i18n="ws-settings-new-session-option">+ New session…</option>';
 
+        const wsSelectLabel = wsParam !== null ? "Switch workspace" : "Select workspace";
+        const sessSelectLabel = sessParam !== null ? "Switch session" : "Select session";
+
         return `<nav aria-label="Configuration scope" data-service-scope-bar data-active-scope="${activeScope}">`
-            + `<a href="${escapeHtml(serviceHref)}" data-scope-link="service"${serviceCurrent} title="Service scope"><span data-i18n="ws-settings-scope-service">Service</span></a>`
+            + `<a href="${escapeHtml(serviceHref)}" data-scope-link="service" data-bind="href:scope-service-href"${serviceCurrent} title="Service scope"><span data-i18n="ws-settings-scope-service">Service</span></a>`
             + '<span aria-hidden="true" data-scope-sep>›</span>'
             + `<div data-scope-segment="workspace" data-scope-active="${wsSegmentActive ? "true" : "false"}">`
-            + `<a href="${escapeHtml(workspaceHref)}" data-scope-link="workspace"${wsCurrent}${wsParam !== null ? "" : " hidden"} title="Workspace scope"><span aria-hidden="true" data-text="scope-workspace-glyph">☁️</span> <span data-text="scope-workspace-label">${escapeHtml(wsParam ?? "")}</span></a>`
-            + `<select data-scope-workspace-select aria-label="${wsParam !== null ? "Switch workspace" : "Select workspace"}">${wsOptions}</select>`
+            + `<a href="${escapeHtml(workspaceHref)}" data-scope-link="workspace" data-bind="href:scope-workspace-href"${wsCurrent}${wsParam !== null ? "" : " hidden"} title="Workspace scope"><span aria-hidden="true" data-text="scope-workspace-glyph">☁️</span> <span data-text="scope-workspace-label">${escapeHtml(wsParam ?? "")}</span></a>`
+            + `<select data-scope-workspace-select aria-label="${wsSelectLabel}" data-bind="aria-label:scope-workspace-select-label">${wsOptions}</select>`
             + "</div>"
             + `<span aria-hidden="true" data-scope-sep data-scope-session-sep${showSessionSegment ? "" : " hidden"}>›</span>`
             + `<div data-scope-segment="session" data-scope-active="${sessSegmentActive ? "true" : "false"}"${showSessionSegment ? "" : " hidden"}>`
-            + `<a href="${escapeHtml(sessionHref)}" data-scope-link="session"${sessCurrent}${sessParam !== null ? "" : " hidden"} title="Session scope"><span data-text="scope-session-label">${sessParam !== null ? `#${escapeHtml(sessParam)}` : ""}</span></a>`
-            + `<select data-scope-session-select aria-label="${sessParam !== null ? "Switch session" : "Select session"}">${sessOptions}</select>`
+            + `<a href="${escapeHtml(sessionHref)}" data-scope-link="session" data-bind="href:scope-session-href"${sessCurrent}${sessParam !== null ? "" : " hidden"} title="Session scope"><span data-text="scope-session-label">${sessParam !== null ? `#${escapeHtml(sessParam)}` : ""}</span></a>`
+            + `<select data-scope-session-select aria-label="${sessSelectLabel}" data-bind="aria-label:scope-session-select-label">${sessOptions}</select>`
             + "</div>"
             + "</nav>";
     }

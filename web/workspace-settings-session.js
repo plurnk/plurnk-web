@@ -32,7 +32,6 @@ import {
  *   readonly refreshWorkspacesSection: () => Promise<void>,
  *   readonly onWorkspacesLoaded?: (workspaces: readonly WorkspaceSummary[]) => void,
  *   readonly onSessionsLoaded?: (sessions: readonly SessionDirectoryRow[]) => void,
- *   readonly onNavigateWorkbenchSession?: (sessionName: string | null) => void,
  *   readonly openCreate?: boolean,
  * }} host
  */
@@ -44,7 +43,6 @@ export function mountWorkspaceAndSessionSettings(article, {
     refreshWorkspacesSection,
     onWorkspacesLoaded,
     onSessionsLoaded,
-    onNavigateWorkbenchSession,
     openCreate = false,
 }) {
     const workspacePanel = $(article, '[data-settings-panel="workspaces"]');
@@ -319,10 +317,6 @@ export function mountWorkspaceAndSessionSettings(article, {
             if (freshName && rawTitle && ctx.workspaceId > 0) {
                 await managementAction("session/set_title", { title: rawTitle }, `${ctx.workspaceId}#${freshName}`, mutSignal);
             }
-            if (onNavigateWorkbenchSession && freshName) {
-                onNavigateWorkbenchSession(freshName);
-                return `Created #${freshName}.`;
-            }
             const dest = freshName
                 ? directoryPath({ kind: "session", workspace: ctx.workspaceName, session: freshName })
                 : directoryPath({ kind: "workspace", workspace: ctx.workspaceName });
@@ -385,10 +379,6 @@ export function mountWorkspaceAndSessionSettings(article, {
                 .toSorted((a, b) => orderByReply(a, b) || a.id - b.id);
             const topLevel = unarchived.filter((entry) => entry.parentSessionId === null || entry.kind === "fork");
             const remaining = topLevel.length > 0 ? topLevel : unarchived;
-            if (onNavigateWorkbenchSession) {
-                onNavigateWorkbenchSession(remaining.length > 0 ? remaining[0].name : null);
-                return "Session archived.";
-            }
             if (remaining.length > 0) {
                 const nextPath = directoryPath({ kind: "session", workspace: ctx.workspaceName, session: remaining[0].name });
                 if (nextPath !== null) {
@@ -460,10 +450,6 @@ export function mountWorkspaceAndSessionSettings(article, {
             const forkedName = rawId.includes("#") ? (rawId.split("#")[1] ?? "") : "";
             const ctx = getContext();
             if (forkedName) {
-                if (onNavigateWorkbenchSession) {
-                    onNavigateWorkbenchSession(forkedName);
-                    return `Forked #${forkedName}.`;
-                }
                 const dest = directoryPath({ kind: "session", workspace: ctx.workspaceName, session: forkedName });
                 if (dest !== null) {
                     navigateTo(dest);

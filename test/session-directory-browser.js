@@ -107,16 +107,26 @@ export default async function verifySessionDirectory(page, workspace) {
         evidence.name,
     );
     assert.equal(new URL(page.url()).pathname + new URL(page.url()).hash, path(evidence));
-    const openSessionSettings = async () => {
+    const openSessionSettings = async (targetSessionName) => {
         const activeTab = page.locator('#workspace-tabs a[aria-current="true"]');
         if (await activeTab.isVisible()) {
             await activeTab.click();
         } else {
             await page.locator('header a[data-nav="settings"]').click();
+            await page.waitForURL((url) => new URL(url).pathname.startsWith("/settings/"));
+            const sessSelect = page.locator("select[data-scope-session-select]");
+            await page.waitForFunction(
+                (expected) => {
+                    const sel = document.querySelector("select[data-scope-session-select]");
+                    return sel instanceof HTMLSelectElement && [...sel.options].some((o) => o.value === expected);
+                },
+                targetSessionName,
+            );
+            await sessSelect.selectOption(targetSessionName);
         }
         await page.waitForURL((url) => new URL(url).pathname === "/settings/sessions");
     };
-    await openSessionSettings();
+    await openSessionSettings(evidence.name);
     const parentLink = page.locator('#workspace-settings [data-settings-panel="sessions"] [data-session-parent-line]');
     await parentLink.waitFor({ state: "visible" });
     assert.equal((await parentLink.innerText()).trim(), "Parent: review");
@@ -136,7 +146,7 @@ export default async function verifySessionDirectory(page, workspace) {
         await page.waitForFunction(
             () => document.querySelector('#workspace-tabs a[aria-current="true"]')?.getAttribute("data-tab-session") === "incoming",
         );
-        await openSessionSettings();
+        await openSessionSettings(incoming.name);
         const incomingParentLink = page.locator('#workspace-settings [data-settings-panel="sessions"] [data-session-parent-line]');
         await incomingParentLink.waitFor({ state: "visible" });
         assert.equal((await incomingParentLink.innerText()).trim(), "Parent: _plurnk");
