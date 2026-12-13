@@ -89,7 +89,7 @@ async function startCapabilityFixture(t, options = {}) {
                 mimetype: entry.mimetype,
                 editable: entry.editable,
                 writable: entry.writable,
-                origin: "git",
+                rule: "git:**",
                 mtimeMs: 1_700_000_000_000,
                 revision: { hash: entry.hash, fingerprint: entry.hash },
             }));
@@ -407,8 +407,9 @@ test("{§web-workspace-files} {§web-arrival} {§web-configuration} {§web-diagr
         assert.equal(await page.locator("button[data-files-upload-trigger]").isVisible(), true);
         assert.equal(await page.locator("button[data-files-new-trigger]").isVisible(), true);
         assert.equal(await page.locator('li[data-file-path="notes.md"] button[data-file-move]').isVisible(), true);
-        assert.equal(await page.locator('li[data-file-path="notes.md"] button[data-file-untrack]').isVisible(), true);
+        assert.equal(await page.locator('li[data-file-path="notes.md"] button[data-file-rule]').isVisible(), false);
         assert.equal(await page.locator('li[data-file-path="notes.md"] button[data-file-delete]').isVisible(), true);
+        assert.equal(await page.locator('li[data-file-path="notes.md"] [data-file-row-actions] > *').count(), 3);
         assert.equal(await page.locator("details[data-members-rules]").isVisible(), false);
         const switcherValues = await page.locator("header select[data-header-workspace-select] option").evaluateAll(
             (opts) => opts.map((o) => /** @type {HTMLOptionElement} */ (o).value),
@@ -472,7 +473,7 @@ test("{§web-workspace-files} {§web-arrival} {§web-configuration} {§web-diagr
         assert.equal(await page.locator("button[data-files-new-trigger]").isVisible(), false);
         assert.equal(await page.locator("details[data-members-rules]").isVisible(), false);
         assert.equal(await page.locator('li[data-file-path="README.md"] button[data-file-move]').isVisible(), false);
-        assert.equal(await page.locator('li[data-file-path="README.md"] button[data-file-untrack]').isVisible(), false);
+        assert.equal(await page.locator('li[data-file-path="README.md"] button[data-file-rule]').isVisible(), false);
         assert.equal(await page.locator('li[data-file-path="README.md"] button[data-file-delete]').isVisible(), false);
         assert.equal(await page.locator('li[data-file-path="README.md"] a[data-file-download]').isVisible(), true);
         assert.equal(await page.locator('details[data-files-dir][data-dir-path="src"] button[data-dir-upload]').isVisible(), false);

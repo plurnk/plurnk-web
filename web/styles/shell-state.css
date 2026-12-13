@@ -43,14 +43,18 @@
         text-decoration: underline;
     }
 
+    body > header:has(> select:not([hidden]), > [data-service-scope-bar]:not([hidden])) > nav[aria-label="Main navigation"] {
+        margin-inline-start: 0;
+    }
+
     /* {§web-workspace-settings} Settings top-row containment scope bar ([ Service ] [ Workspace ▾ ] [ Session ▾ ]). */
     body > header > [data-service-scope-bar]:not([hidden]) {
         display: flex;
         flex: 1 1 auto;
         flex-wrap: nowrap;
         align-items: center;
-        justify-content: flex-start;
-        gap: 0.3rem;
+        justify-content: safe center;
+        gap: 0.35rem;
         min-inline-size: 0;
         padding: 0.1rem 0;
         overflow-x: auto;
@@ -66,10 +70,14 @@
 
     body > header [data-scope-segment]:not([hidden]) {
         display: inline-flex;
-        flex: 0 0 auto;
+        flex: 0 1 auto;
         align-items: stretch;
         min-inline-size: 0;
         max-inline-size: 100%;
+    }
+
+    body > header [data-scope-segment]:not([hidden], :has(> [data-scope-link]:not([hidden]))) {
+        flex: 0 1 16rem;
     }
 
     body > header [data-scope-link]:not([hidden]) {
@@ -114,11 +122,13 @@
     }
 
     body > header :is([data-scope-workspace-select], [data-scope-session-select]) {
+        flex: 1 1 auto;
         inline-size: auto;
-        max-inline-size: min(16rem, 60vw);
+        min-inline-size: 0;
+        max-inline-size: min(18rem, 60vw);
         min-block-size: 2rem;
         margin: 0;
-        padding: 0.2rem 1.75rem 0.2rem 0.6rem;
+        padding: 0.25rem 0.7rem;
         overflow: hidden;
         border-color: var(--otm-muted-border-color);
         background-color: var(--otm-card-background-color);
@@ -134,17 +144,14 @@
     }
 
     body > header [data-scope-segment]:has(> [data-scope-link]:not([hidden])) > :is([data-scope-workspace-select], [data-scope-session-select]) {
-        inline-size: 2rem;
-        min-inline-size: 2rem;
-        max-inline-size: 2rem;
+        flex: 0 0 auto;
+        inline-size: 2.25rem;
+        min-inline-size: 2.25rem;
+        max-inline-size: 2.25rem;
         margin-inline-start: calc(var(--otm-border-width) * -1);
-        padding: 0;
+        padding: 0.2rem 0.45rem;
         border-start-start-radius: 0;
         border-end-start-radius: 0;
-        appearance: none;
-        background-image: none;
-        text-align: center;
-        text-align-last: center;
     }
 
     [data-project-folder-note] {

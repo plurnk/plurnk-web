@@ -72,13 +72,14 @@
     }
 
     body > header > select {
-        flex: 0 1 auto;
+        flex: 1 1 12rem;
         inline-size: auto;
-        max-inline-size: min(18rem, 48vw);
+        max-inline-size: min(26rem, 100%);
         min-inline-size: 0;
         min-block-size: 2rem;
-        margin: 0;
-        padding: 0.2rem 1.75rem 0.2rem 0.55rem;
+        margin-block: 0;
+        margin-inline: auto;
+        padding: 0.25rem 0.7rem;
         overflow: hidden;
         font-size: 0.875rem;
         text-overflow: ellipsis;
@@ -327,7 +328,7 @@
         max-inline-size: 100%;
         min-block-size: 2.25rem;
         margin: 0.25rem 0 0;
-        padding: 0.25rem 2rem 0.25rem 0.6rem;
+        padding: 0.25rem 0.7rem;
         overflow: hidden;
         font-size: 0.9rem;
         text-overflow: ellipsis;
@@ -340,7 +341,8 @@
 
         container: settings / inline-size;
         position: relative;
-        padding-block: 0.35rem 2rem;
+        margin-block-end: 0;
+        padding-block: 0.35rem 0;
     }
 
     #workspace-settings :where(nav[aria-label] > ul) {

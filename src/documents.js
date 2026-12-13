@@ -27,7 +27,7 @@ export const WEB_VERSION = WEB_MANIFEST.version;
 export const WEB_LICENSE = typeof WEB_MANIFEST.license === "string" && WEB_MANIFEST.license.length > 0 ? WEB_MANIFEST.license : "MIT";
 export { BUG_REPORT_URL };
 
-const SETTINGS_GEAR_SVG = '<svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="2.25"/><path d="M8 1.75v1.5M8 12.75v1.5M3.58 3.58l1.06 1.06M11.36 11.36l1.06 1.06M1.75 8h1.5M12.75 8h1.5M3.58 12.42l1.06-1.06M11.36 4.64l1.06-1.06"/></svg>';
+const SETTINGS_GEAR_SVG = '<svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="2.1"/><path d="M6.91 1.8h2.18l.06 1.59 1.3.54 1.16-1.09 1.55 1.55-1.09 1.16.54 1.3 1.59.06v2.18l-1.59.06-.54 1.3 1.09 1.16-1.55 1.55-1.16-1.09-1.3.54-.06 1.59H6.91l-.06-1.59-1.3-.54-1.16 1.09-1.55-1.55 1.09-1.16-.54-1.3-1.59-.06V6.91l1.59-.06.54-1.3-1.09-1.16 1.55-1.55 1.16 1.09 1.3-.54.06-1.59Z"/></svg>';
 const CLOSE_SVG = '<svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3.75 3.75 12.25 12.25M12.25 3.75 3.75 12.25"/></svg>';
 const SEARCH_SVG = '<svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="7" cy="7" r="4.25"/><path d="m10.25 10.25 3.25 3.25"/></svg>';
 
@@ -342,7 +342,7 @@ export default class Documents {
     #regularSearchLink({ current = false } = {}) {
         const baseLead = this.#template.defaultHeaderLead.includes('data-nav="search"')
             ? this.#template.defaultHeaderLead
-            : `<a href="/search" data-nav="search" data-bind="href:search-path" aria-label="Search" title="Search (Ctrl+K)">${SEARCH_SVG} <span data-header-label data-i18n="search">Search</span></a>`;
+            : `<a href="/search" data-nav="search" data-bind="href:search-path" aria-label="Search" title="Search (Ctrl+K)">${SEARCH_SVG}</a>`;
         if (!current) return baseLead;
         return baseLead.replace(/<a\b([^>]*\bdata-nav="search"[^>]*)>/u, '<a$1 aria-current="page">');
     }
@@ -393,7 +393,7 @@ export default class Documents {
         const wsOptions = '<option value="" selected disabled data-i18n="ws-settings-select-workspace">Workspace…</option>'
             + '<option value="__new__" data-i18n="ws-settings-new-workspace-option">+ New workspace…</option>';
         const headerLead = `${this.#regularSearchLink({ current: true })}<select data-header-workspace-select aria-label="Open workspace">${wsOptions}</select>`;
-        const headerNavTail = `<li data-header-settings><a href="/settings/service?from=search" data-nav="settings" data-bind="href:settings-path" aria-label="Settings" title="Settings">${SETTINGS_GEAR_SVG} <span data-header-label data-i18n="settings">Settings</span></a></li>`;
+        const headerNavTail = `<li data-header-settings><a href="/settings/service?from=search" data-nav="settings" data-bind="href:settings-path" aria-label="Settings" title="Settings">${SETTINGS_GEAR_SVG}</a></li>`;
 
         const body = '<section id="search" aria-labelledby="search-title">'
             + '<header data-panel-toolbar><h1 id="search-title" data-i18n="search">Search</h1></header>'
@@ -438,7 +438,7 @@ export default class Documents {
         const wsOptions = `<option value="${escapeHtml(workspaceName)}" selected>☁️ ${escapeHtml(workspaceName)}</option>`
             + '<option value="__new__" data-i18n="ws-settings-new-workspace-option">+ New workspace…</option>';
         const headerLead = `${this.#regularSearchLink()}<select data-header-workspace-select aria-label="Switch workspace">${wsOptions}</select>`;
-        const headerNavTail = `<li data-header-settings><a href="${escapeHtml(workspacesHref)}" data-nav="settings" data-bind="href:settings-path" aria-label="Settings" title="Settings">${SETTINGS_GEAR_SVG} <span data-header-label data-i18n="settings">Settings</span></a></li>`;
+        const headerNavTail = `<li data-header-settings><a href="${escapeHtml(workspacesHref)}" data-nav="settings" data-bind="href:settings-path" aria-label="Settings" title="Settings">${SETTINGS_GEAR_SVG}</a></li>`;
         const body = '<p id="session-folder" data-project-label=""><span role="img" aria-label="Project folder">🗂️</span> <span data-text="project-label"></span></p>';
         const tabs = `<nav id="workspace-tabs" aria-label="Workspace sessions" data-workspace-name="${escapeHtml(workspaceName)}" data-tab-count="0">`
             + `<a href="${escapeHtml(newSessionHref)}" data-tab-new data-bind="href:new-session-path" aria-label="New session" title="New session (Alt+N)">+</a>`
@@ -459,7 +459,6 @@ export default class Documents {
      */
     #servicePanel() {
         return '<section id="service" data-settings-panel="service" aria-label="Service" data-collection-count="0">'
-            + '<header data-panel-toolbar><h2 data-i18n="ws-settings-tab-service">Service</h2></header>'
             + '<section data-service-storage aria-label="Storage" hidden>'
             + '<header data-service-storage-header>'
             + '<h3 data-i18n="storage">Storage</h3>'
@@ -602,12 +601,12 @@ export default class Documents {
         const wsOptions = creatingWorkspace
             ? '<option value="" disabled data-i18n="ws-settings-select-workspace">Workspace…</option><option value="__new__" selected data-i18n="ws-settings-new-workspace-option">+ New workspace…</option>'
             : wsParam !== null
-                ? `<option value="" selected hidden>▾</option><option value="${escapeHtml(wsParam)}">${escapeHtml(wsParam)}</option><option value="__new__" data-i18n="ws-settings-new-workspace-option">+ New workspace…</option>`
+                ? `<option value="" selected hidden></option><option value="${escapeHtml(wsParam)}">${escapeHtml(wsParam)}</option><option value="__new__" data-i18n="ws-settings-new-workspace-option">+ New workspace…</option>`
                 : '<option value="" selected disabled data-i18n="ws-settings-select-workspace">Workspace…</option><option value="__new__" data-i18n="ws-settings-new-workspace-option">+ New workspace…</option>';
         const sessOptions = creatingSession
             ? '<option value="" disabled data-i18n="ws-settings-select-session">Session…</option><option value="__new__" selected data-i18n="ws-settings-new-session-option">+ New session…</option>'
             : sessParam !== null
-                ? `<option value="" selected hidden>▾</option><option value="${escapeHtml(sessParam)}">#${escapeHtml(sessParam)}</option><option value="__new__" data-i18n="ws-settings-new-session-option">+ New session…</option>`
+                ? `<option value="" selected hidden></option><option value="${escapeHtml(sessParam)}">#${escapeHtml(sessParam)}</option><option value="__new__" data-i18n="ws-settings-new-session-option">+ New session…</option>`
                 : '<option value="" selected disabled data-i18n="ws-settings-select-session">Session…</option><option value="__new__" data-i18n="ws-settings-new-session-option">+ New session…</option>';
 
         const wsSelectLabel = wsParam !== null ? "Switch workspace" : "Select workspace";
@@ -667,7 +666,7 @@ export default class Documents {
             session: sessionName || null,
             from,
         });
-        const headerNavTail = `<li data-header-close><a href="${escapeHtml(closeHref)}" data-settings-close data-bind="href:workspace-back-path" aria-label="Close settings" title="Close settings (Esc)">${CLOSE_SVG} <span data-header-label data-i18n="close">Close</span></a></li>`;
+        const headerNavTail = `<li data-header-close><a href="${escapeHtml(closeHref)}" data-settings-close data-bind="href:workspace-back-path" aria-label="Close settings" title="Close settings (Esc)">${CLOSE_SVG}</a></li>`;
 
         const extensionById = new Map(this.#settingsTabs.map((tab) => [tab.id, tab]));
         const extensionIds = this.#settingsTabs.map(({ id }) => id);

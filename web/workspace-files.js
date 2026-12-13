@@ -31,14 +31,14 @@ function parseFileSummary(raw) {
     if (!isRecord(raw) || typeof raw.path !== "string") return null;
     const revision = parseRevision(raw.revision);
     if (revision === null) return null;
-    const origin = raw.origin === "git" || raw.origin === "create" ? raw.origin : "members";
+    const rule = typeof raw.rule === "string" && raw.rule.length > 0 ? raw.rule : "git:**";
     return {
         path: raw.path,
         sizeBytes: typeof raw.sizeBytes === "number" ? raw.sizeBytes : 0,
         mimetype: typeof raw.mimetype === "string" ? raw.mimetype : "application/octet-stream",
         editable: raw.editable === true,
         writable: raw.writable === true,
-        origin,
+        rule,
         mtimeMs: typeof raw.mtimeMs === "number" ? raw.mtimeMs : 0,
         revision,
     };
@@ -234,31 +234,26 @@ export function mountWorkspaceFilesPanel(panel, {
             moveBtn.dataset.fileMove = file.path;
             moveBtn.hidden = !effectiveWritable;
         }
-        const untrackBtn = $(row, "button[data-file-untrack]");
-        if (untrackBtn instanceof HTMLButtonElement) {
-            untrackBtn.dataset.fileUntrack = file.path;
-            untrackBtn.hidden = readOnly;
-        }
         const deleteBtn = $(row, "button[data-file-delete]");
         if (deleteBtn instanceof HTMLButtonElement) {
             deleteBtn.dataset.fileDelete = file.path;
             deleteBtn.hidden = !effectiveWritable;
         }
-        const originLabel = !effectiveWritable ? "read-only" : file.origin === "git" ? "git" : file.origin === "create" ? "created" : "member";
-        const originTitle = readOnly
-            ? "Read-only access"
-            : !file.writable
-                ? "Read-only file (workspace policy does not allow editing)"
-                : file.origin === "git"
-                    ? "Tracked by Git"
-                    : file.origin === "create"
-                        ? "Created in workspace"
-                        : "Matched by workspace member rule";
+        const hideRules = hidesRulesDisclosure();
+        const ruleBtn = $(row, "button[data-file-rule]");
+        if (ruleBtn instanceof HTMLButtonElement) {
+            ruleBtn.hidden = hideRules;
+            ruleBtn.dataset.fileRule = file.rule;
+        }
+        const readOnlyPill = $(row, "[data-file-readonly-pill]");
+        if (readOnlyPill instanceof HTMLElement) {
+            readOnlyPill.hidden = effectiveWritable;
+        }
         the(row, {
             "file-name": displayName,
             "file-size": formatFileSize(file.sizeBytes),
-            "file-origin": originLabel,
-            "file-origin-title": originTitle,
+            "file-rule": file.rule,
+            "file-rule-title": `Included by rule ${file.rule} — inspect in Membership rules`,
         });
     }
 
@@ -456,7 +451,8 @@ export function mountWorkspaceFilesPanel(panel, {
                 "success",
             );
             settledFeedback = true;
-            await refreshList(false);
+            uploading = false;
+            await Promise.all([refreshList(false), onRefreshRules?.()]);
         } catch (error) {
             const { message, recovery } = await describeFailure(error);
             setFeedback(false, signal.aborted ? "Upload cancelled." : message, recovery, "error");
@@ -672,7 +668,7 @@ export function mountWorkspaceFilesPanel(panel, {
                 hideInlineDialogs();
                 const finalPath = isRecord(created) && typeof created.path === "string" ? created.path : rawPath;
                 expandAncestors(finalPath);
-                await refreshList(false);
+                await Promise.all([refreshList(false), onRefreshRules?.()]);
                 await editor.openFile(finalPath, { force: true });
                 return `Created ${finalPath}.`;
             });
@@ -723,21 +719,31 @@ export function mountWorkspaceFilesPanel(panel, {
                 });
                 hideInlineDialogs();
                 expandAncestors(to);
-                await refreshList(false);
+                await Promise.all([refreshList(false), onRefreshRules?.()]);
                 return `Moved ${from} to ${to}.`;
             });
         }),
-        on(panel, "click", "[data-file-untrack]", (_event, btn) => {
-            if (isReadOnly() || !(btn instanceof HTMLButtonElement)) return;
-            const path = btn.dataset.fileUntrack ?? "";
-            if (!path) return;
-            void runMutation(async () => {
-                const res = await invoke("workspace.files.untrack", { path });
-                const mode = isRecord(res) && res.mode === "excluded" ? "excluded via rule" : "removed from workspace";
-                await refreshList(false);
-                await onRefreshRules?.();
-                return `Untracked ${path} (${mode}; file kept on disk).`;
-            });
+        on(panel, "click", "[data-file-rule]", (_event, btn) => {
+            if (!(btn instanceof HTMLButtonElement) || hidesRulesDisclosure()) return;
+            const rule = btn.dataset.fileRule ?? "";
+            if (!rule || !(rulesDetails instanceof HTMLDetailsElement)) return;
+            rulesDetails.open = true;
+            for (const prev of $$(rulesDetails, "li[data-family-alias][data-rule-highlighted]")) {
+                if (prev instanceof HTMLElement) delete prev.dataset.ruleHighlighted;
+            }
+            const targetRow = $$(rulesDetails, "li[data-family-alias]").find(
+                (el) => el instanceof HTMLElement && el.dataset.familyAlias === rule,
+            );
+            if (targetRow instanceof HTMLElement) {
+                targetRow.dataset.ruleHighlighted = "true";
+                const disclosure = $(targetRow, "details[data-entity-disclosure]");
+                if (disclosure instanceof HTMLDetailsElement) disclosure.open = true;
+                const summary = $(targetRow, "summary") ?? targetRow;
+                summary.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
+                if (summary instanceof HTMLElement) summary.focus({ preventScroll: true });
+            } else {
+                rulesDetails.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
+            }
         }),
         on(panel, "click", "[data-file-delete]", (_event, btn) => {
             if (isReadOnly() || !(btn instanceof HTMLButtonElement)) return;
@@ -770,7 +776,7 @@ export function mountWorkspaceFilesPanel(panel, {
                 const reclaimed = isRecord(res) && typeof res.reclaimedBytes === "number"
                     ? ` (${formatFileSize(res.reclaimedBytes)} freed)`
                     : "";
-                await refreshList(false);
+                await Promise.all([refreshList(false), onRefreshRules?.()]);
                 return `Deleted ${path}${reclaimed}.`;
             });
         }),

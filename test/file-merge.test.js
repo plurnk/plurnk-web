@@ -6,9 +6,11 @@ import {
     formatLineDiff,
     isMarkdownFile,
     isProseFile,
+    joinTrailingEol,
     lineColumnToOffset,
     mergeThreeWay,
     offsetToLineColumn,
+    splitTrailingEol,
 } from "../web/file-merge.js";
 import { formatSourceLabel, isRasterImageFile } from "../web/workspace-file-editor.js";
 
@@ -101,7 +103,7 @@ test("{§web-workspace-files} cursor coordinates, file classification, tree sort
         mimetype: "text/markdown",
         editable: true,
         writable: true,
-        origin: /** @type {const} */ ("git"),
+        rule: "git:**",
         mtimeMs: 1,
         revision: rev,
     });
@@ -114,6 +116,16 @@ test("{§web-workspace-files} cursor coordinates, file classification, tree sort
         assert.equal(docsDir.fileCount, 2);
         assert.deepEqual(docsDir.children.map((c) => c.name), ["a.md", "bylaws.md"]);
     }
+
+    assert.deepEqual(splitTrailingEol(""), { logical: "", eol: "\n" });
+    assert.equal(joinTrailingEol("", "\n"), "");
+    assert.equal(joinTrailingEol("first line", "\n"), "first line\n");
+    assert.deepEqual(splitTrailingEol("a\nb\n"), { logical: "a\nb", eol: "\n" });
+    assert.equal(joinTrailingEol("a\nb", "\n"), "a\nb\n");
+    assert.deepEqual(splitTrailingEol("a\r\nb\r\n"), { logical: "a\r\nb", eol: "\r\n" });
+    assert.equal(joinTrailingEol("a\r\nb", "\r\n"), "a\r\nb\r\n");
+    assert.deepEqual(splitTrailingEol("noeol"), { logical: "noeol", eol: "" });
+    assert.equal(joinTrailingEol("noeol", ""), "noeol");
 });
 
 test("{§web-workspace-files} {§web-inline-images} formatSourceLabel surfaces plain-text actor safely and isRasterImageFile restricts to verified raster formats", () => {

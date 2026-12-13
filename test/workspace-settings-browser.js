@@ -544,8 +544,10 @@ export default async function verifyWorkspaceSettings({ t, withDaemon }) {
                 // 2. Open bylaws.md in Tab A (live Yjs Split mode) and Tab B (offline WS fallback to verify dirty-draft navigation confirmation + 3-way SSE merge).
                 await tabA.locator('#workspace-settings li[data-file-row][data-file-path="bylaws.md"] button[data-file-open]').click();
                 await tabA.locator('#workspace-settings [data-file-editor] [role="textbox"]').waitFor({ state: "visible" });
-                assert.equal(await tabA.locator('#workspace-settings button[data-editor-mode-btn="split"]').isVisible(), true, "Full-width Files activates Split mode");
+                assert.equal(await tabA.locator("#workspace-settings button[data-editor-preview-toggle]").getAttribute("aria-pressed"), "true", "Full-width Files activates Split preview toggle");
+                assert.equal(await tabA.locator("#workspace-settings [data-file-editor-surface]").getAttribute("data-editor-mode"), "split");
                 await tabA.waitForFunction(() => document.querySelector("#workspace-settings [data-file-editor]")?.getAttribute("data-live-state") === "live");
+                assert.equal(await tabA.locator("#workspace-settings button[data-file-save]").isVisible(), false, "Live editor hides redundant manual Save button");
 
                 await tabB.routeWebSocket("**/files/live*", (ws) => {
                     ws.close({ code: 1000, reason: "test-offline-fallback" });
@@ -553,8 +555,9 @@ export default async function verifyWorkspaceSettings({ t, withDaemon }) {
                 await tabB.goto(new URL(`/settings/members?workspace=${encodeURIComponent(workspace)}&file=bylaws.md`, base).href);
                 await tabB.locator('[data-file-editor] [role="textbox"]').waitFor({ state: "visible" });
                 await tabB.waitForFunction(() => document.querySelector("[data-file-editor]")?.getAttribute("data-live-state") === "offline");
+                assert.equal(await tabB.locator("button[data-file-save]").isVisible(), true, "Offline fallback reveals floppy Save button");
 
-                await replaceFileEditor(tabB, bylawsSeed.replace("Line 5 original.", "Line 5 from Tab B."));
+                await replaceFileEditor(tabB, bylawsSeed.trimEnd().replace("Line 5 original.", "Line 5 from Tab B."));
                 // Cancelling a dirty-draft navigation on [ ✕ ] or sibling sub-tab preserves the draft AND keeps live Watch SSE active for 3-way merge!
                 let dismissedPrompts = 0;
                 const dismissOnce = async (/** @type {import("playwright").Dialog} */ dialog) => {
@@ -570,8 +573,8 @@ export default async function verifyWorkspaceSettings({ t, withDaemon }) {
                 assert.equal(dismissedPrompts, 2, "clicking sibling Settings sub-tab with unsaved file draft prompts confirmation");
                 assert.equal(new URL(tabB.url()).pathname, "/settings/members", "dismissed sub-tab click keeps editor open");
 
-                await replaceFileEditor(tabA, bylawsSeed.replace("# Bylaws", "# Rockford Bylaws"));
-                await tabA.locator("#workspace-settings button[data-file-save]").click();
+                await replaceFileEditor(tabA, bylawsSeed.trimEnd().replace("# Bylaws", "# Rockford Bylaws"));
+                await tabA.keyboard.press("Control+s");
                 await tabA.waitForFunction(() => document.querySelector("#workspace-settings [data-file-sync-status]")?.textContent === "Saved.");
 
                 await tabB.waitForFunction(() => {

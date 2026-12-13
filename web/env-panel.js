@@ -38,7 +38,6 @@ const SCOPE_GROUPS = /** @type {const} */ ([
 const CONFIG_ENUM_OPTIONS = new Map(/** @type {readonly (readonly [string, readonly string[]])[]} */ ([
     ["PLURNK_SERVICE_PROPOSALS", ["review", "accept", "reject"]],
     ["PLURNK_SERVICE_GIT_ALLOWED", ["1", "0"]],
-    ["PLURNK_SERVICE_GIT_AUTO", ["1", "0"]],
     ["PLURNK_MEMBERS_AUTO_ADD", ["1", "0"]],
     ["PLURNK_SERVICE_FILE_CREATE_SCOPE", ["none", "root", "namespace"]],
     ["PLURNK_SERVICE_EMISSION_HISTORY", ["none", "latest", "all"]],

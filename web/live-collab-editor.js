@@ -198,7 +198,8 @@ function buildOtmEditorTheme(kind) {
     const isCode = kind === "code";
     return EditorView.theme({
         "&": {
-            minHeight: "min(72dvh, 48rem)",
+            height: "100%",
+            minHeight: "16rem",
             border: "var(--otm-border-width) solid var(--otm-form-element-border-color)",
             borderRadius: "var(--otm-border-radius)",
             backgroundColor: "var(--otm-form-element-background-color)",
@@ -217,7 +218,7 @@ function buildOtmEditorTheme(kind) {
             tabSize: "4",
         },
         ".cm-content": {
-            minHeight: "min(70dvh, 46rem)",
+            minHeight: "100%",
             padding: "calc(var(--otm-spacing) * 0.75)",
             caretColor: "var(--otm-color)",
         },
@@ -373,10 +374,11 @@ export function createLiveCollabEditor(container, {
         /** @type {Map<string, CollaboratorPresence>} */
         const deduped = new Map();
         for (const [clientId, state] of binding.awareness.getStates().entries()) {
-            if (clientId === selfId || !isRecord(state)) continue;
-            const user = isRecord(state.user) ? state.user : {};
-            const name = cleanCollaboratorName(typeof user.name === "string" ? user.name : "Collaborator");
-            const slot = resolveColorSlot(typeof user.color === "string" ? user.color : undefined, name);
+            if (clientId === selfId || !isRecord(state) || !isRecord(state.user)) continue;
+            const rawName = typeof state.user.name === "string" ? state.user.name : "";
+            const name = rawName.replace(/[\p{Cc}\p{Cf}]+/gu, " ").trim().slice(0, 64);
+            if (name.length === 0) continue;
+            const slot = resolveColorSlot(typeof state.user.color === "string" ? state.user.color : undefined, name);
             const label = formatCollaboratorLabel(name);
             const key = `${name}\0${slot}`;
             if (!deduped.has(key)) {
@@ -774,7 +776,7 @@ export function createLiveCollabEditor(container, {
             const source = typeof parsed.source === "string" ? parsed.source : "external";
             const actor = typeof parsed.actor === "string" && parsed.actor.trim() !== "" ? parsed.actor.trim() : null;
             const nextPath = typeof parsed.nextPath === "string" ? parsed.nextPath : undefined;
-            if (eventName === "delete" || eventName === "untrack") {
+            if (eventName === "delete") {
                 liveSupported = false;
             }
             onExternalChange({

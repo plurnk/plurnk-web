@@ -1,5 +1,10 @@
 @layer state {
     /* {§web-workspace-settings} Settings navigation, panels, disclosures, row forms, comboboxes, and pagination. */
+    #workspace-settings > [data-settings-panel],
+    #workspace-settings > [data-settings-subsystems] > [data-settings-panel] {
+        margin-block-end: 0;
+    }
+
     #workspace-settings [data-sr-only] {
         position: absolute;
         inline-size: 1px;

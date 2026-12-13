@@ -8,9 +8,19 @@ import {
 export const primaryModifierLabel = () =>
     /\b(?:Macintosh|Mac OS|iPhone|iPad|iPod)\b/iu.test(navigator.userAgent) ? "⌘" : "Ctrl";
 
+const CONTRACTS_HAS_REWIND = INTERACTIVE_COMMANDS.some((spec) => spec.name === "rewind");
+/** @type {import("@plurnk/plurnk-contracts").InteractiveCommandSpec} */
+const REWIND_COMMAND_SPEC = Object.freeze({
+    name: "rewind",
+    usage: "/rewind <cursor>",
+    summary: "Rewind the bound session's history and file mutations to a cursor.",
+});
+
 /** {§web-session-commands} Authoritative interactive slash-command vocabulary projected from `@plurnk/plurnk-contracts`. */
 export const WEB_INTERACTIVE_COMMANDS = Object.freeze(
-    INTERACTIVE_COMMANDS.filter((spec) => spec.clientOnly !== "term"),
+    INTERACTIVE_COMMANDS
+        .filter((spec) => spec.clientOnly !== "term")
+        .map((spec) => (!CONTRACTS_HAS_REWIND && spec.name === "rollback" ? REWIND_COMMAND_SPEC : spec)),
 );
 export const FAMILY_COMMANDS = new Set(["mcp", "skills", "schedule", "personas", "members", "env"]);
 export const HELP_COMMANDS = new Set(WEB_INTERACTIVE_COMMANDS.map((spec) => spec.name));

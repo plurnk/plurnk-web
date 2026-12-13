@@ -1,9 +1,6 @@
 <!-- {§web-workspace-settings} Settings panel templates mounted inside /settings/<section>. -->
 <template id="settings-panel-workspaces" data-otm-dynamic>
         <section id="workspaces" data-settings-panel="workspaces" aria-label="Workspace" data-collection-count="0">
-            <header data-panel-toolbar>
-                <h2 data-i18n="ws-settings-tab-workspace">Workspace</h2>
-            </header>
             <p data-no-active-workspace data-i18n="no-active-workspace" hidden>Select or create a workspace in <a href="/settings/service">Service</a> to manage workspace settings.</p>
             <section data-active-workspace-card aria-label="Current workspace" hidden>
                 <h3 data-i18n="current-workspace">Current workspace</h3>
@@ -55,9 +52,6 @@
 </template>
 <template id="settings-panel-sessions" data-otm-dynamic>
         <section id="sessions" data-settings-panel="sessions" aria-label="Session">
-            <header data-panel-toolbar>
-                <h2 data-i18n="ws-settings-tab-session">Session</h2>
-            </header>
             <section data-active-session-card aria-label="Current session">
                 <h3 data-session-panel-heading><span data-i18n="current-session">Current session</span><span data-session-heading-handle hidden> · <code data-text="session-heading-code"></code></span></h3>
                 <p data-session-parent-line hidden><span data-i18n="parent-session">Parent:</span> <span data-session-parent-slot></span></p>
@@ -104,9 +98,6 @@
 </template>
 <template id="settings-panel-models" data-otm-dynamic>
         <section data-settings-panel="models" aria-label="Models" data-alias-count="0" data-catalog-count="0" data-panel-scope="service">
-            <header data-panel-toolbar>
-                <h2 data-i18n="ws-settings-tab-models">Models</h2>
-            </header>
             <form data-models-defaults-form hidden>
                 <fieldset data-bind="disabled:ws-settings-busy">
                     <h3 data-text="models-defaults-heading">Service model defaults</h3>
@@ -255,9 +246,6 @@
 </template>
 <template id="settings-panel-mcp" data-otm-dynamic>
         <section data-settings-panel="mcp" aria-label="MCP servers" data-family-count="0" data-candidate-count="0" data-panel-scope="workspace">
-            <header data-panel-toolbar>
-                <h2 data-i18n="ws-settings-mcp-heading">MCP servers</h2>
-            </header>
             <details data-family-disclosure="mcp">
                 <summary data-i18n="ws-settings-add-mcp">+ Add server</summary>
                 <h4 data-disclosure-section-title data-i18n="ws-settings-discover-registry">Discover from registry</h4>
@@ -370,9 +358,6 @@
 </template>
 <template id="settings-panel-skills" data-otm-dynamic>
         <section data-settings-panel="skills" aria-label="Skills" data-family-count="0" data-candidate-count="0" data-panel-scope="workspace">
-            <header data-panel-toolbar>
-                <h2 data-i18n="ws-settings-tab-skills">Skills</h2>
-            </header>
             <details data-family-disclosure="skills">
                 <summary data-i18n="ws-settings-add-skill">+ Add skill</summary>
                 <small data-policy-note="skills" hidden></small>
@@ -415,9 +400,6 @@
 </template>
 <template id="settings-panel-personas" data-otm-dynamic>
         <section data-settings-panel="personas" aria-label="Personas" data-family-count="0" data-candidate-count="0" data-panel-scope="workspace">
-            <header data-panel-toolbar>
-                <h2 data-i18n="ws-settings-tab-personas">Personas</h2>
-            </header>
             <form data-default-persona-form hidden>
                 <fieldset data-bind="disabled:ws-settings-busy">
                     <div data-field-row="persona-default-apply">
@@ -518,9 +500,6 @@
 </template>
 <template id="settings-panel-members" data-otm-dynamic>
         <section data-settings-panel="members" aria-label="Files" data-family-count="0" data-candidate-count="0" data-files-view="browser" data-project-root-kind="loading">
-            <header data-panel-toolbar>
-                <h2 data-i18n="ws-settings-tab-files">Files</h2>
-            </header>
             <p data-files-headless hidden data-i18n="ws-files-headless">This workspace has no project folder.</p>
             <div data-files-browser data-files-dropzone hidden>
                 <div data-files-toolbar data-toolbar>
@@ -571,19 +550,15 @@
                     <span data-badge="muted" data-file-readonly-badge hidden data-i18n="read-only">Read-only</span>
                     <span data-badge="ok" data-file-live-badge hidden data-text="editor-live-badge">Live</span>
                     <span data-badge="muted" data-file-dirty-badge hidden data-text="editor-dirty">Unsaved changes</span>
+                    <small role="status" data-file-sync-status data-text="editor-sync-status"></small>
                     <ul data-file-collaborators aria-label="Active collaborators" hidden></ul>
-                    <div data-editor-mode-controls role="group" aria-label="Editor view mode" hidden>
-                        <button type="button" data-editor-mode-btn="edit" aria-pressed="false" data-i18n="ws-files-edit">Edit</button>
-                        <button type="button" data-editor-mode-btn="split" aria-pressed="true" data-i18n="ws-files-split">Split</button>
-                        <button type="button" data-editor-mode-btn="preview" aria-pressed="false" data-i18n="ws-files-preview">Preview</button>
-                    </div>
                     <div data-file-editor-actions>
-                        <button type="button" data-file-revert disabled aria-label="Revert unsaved changes" title="Revert">↶</button>
+                        <button type="button" data-editor-preview-toggle aria-pressed="true" aria-label="Toggle Markdown preview" title="Toggle preview" hidden><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2.75" width="12" height="10.5" rx="1.25"/><path d="M8 2.75v10.5"/></svg></button>
+                        <button type="button" data-file-revert hidden disabled aria-label="Revert unsaved changes" title="Revert">↶</button>
                         <a href="#" download data-file-editor-download aria-label="Download file" title="Download">↓</a>
-                        <button type="button" data-file-save disabled title="Save (Ctrl+S)" data-i18n="save">Save</button>
+                        <button type="button" data-file-save hidden disabled aria-label="Save" title="Save (Ctrl+S)"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.75 2.75h8.2l2.3 2.3v8.2a1 1 0 0 1-1 1h-9.5a1 1 0 0 1-1-1v-9.5a1 1 0 0 1 1-1Z"/><path d="M5.25 2.75v3.5h5v-3.5M4.75 14.25v-4.5h6.5v4.5"/></svg></button>
                     </div>
                 </header>
-                <p role="status" data-file-sync-status data-text="editor-sync-status"></p>
                 <aside data-file-conflict-banner role="alert" hidden>
                     <p data-text="editor-conflict-message"></p>
                     <div data-conflict-actions>
@@ -627,9 +602,6 @@
 </template>
 <template id="settings-panel-env" data-otm-dynamic>
         <section data-settings-panel="env" aria-label="Environment" data-candidate-count="0" data-panel-scope="workspace">
-            <header data-panel-toolbar>
-                <h2 data-i18n="ws-settings-tab-env">Environment</h2>
-            </header>
             <details data-family-disclosure="env">
                 <summary data-i18n="ws-settings-add-env">+ Set variable</summary>
                 <h4 data-disclosure-section-title data-i18n="ws-settings-discover-env">Discover declared variables</h4>
@@ -657,9 +629,6 @@
 </template>
 <template id="settings-panel-help" data-otm-dynamic>
         <section data-settings-panel="help" aria-label="Help">
-            <header data-panel-toolbar>
-                <h2 data-i18n="ws-settings-tab-help">Help</h2>
-            </header>
             <h3 data-i18n="keyboard-shortcuts">Keyboard shortcuts</h3>
             <div data-help-shortcuts-outlet></div>
             <h3 data-i18n="slash-commands">Slash commands</h3>
@@ -932,12 +901,12 @@
             <button type="button" data-file-open="" data-text="file-name"></button>
             <span data-file-static-name data-text="file-name" hidden></span>
             <span data-file-meta data-mono data-text="file-size"></span>
-            <span data-badge="muted" data-bind="title:file-origin-title" data-text="file-origin"></span>
+            <button type="button" data-file-rule="" data-badge="muted" data-mono data-bind="title:file-rule-title" data-text="file-rule"></button>
+            <span data-file-readonly-pill data-badge="muted" hidden data-i18n="read-only">read-only</span>
         </div>
         <div data-file-row-actions>
             <a href="#" download data-file-download aria-label="Download file" title="Download">↓</a>
             <button type="button" data-file-move="" aria-label="Move or rename file" title="Move / rename">✎</button>
-            <button type="button" data-file-untrack="" title="Remove from workspace; keeps file on disk" data-i18n="untrack">Untrack</button>
             <button type="button" data-file-delete="" aria-label="Delete file permanently" title="Delete">🗑</button>
         </div>
     </li>

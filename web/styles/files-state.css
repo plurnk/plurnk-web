@@ -1,7 +1,27 @@
 @layer state {
     /* {§web-workspace-files} Collaborative project-file browser, upload dropzone, and adaptive editor/preview layout. */
+    body > main:has([data-settings-panel="members"][data-files-view="editor"]) {
+        display: flex;
+        flex-direction: column;
+    }
+
+    body > main:has([data-settings-panel="members"][data-files-view="editor"]) > #workspace-settings,
+    body > main:has([data-settings-panel="members"][data-files-view="editor"]) > #workspace-settings > [data-settings-subsystems] {
+        display: flex;
+        flex: 1 1 auto;
+        flex-direction: column;
+        min-block-size: 0;
+    }
+
     [data-settings-panel="members"] {
         container: settings / inline-size;
+    }
+
+    [data-settings-panel="members"][data-files-view="editor"] {
+        display: flex;
+        flex: 1 1 auto;
+        flex-direction: column;
+        min-block-size: 0;
     }
 
     [data-files-headless] {
@@ -260,6 +280,31 @@
         font-size: 0.8rem;
     }
 
+    button[data-file-rule]:where(:not([hidden])) {
+        display: inline-flex;
+        align-items: center;
+        inline-size: auto;
+        margin: 0;
+        padding: 0.1rem 0.45rem;
+        border: var(--otm-border-width) solid var(--otm-muted-border-color);
+        border-radius: calc(var(--otm-border-radius) * 999);
+        background-color: var(--plurnk-surface-subtle);
+        color: var(--otm-muted-color);
+        font-size: 0.76rem;
+        line-height: 1.3;
+        cursor: pointer;
+    }
+
+    button[data-file-rule]:where(:not([hidden])):is(:hover, :focus-visible) {
+        border-color: var(--otm-primary);
+        color: var(--otm-primary);
+    }
+
+    details[data-members-rules] li[data-family-alias][data-rule-highlighted="true"] {
+        border-color: var(--otm-primary);
+        background-color: var(--plurnk-user-surface);
+    }
+
     [data-file-row-actions] {
         display: inline-flex;
         flex-wrap: wrap;
@@ -284,52 +329,24 @@
     /* Collaborative UTF-8 / Markdown Editor */
     [data-files-editor-view]:not([hidden]) {
         display: flex;
+        flex: 1 1 auto;
         flex-direction: column;
-        gap: calc(var(--otm-spacing) * 0.6);
+        gap: calc(var(--otm-spacing) * 0.5);
+        min-block-size: 0;
     }
 
     [data-file-editor-header] {
         display: flex;
+        flex: 0 0 auto;
         flex-wrap: wrap;
         align-items: center;
         gap: 0.45rem;
+        min-block-size: 2.15rem;
     }
 
     [data-file-editor-path] {
         font-weight: 600;
         overflow-wrap: anywhere;
-    }
-
-    [data-editor-mode-controls]:not([hidden]) {
-        display: inline-flex;
-        align-items: center;
-        gap: 0.15rem;
-        margin-inline-start: auto;
-    }
-
-    [data-editor-mode-controls] > button[data-editor-mode-btn] {
-        inline-size: auto;
-        margin: 0;
-        padding: 0.2rem 0.55rem;
-        font-size: 0.82rem;
-    }
-
-    [data-editor-mode-controls] > button[data-editor-mode-btn][aria-pressed="true"] {
-        border-color: var(--otm-primary);
-        color: var(--otm-primary);
-        font-weight: 600;
-    }
-
-    [data-editor-mode-controls] > button[data-editor-mode-btn="split"] {
-        display: none;
-    }
-
-    @container settings (width < 52rem) {
-        [data-files-editor-view]:has([data-file-editor-surface][data-editor-mode="split"]) [data-editor-mode-controls] > button[data-editor-mode-btn="edit"] {
-            border-color: var(--otm-primary);
-            color: var(--otm-primary);
-            font-weight: 600;
-        }
     }
 
     [data-file-editor-header] > button[data-file-back] {
@@ -350,6 +367,7 @@
         flex-wrap: wrap;
         align-items: center;
         gap: 0.35rem;
+        margin-inline-start: auto;
     }
 
     [data-file-editor-actions] :is(button, a):where(:not([hidden])) {
@@ -360,15 +378,32 @@
         min-inline-size: 2rem;
         min-block-size: 2rem;
         margin: 0;
-        padding: 0.25rem 0.6rem;
+        padding: 0.25rem 0.55rem;
         font-size: 0.85rem;
         line-height: 1.2;
     }
 
+    [data-file-editor-actions] svg {
+        display: inline-block;
+        inline-size: 1rem;
+        block-size: 1rem;
+    }
+
+    button[data-editor-preview-toggle][aria-pressed="true"] {
+        border-color: var(--otm-primary);
+        background-color: var(--plurnk-user-surface);
+        color: var(--otm-primary);
+    }
+
     [data-file-sync-status] {
+        max-inline-size: min(24rem, 55vw);
         margin: 0;
+        overflow: hidden;
         color: var(--otm-muted-color);
-        font-size: 0.85rem;
+        font-size: 0.82rem;
+        line-height: 1.2;
+        text-overflow: ellipsis;
+        white-space: nowrap;
     }
 
     [data-file-sync-status]:empty {
@@ -402,21 +437,33 @@
 
     [data-file-editor-surface] {
         display: grid;
+        flex: 1 1 auto;
         grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: minmax(0, 1fr);
         gap: var(--otm-spacing);
         min-inline-size: 0;
+        min-block-size: 16rem;
     }
 
-    [data-file-editor] {
+    [data-file-editor]:not([hidden]) {
+        display: flex;
+        flex-direction: column;
         inline-size: 100%;
+        block-size: 100%;
         min-inline-size: 0;
-        min-block-size: min(72dvh, 48rem);
+        min-block-size: 0;
         margin: 0;
+    }
+
+    [data-file-editor] > * {
+        flex: 1 1 auto;
+        min-block-size: 0;
     }
 
     article[data-file-preview] {
         min-inline-size: 0;
-        min-block-size: min(72dvh, 48rem);
+        min-block-size: 0;
+        block-size: 100%;
         margin: 0;
         padding: calc(var(--otm-spacing) * 0.85) var(--otm-spacing);
         border: var(--otm-border-width) solid var(--otm-muted-border-color);
@@ -424,24 +471,23 @@
         overflow: auto;
     }
 
-    [data-file-editor-surface][data-editor-mode="edit"] > article[data-file-preview],
-    [data-file-editor-surface][data-editor-mode="split"] > article[data-file-preview] {
+    [data-file-editor-surface][data-editor-mode="edit"] > article[data-file-preview] {
         display: none;
     }
 
-    [data-file-editor-surface][data-editor-mode="preview"] > [data-file-editor] {
+    [data-file-editor-surface]:is([data-editor-mode="preview"], [data-editor-mode="split"]) > [data-file-editor] {
         display: none;
     }
 
-    /* {§web-workspace-files} Wide settings surface upgrades Markdown into side-by-side [Edit | Preview]. */
+    /* {§web-workspace-files} Wide settings surface upgrades Markdown preview toggle into side-by-side [Edit | Preview]. */
     @container settings (width >= 52rem) {
-        [data-editor-mode-controls] > button[data-editor-mode-btn="split"] {
-            display: inline-flex;
-        }
-
-        [data-file-editor-surface][data-editor-mode="split"] {
+        [data-file-editor-surface]:is([data-editor-mode="split"], [data-editor-mode="preview"]:not(:has(> [data-file-editor][hidden]))) {
             grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
             align-items: stretch;
+        }
+
+        [data-file-editor-surface]:is([data-editor-mode="split"], [data-editor-mode="preview"]:not(:has(> [data-file-editor][hidden]))) > [data-file-editor]:not([hidden]) {
+            display: flex;
         }
 
         [data-file-editor-surface][data-editor-mode="split"] > article[data-file-preview] {
