@@ -262,6 +262,30 @@ async function startCapabilityFixture(t, options = {}) {
     };
 }
 
+/**
+ * Replace the text inside the mounted CodeMirror 6 file editor via native Select-All + Paste.
+ * @param {import("playwright").Page} page
+ * @param {string} nextText
+ */
+async function replaceFileEditorText(page, nextText) {
+    const textbox = page.locator('[data-file-editor] [role="textbox"]');
+    await textbox.waitFor({ state: "visible" });
+    await textbox.click();
+    await page.keyboard.press("Control+a");
+    await page.keyboard.press("Backspace");
+    if (nextText.length > 0) {
+        const lines = nextText.split("\n");
+        for (let i = 0; i < lines.length; i += 1) {
+            if (lines[i].length > 0) {
+                await page.keyboard.insertText(lines[i]);
+            }
+            if (i < lines.length - 1) {
+                await page.keyboard.press("Enter");
+            }
+        }
+    }
+}
+
 test("{§web-workspace-files} {§web-arrival} {§web-configuration} {§web-diagram-service} files-only arrival, mixed-role RW/RO switching, read-only previews, actor attribution, 403 refusals, and full-authority parity", { timeout: 90_000 }, async (t) => {
     const browser = await launchBrowser(chromium);
     t.after(async () => { await browser.close(); });
@@ -392,10 +416,16 @@ test("{§web-workspace-files} {§web-arrival} {§web-configuration} {§web-diagr
         assert.equal(switcherValues.includes("__new__"), false, "Files-only switcher omits + New workspace…");
         assert.deepEqual(switcherValues.filter(Boolean), ["docs-rw", "docs-ro"]);
 
-        // 3. Open notes.md on RW workspace and verify ephemeral actor attribution in clean update + conflict banner without HTML injection.
+        // 3. Open notes.md on RW workspace and verify lazy CodeMirror 6 mount + ephemeral actor attribution in clean update + conflict banner without HTML injection.
+        /** @type {string[]} */
+        const rwAssetUrls = [];
+        const onRwRequest = (/** @type {import("playwright").Request} */ req) => { rwAssetUrls.push(req.url()); };
+        page.on("request", onRwRequest);
         await page.locator('button[data-file-open="notes.md"]').click();
-        const editor = page.locator("textarea[data-file-editor]");
+        const editor = page.locator('[data-file-editor] [role="textbox"]');
         await editor.waitFor({ state: "visible" });
+        page.off("request", onRwRequest);
+        assert.equal(rwAssetUrls.some((u) => u.includes("live-collab-editor")), true, "files:write lazy-loads live-collab-editor chunk on demand");
         assert.equal(await page.locator("button[data-file-save]").isVisible(), true);
         assert.equal(await page.locator("button[data-file-revert]").isVisible(), true);
 
@@ -412,7 +442,7 @@ test("{§web-workspace-files} {§web-arrival} {§web-configuration} {§web-diagr
         assert.equal(await page.locator("[data-file-sync-status] img").count(), 0, "Actor text never injects HTML into sync status");
 
         // Now create an overlapping local edit and emit a conflicting update with a second actor.
-        await editor.fill("# Notes\n\nLine 1.\nLine 2 local edit.\n");
+        await replaceFileEditorText(page, "# Notes\n\nLine 1.\nLine 2 local edit.\n");
         const bobActor = "Bob <b>Admin</b>";
         fx.setFile(1, "notes.md", {
             content: "# Notes\n\nLine 1.\nLine 2 Bob edit.\n",
@@ -456,34 +486,59 @@ test("{§web-workspace-files} {§web-arrival} {§web-configuration} {§web-diagr
         });
         assert.deepEqual(fx.putUploads, [], "Drag-and-drop upload withheld in read-only mode");
 
-        // 5. Open Markdown file -> opens Preview + Download directly (with Mermaid compiled via admitBearerRequest), NO textarea/Save/Revert.
+        // 5. Open Markdown file -> opens Preview + Download directly (with Mermaid compiled via admitBearerRequest), NO editable editor/Save/Revert.
         await page.locator('button[data-file-open="README.md"]').click();
         await page.locator("article[data-file-preview] h1").waitFor({ state: "visible" });
         await page.locator('article[data-file-preview] img[src^="data:image/svg+xml"]').waitFor({ state: "visible" });
-        assert.equal(await page.locator("textarea[data-file-editor]").isVisible(), false);
+        assert.equal(await page.locator("[data-file-editor]").isVisible(), false);
         assert.equal(await page.locator("button[data-file-save]").isVisible(), false);
         assert.equal(await page.locator("button[data-file-revert]").isVisible(), false);
         assert.equal(await page.locator("[data-editor-mode-controls]").isVisible(), false);
         assert.equal(await page.locator("a[data-file-editor-download]").isVisible(), true);
         assert.equal(await page.locator("[data-file-readonly-badge]").isVisible(), true);
 
-        // 6. Back -> filter + open code file -> syntax-highlighted code preview directly, NO textarea.
+        // 6. Back -> filter + open code file -> syntax-highlighted code preview directly, NO editable editor.
         await page.locator("button[data-file-back]").click();
         await page.locator("input[data-files-filter]").fill("app.js");
         await page.locator('button[data-file-open="src/app.js"]').click();
         await page.locator('article[data-file-preview] pre[data-file-code-preview] code[data-code-lang="js"]').waitFor({ state: "visible" });
         assert.match(await page.locator("article[data-file-preview] code").textContent() ?? "", /greeting/u);
-        assert.equal(await page.locator("textarea[data-file-editor]").isVisible(), false);
+        assert.equal(await page.locator("[data-file-editor]").isVisible(), false);
 
-        // 7. Back -> open raster PNG image -> verified data:image/png preview + Download directly, NO textarea.
+        // 7. Back -> open raster PNG image -> verified data:image/png preview + Download directly, NO editable editor.
         await page.locator("button[data-file-back]").click();
         await page.locator("input[data-files-filter]").fill("logo.png");
         await page.locator('button[data-file-open="assets/logo.png"]').click();
         await page.locator('article[data-file-preview] figure[data-file-image-preview] img[src^="data:image/png;base64,"]').waitFor({ state: "visible" });
-        assert.equal(await page.locator("textarea[data-file-editor]").isVisible(), false);
+        assert.equal(await page.locator("[data-file-editor]").isVisible(), false);
         assert.equal(await page.locator("a[data-file-editor-download]").isVisible(), true);
 
-        // 8. Direct `/settings/members?workspace=docs-ro` presents Files directly as full-width primary surface without unreachable settings chrome.
+        // 8. Fresh read-only context loads 0 KB of CodeMirror/Yjs across direct `/settings/members?workspace=docs-ro` browsing and previews.
+        const roOnlyCtx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+        try {
+            const checkRoBrowser = browserDiagnostics(roOnlyCtx);
+            const roPage = await roOnlyCtx.newPage();
+            /** @type {string[]} */
+            const roRequests = [];
+            roPage.on("request", (req) => { roRequests.push(req.url()); });
+            await roPage.addInitScript((origin) => {
+                localStorage.setItem("plurnk_oidc_grant", JSON.stringify({
+                    acpOrigin: origin,
+                    issuer: "http://test.invalid",
+                    clientId: "plurnk-web",
+                    tokenEndpoint: "http://test.invalid/token",
+                    accessToken: "files-ro-token",
+                }));
+            }, fx.base);
+            await roPage.goto(`${fx.base}/settings/members?workspace=docs-ro&file=README.md`);
+            await roPage.locator("article[data-file-preview] h1").waitFor({ state: "visible" });
+            assert.equal(roRequests.some((u) => u.includes("live-collab-editor")), false, "files:read loads 0 KB of CodeMirror/Yjs");
+            checkRoBrowser();
+        } finally {
+            await roOnlyCtx.close();
+        }
+
+        // Direct `/settings/members?workspace=docs-ro` presents Files directly as full-width primary surface without unreachable settings chrome.
         await page.goto(`${fx.base}/settings/members?workspace=docs-ro`);
         await page.locator('li[data-file-row][data-file-path="README.md"]').waitFor({ state: "visible" });
         assert.equal(await page.locator('header [data-scope-link="service"]').isVisible(), false);
@@ -564,7 +619,7 @@ test("{§web-workspace-files} {§web-arrival} {§web-configuration} {§web-diagr
         });
         await page.goto(`${writeRefusedFx.base}/~/docs-rw`);
         await page.locator('button[data-file-open="notes.md"]').click();
-        await page.locator("textarea[data-file-editor]").fill("updated\n");
+        await replaceFileEditorText(page, "updated\n");
         await page.locator("button[data-file-save]").click();
         await page.waitForFunction(() => (document.querySelector('[data-text="ws-settings-message"]')?.textContent ?? "").includes("files:write:1"));
         assert.match(await page.locator('[data-text="ws-settings-recovery"]').textContent() ?? "", /Re-authenticate with write permission/u);

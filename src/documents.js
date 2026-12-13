@@ -261,7 +261,8 @@ export default class Documents {
         return this.#brand.themeCssHref;
     }
 
-    #htmlBootAttributes() {
+    /** @param {string | null} [styleNonce] */
+    #htmlBootAttributes(styleNonce = null) {
         const acpAttr = this.#acpUrl === null ? "invalid" : this.#acpUrl;
         const sessionsAttr = this.#overviewSessions === null ? "invalid" : String(this.#overviewSessions);
         const excerptAttr = this.#overviewExcerptChars === null ? "invalid" : String(this.#overviewExcerptChars);
@@ -272,6 +273,7 @@ export default class Documents {
             + ` data-overview-sessions="${escapeHtml(sessionsAttr)}"`
             + ` data-overview-excerpt-chars="${escapeHtml(excerptAttr)}"`
             + ` data-web-version="${escapeHtml(WEB_VERSION)}"`
+            + (typeof styleNonce === "string" && styleNonce !== "" ? ` data-style-nonce="${escapeHtml(styleNonce)}"` : "")
             + (customAboutLinks ? ` data-about-links="${escapeHtml(JSON.stringify(this.#brand.aboutLinks))}"` : "")
             + (this.#auth.loginUrl !== null ? ` data-auth-login-url="${escapeHtml(this.#auth.loginUrl)}"` : "")
             + (this.#auth.logoutUrl !== null
@@ -300,7 +302,7 @@ export default class Documents {
      * @param {string} title
      * @param {string} body
      * @param {"home" | "search" | "session" | "settings" | "callback" | "error"} kind
-     * @param {{ headerLead?: string, headerNavTail?: string, footer?: string, mainAttributes?: string, pageScripts?: string }} [slots]
+     * @param {{ headerLead?: string, headerNavTail?: string, footer?: string, mainAttributes?: string, pageScripts?: string, styleNonce?: string | null }} [slots]
      */
     #render(title, body, kind, {
         headerLead = this.#template.defaultHeaderLead,
@@ -308,6 +310,7 @@ export default class Documents {
         footer = "",
         mainAttributes = "",
         pageScripts = "",
+        styleNonce = null,
     } = {}) {
         const label = kind === "home" ? title : `${title} — ${this.#brand.appName}`;
         const themeStylesheet = this.#brand.themeCssHref !== null
@@ -317,7 +320,7 @@ export default class Documents {
             ? ""
             : (this.#template.headerNavHasUl ? headerNavTail : `<ul>${headerNavTail}</ul>`);
         return Buffer.from(this.#template.render({
-            htmlAttrs: this.#htmlBootAttributes(),
+            htmlAttrs: this.#htmlBootAttributes(styleNonce),
             themeColor: `<meta name="theme-color" content="${escapeHtml(this.#brand.themeColor)}">`,
             appName: `<meta name="application-name" content="${escapeHtml(this.#brand.appName)}">`,
             description: `<meta name="description" content="${escapeHtml(this.#brand.appDescription)}">`,
@@ -344,19 +347,25 @@ export default class Documents {
         return baseLead.replace(/<a\b([^>]*\bdata-nav="search"[^>]*)>/u, '<a$1 aria-current="page">');
     }
 
-    /** {§web-arrival} Static arrival shell (`/` and `/index.html`). */
-    home() {
-        return this.#render(this.#brand.appName, this.#template.home, "home");
+    /**
+     * {§web-arrival} Static arrival shell (`/` and `/index.html`).
+     * @param {{ readonly styleNonce?: string | null }} [options]
+     */
+    home({ styleNonce = null } = {}) {
+        return this.#render(this.#brand.appName, this.#template.home, "home", { styleNonce });
     }
 
-    /** {§web-oidc} Static OIDC PKCE callback shell (`/auth/callback`). */
-    callback() {
+    /**
+     * {§web-oidc} Static OIDC PKCE callback shell (`/auth/callback`).
+     * @param {{ readonly styleNonce?: string | null }} [options]
+     */
+    callback({ styleNonce = null } = {}) {
         const body = '<article id="auth-callback" aria-labelledby="auth-callback-title">'
             + '<header><h1 id="auth-callback-title" data-text="callback-title">Signing in…</h1></header>'
             + '<p role="status" data-text="callback-message">Completing sign-in…</p>'
             + '<footer data-callback-footer hidden><a href="/" data-i18n="home">Home</a></footer>'
             + "</article>";
-        return this.#render("Sign in", body, "callback");
+        return this.#render("Sign in", body, "callback", { styleNonce });
     }
 
     /**
@@ -368,6 +377,7 @@ export default class Documents {
      *   readonly status?: string,
      *   readonly kind?: string,
      *   readonly filterWorkspace?: string,
+     *   readonly styleNonce?: string | null,
      * }} [query]
      */
     search(query = {}) {
@@ -412,14 +422,16 @@ export default class Documents {
             headerLead,
             headerNavTail,
             mainAttributes,
+            styleNonce: query.styleNonce ?? null,
         });
     }
 
     /**
      * {§web-directory-documents} {§web-workspace-tabs} {§web-page-shell} Static session workbench shell (`GET /~/<workspace>`).
      * @param {string} workspaceName
+     * @param {{ readonly styleNonce?: string | null }} [options]
      */
-    session(workspaceName) {
+    session(workspaceName, { styleNonce = null } = {}) {
         const workspacesHref = settingsPath("workspaces", { workspace: workspaceName }) ?? "/settings/workspaces";
         const newSessionHref = settingsPath("sessions", { workspace: workspaceName, extra: { new: "1" } }) ?? "/settings/sessions?new=1";
 
@@ -438,6 +450,7 @@ export default class Documents {
             headerNavTail,
             footer: tabs,
             mainAttributes: ` data-requested-workspace="${escapeHtml(workspaceName)}"`,
+            styleNonce,
         });
     }
 
@@ -624,6 +637,7 @@ export default class Documents {
      *   readonly file?: string,
      *   readonly openCreate?: boolean,
      *   readonly from?: string | null,
+     *   readonly styleNonce?: string | null,
      * }} [query]
      */
     settings(section, query = {}) {
@@ -725,14 +739,15 @@ export default class Documents {
             headerNavTail,
             mainAttributes,
             pageScripts,
+            styleNonce: query.styleNonce ?? null,
         });
     }
 
     /** {§web-page-shell} HTTP failures keep native navigation without disclosing request data.
      * @param {number} status @param {string} message
-     * @param {{ recovery?: string }} [next]
+     * @param {{ recovery?: string, styleNonce?: string | null }} [next]
      */
-    error(status, message, { recovery } = {}) {
+    error(status, message, { recovery, styleNonce = null } = {}) {
         const reason = STATUS_CODES[status];
         if (reason === undefined) throw new Error(`Unknown HTTP status: ${status}`);
         const title = `${status} ${reason}`;
@@ -740,6 +755,6 @@ export default class Documents {
             + `<span aria-hidden="true">⚠️</span> <span data-text="error-title">${escapeHtml(title)}</span></h1></header>`
             + `<p data-text="error-message">${escapeHtml(message)}</p>`
             + (recovery === undefined ? "" : `<p data-text="error-recovery">${escapeHtml(recovery)}</p>`)
-            + '<footer><a href="/" data-i18n="home">Home</a></footer></article>', "error");
+            + '<footer><a href="/" data-i18n="home">Home</a></footer></article>', "error", { styleNonce });
     }
 }

@@ -569,7 +569,9 @@
                     <button type="button" data-file-back aria-label="Back to files" title="Back to files">←</button>
                     <code data-file-editor-path data-text="editor-path"></code>
                     <span data-badge="muted" data-file-readonly-badge hidden data-i18n="read-only">Read-only</span>
+                    <span data-badge="ok" data-file-live-badge hidden data-text="editor-live-badge">Live</span>
                     <span data-badge="muted" data-file-dirty-badge hidden data-text="editor-dirty">Unsaved changes</span>
+                    <ul data-file-collaborators aria-label="Active collaborators" hidden></ul>
                     <div data-editor-mode-controls role="group" aria-label="Editor view mode" hidden>
                         <button type="button" data-editor-mode-btn="edit" aria-pressed="false" data-i18n="ws-files-edit">Edit</button>
                         <button type="button" data-editor-mode-btn="split" aria-pressed="true" data-i18n="ws-files-split">Split</button>
@@ -593,7 +595,7 @@
                     <pre data-file-conflict-diff hidden></pre>
                 </aside>
                 <div data-file-editor-surface data-editor-mode="edit" data-editor-kind="prose">
-                    <textarea data-file-editor aria-label="File content"></textarea>
+                    <div data-file-editor></div>
                     <article data-file-preview aria-label="Markdown preview"></article>
                 </div>
             </div>
@@ -945,4 +947,7 @@
 </template>
 <template id="file-image-preview">
     <figure data-file-image-preview><img alt=""></figure>
+</template>
+<template id="file-collaborator-pill">
+    <li data-otm-scope data-collab-pill data-collab-slot="0"><span data-collab-dot aria-hidden="true"></span><span data-text="collab-label"></span></li>
 </template>

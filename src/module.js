@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { ConfigurationError, Knob } from "@plurnk/plurnk-meta";
 import { admitBearerRequest, Problems } from "@plurnk/plurnk-contracts";
@@ -207,11 +208,12 @@ export default function createModule(assets = productionAssets()) {
                 auth,
             });
 
-            /** @param {import("node:http").IncomingMessage} req */
-            const responseHeadersFor = (req) => privateHeadersFor({
+            /** @param {import("node:http").IncomingMessage} req @param {string | null} [styleNonce] */
+            const responseHeadersFor = (req, styleNonce = null) => privateHeadersFor({
                 acpHttpOrigin: acpEndpoint?.httpOrigin ?? null,
                 acpWsOrigin: acpEndpoint?.wsOrigin ?? null,
                 issuerOrigin: resolveIssuerOrigin(seam.credentials?.face?.() ?? null, req),
+                styleNonce,
             });
 
             /** @param {import("node:http").IncomingMessage} req @param {import("node:http").ServerResponse} res */
@@ -220,7 +222,8 @@ export default function createModule(assets = productionAssets()) {
                 const rawUrl = req.url ?? "/";
                 const pathname = rawUrl.split("?")[0];
                 const diagram = pathname === "/render/mermaid";
-                const headers = responseHeadersFor(req);
+                const styleNonce = diagram ? null : randomBytes(16).toString("base64");
+                const headers = responseHeadersFor(req, styleNonce);
                 try {
                     if (diagram) {
                         if (req.method !== "POST") {
@@ -290,9 +293,9 @@ export default function createModule(assets = productionAssets()) {
                         }
                         let body;
                         if (home) {
-                            body = documents.home();
+                            body = documents.home({ styleNonce });
                         } else if (callback) {
-                            body = documents.callback();
+                            body = documents.callback({ styleNonce });
                         } else if (searchPage) {
                             const params = new URL(rawUrl, "http://search.local").searchParams;
                             body = documents.search({
@@ -302,6 +305,7 @@ export default function createModule(assets = productionAssets()) {
                                 status: params.get("status") ?? undefined,
                                 kind: params.get("kind") ?? undefined,
                                 filterWorkspace: params.get("filterWorkspace") ?? undefined,
+                                styleNonce,
                             });
                         } else if (settingsSection !== null) {
                             const params = new URL(rawUrl, "http://settings.local").searchParams;
@@ -311,9 +315,10 @@ export default function createModule(assets = productionAssets()) {
                                 file: params.get("file") ?? undefined,
                                 openCreate: params.get("new") === "1",
                                 from: params.get("from"),
+                                styleNonce,
                             });
                         } else if (directory !== null) {
-                            body = documents.session(directory.workspace);
+                            body = documents.session(directory.workspace, { styleNonce });
                         } else {
                             throw new RequestError(404, "The requested page does not exist.");
                         }
@@ -342,7 +347,7 @@ export default function createModule(assets = productionAssets()) {
                     if (!(error instanceof RequestError)) throw error;
                     const body = diagram
                         ? Buffer.from(JSON.stringify(Problems.create("web", "diagram-request-rejected", error.status, error.message)))
-                        : documents.error(error.status, error.message);
+                        : documents.error(error.status, error.message, { styleNonce });
                     res.writeHead(error.status, {
                         ...headers,
                         "content-type": diagram ? "application/problem+json" : "text/html; charset=utf-8",

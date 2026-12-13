@@ -153,12 +153,16 @@ test("{§web-configuration} {§web-browser-security} PLURNK_ACP_URL stamps boot 
         const res = await fetch(`${base}${path}`);
         assert.equal(res.status, 200, path);
         assert.equal(res.headers.get("cache-control"), "no-store");
+        const csp = res.headers.get("content-security-policy") ?? "";
+        const nonceMatch = /style-src-elem 'self' 'nonce-([A-Za-z0-9+/]{22}==)'/u.exec(csp);
+        assert.ok(nonceMatch, `expected per-response style nonce in CSP: ${csp}`);
         assert.equal(
-            res.headers.get("content-security-policy"),
-            "default-src 'self'; script-src 'self'; connect-src 'self' https://acp.example:8443 wss://acp.example:8443 https://idp.example; img-src 'self' https://acp.example:8443 data: blob:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+            csp,
+            `default-src 'self'; script-src 'self'; style-src-elem 'self' 'nonce-${nonceMatch[1]}'; style-src-attr 'unsafe-inline'; connect-src 'self' https://acp.example:8443 wss://acp.example:8443 https://idp.example; img-src 'self' https://acp.example:8443 data: blob:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`,
         );
         const html = await res.text();
         assert.match(html, /<html\b[^>]*\bdata-acp-url="https:\/\/acp\.example:8443\/acp"/u);
+        assert.ok(html.includes(`data-style-nonce="${nonceMatch[1]}"`), "HTML shell carries matching data-style-nonce");
         assert.match(html, /\bdata-app-name="Plurnk"/u);
         assert.match(html, /\bdata-overview-sessions="42"/u);
         assert.match(html, /\bdata-overview-excerpt-chars="96"/u);
@@ -198,10 +202,13 @@ test("{§web-assets} {§web-directory-documents} exact public resources, pure st
     await once(server, "listening");
     const base = `http://127.0.0.1:${server.address().port}`;
 
+    const stripNonce = (/** @type {string} */ doc) => doc.replace(/ data-style-nonce="[A-Za-z0-9+/]{22}=="/u, "");
     const index = await fetch(`${base}/index.html`);
     assert.equal(index.status, 200, "{§web-index-documents} explicit root index is served");
     const indexBody = await index.text();
-    assert.equal(indexBody, await (await fetch(`${base}/`)).text());
+    const rootBody = await (await fetch(`${base}/`)).text();
+    assert.notEqual(indexBody, rootBody, "{§web-browser-security} each dynamic document response mints a fresh cryptographic style nonce");
+    assert.equal(stripNonce(indexBody), stripNonce(rootBody));
     const manifestResponse = await fetch(`${base}/manifest.webmanifest`);
     assert.equal(manifestResponse.status, 200, "{§web-installation} manifest is available on the module route");
 
@@ -232,9 +239,12 @@ test("{§web-assets} {§web-directory-documents} exact public resources, pure st
             assert.equal(res.headers.get("content-type"), "text/html; charset=utf-8");
             assert.equal(res.headers.get("cache-control"), "no-store");
             assert.equal(res.headers.get("referrer-policy"), "no-referrer");
+            const errCsp = res.headers.get("content-security-policy") ?? "";
+            const errNonce = /style-src-elem 'self' 'nonce-([A-Za-z0-9+/]{22}==)'/u.exec(errCsp);
+            assert.ok(errNonce, `expected per-response style nonce on error CSP: ${errCsp}`);
             assert.equal(
-                res.headers.get("content-security-policy"),
-                "default-src 'self'; script-src 'self'; connect-src 'self'; img-src 'self' data: blob:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+                errCsp,
+                `default-src 'self'; script-src 'self'; style-src-elem 'self' 'nonce-${errNonce[1]}'; style-src-attr 'unsafe-inline'; connect-src 'self'; img-src 'self' data: blob:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`,
                 "{§web-browser-security} default same-origin CSP locks down script-src and connect-src",
             );
             if (method === "HEAD") assert.equal(await res.text(), "");

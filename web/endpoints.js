@@ -179,6 +179,13 @@ export function notificationsUrl(suffix = "") {
 }
 
 /**
+ * {§web-browser-security} Per-response cryptographic CSP style nonce stamped on `<html>` (`data-style-nonce`), or `""`.
+ */
+export function styleNonce() {
+    return (rootDataset()?.styleNonce ?? "").trim();
+}
+
+/**
  * {§web-workspace-files} Full `http(s):` URL to `/acp/:workspaceId/files?path=<rel>[&download=1]` on the configured ACP endpoint.
  * @param {number} workspaceId
  * @param {string} path
@@ -189,6 +196,18 @@ export function workspaceFileUrl(workspaceId, path, { download = false } = {}) {
     const url = new URL(`${base}/${encodeURIComponent(String(workspaceId))}/files`);
     url.searchParams.set("path", path);
     if (download) url.searchParams.set("download", "1");
+    return url.href;
+}
+
+/**
+ * {§web-workspace-files} Full `http(s):` URL to `/acp/:workspaceId/files/live?path=<rel>` on the configured ACP endpoint.
+ * @param {number} workspaceId
+ * @param {string} path
+ */
+export function workspaceLiveFileUrl(workspaceId, path) {
+    const base = acpUrl().replace(/\/+$/u, "");
+    const url = new URL(`${base}/${encodeURIComponent(String(workspaceId))}/files/live`);
+    url.searchParams.set("path", path);
     return url.href;
 }
 

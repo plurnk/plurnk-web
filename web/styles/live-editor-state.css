@@ -1,0 +1,75 @@
+@layer state {
+    /* {§web-workspace-files} Lazy collaborative editor container and header presence pills. */
+    [data-file-editor]:not([hidden]) {
+        display: block;
+    }
+
+    ul[data-file-collaborators]:not([hidden]) {
+        display: inline-flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 0.3rem;
+        margin: 0;
+        padding: 0;
+        list-style: none;
+    }
+
+    li[data-collab-pill] {
+        --plurnk-collab-color: light-dark(#148800, #4eb31b);
+
+        display: inline-flex;
+        align-items: center;
+        gap: 0.32rem;
+        margin: 0;
+        padding: 0.12rem 0.5rem;
+        border: var(--otm-border-width) solid color-mix(in srgb, var(--plurnk-collab-color) 42%, transparent);
+        border-radius: 999px;
+        background-color: color-mix(in srgb, var(--plurnk-collab-color) 13%, var(--otm-card-background-color));
+        color: var(--otm-color);
+        font-size: 0.78rem;
+        font-weight: 600;
+        line-height: 1.3;
+        list-style: none;
+        white-space: nowrap;
+    }
+
+    li[data-collab-pill] > [data-collab-dot] {
+        display: inline-block;
+        inline-size: 0.48rem;
+        block-size: 0.48rem;
+        border-radius: 50%;
+        background-color: var(--plurnk-collab-color);
+    }
+
+    li[data-collab-pill][data-collab-slot="0"] {
+        --plurnk-collab-color: light-dark(#148800, #4eb31b);
+    }
+
+    li[data-collab-pill][data-collab-slot="1"] {
+        --plurnk-collab-color: light-dark(#2563eb, #60a5fa);
+    }
+
+    li[data-collab-pill][data-collab-slot="2"] {
+        --plurnk-collab-color: light-dark(#c2410c, #fb923c);
+    }
+
+    li[data-collab-pill][data-collab-slot="3"] {
+        --plurnk-collab-color: light-dark(#7c3aed, #a78bfa);
+    }
+
+    li[data-collab-pill][data-collab-slot="4"] {
+        --plurnk-collab-color: light-dark(#0f766e, #2dd4bf);
+    }
+
+    li[data-collab-pill][data-collab-slot="5"] {
+        --plurnk-collab-color: light-dark(#be185d, #f472b6);
+    }
+
+    li[data-collab-pill][data-collab-slot="6"] {
+        --plurnk-collab-color: light-dark(#b45309, #fbbf24);
+    }
+
+    li[data-collab-pill][data-collab-slot="7"] {
+        --plurnk-collab-color: light-dark(#4338ca, #818cf8);
+    }
+}
