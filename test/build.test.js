@@ -69,15 +69,17 @@ test("{§web-page-shell} compact header stays on one row and long workspace plac
                         wsSelect: wsSelect.getBoundingClientRect().toJSON(),
                         font: parseFloat(getComputedStyle(header).fontSize),
                         overflow: document.documentElement.scrollWidth > innerWidth,
-                        labelsVisible: [...header.querySelectorAll("[data-header-label]")].every((el) => getComputedStyle(el).display !== "none"),
+                        iconOnlyControls: [...header.querySelectorAll('[data-nav="search"], [data-nav="settings"], [data-action="sign-out"]')].every(
+                            (el) => (el.textContent ?? "").trim() === "" && Boolean(el.getAttribute("aria-label")),
+                        ),
                     };
                 });
                 for (const width of [500, 320, 768, 1024, 500]) {
                     await page.setViewportSize({ width, height: 700 });
-                    const { search, glyph, menu, wsSelect, header, overflow, font, labelsVisible } = await measure();
+                    const { search, glyph, menu, wsSelect, header, overflow, font, iconOnlyControls } = await measure();
                     assert.ok(glyph.width > 0 && glyph.height > 0, "far-left Search icon renders cleanly");
                     assert.equal(overflow, false);
-                    assert.equal(labelsVisible, width >= 1024, `${width}px collapses header button text labels below 1024px`);
+                    assert.equal(iconOnlyControls, true, `${width}px keeps header Search/Settings/Sign out icon-only with aria-label`);
                     assert.ok((await page.locator("header select[data-header-workspace-select] option:checked").textContent())?.includes(name));
                     assert.equal(await page.locator('#workspace-tabs a[aria-current="true"]').getAttribute("data-tab-session"), "session1");
                     assert.ok(wsSelect.y < search.bottom && wsSelect.bottom > search.y, "workspace select shares the far-left Search row");

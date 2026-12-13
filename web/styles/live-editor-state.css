@@ -1,9 +1,5 @@
 @layer state {
-    /* {§web-workspace-files} Lazy collaborative editor container and header presence pills. */
-    [data-file-editor]:not([hidden]) {
-        display: block;
-    }
-
+    /* {§web-workspace-files} Header collaborator presence pills for live Yjs rooms. */
     ul[data-file-collaborators]:not([hidden]) {
         display: inline-flex;
         flex-wrap: wrap;

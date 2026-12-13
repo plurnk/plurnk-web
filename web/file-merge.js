@@ -10,7 +10,7 @@ import { diff3Merge, diffComm } from "node-diff3";
  *   readonly mimetype: string,
  *   readonly editable: boolean,
  *   readonly writable: boolean,
- *   readonly origin: "git" | "members" | "create",
+ *   readonly rule: string,
  *   readonly mtimeMs: number,
  *   readonly revision: { readonly hash: string | null, readonly fingerprint: string },
  * }} WorkspaceFileEntry
@@ -58,6 +58,30 @@ import { diff3Merge, diffComm } from "node-diff3";
 
 const MARKDOWN_EXT_RE = /\.(?:md|markdown|mdown|mkd|mdx)$/iu;
 const PROSE_EXT_RE = /\.(?:md|markdown|mdown|mkd|mdx|txt|text|rst|adoc|org)$/iu;
+
+/**
+ * Strip one trailing line terminator (`\r\n` or `\n`) so editor buffers present logical lines
+ * without a phantom empty line at EOF while preserving POSIX `endofline` fidelity on disk.
+ * @param {string} raw
+ * @returns {{ readonly logical: string, readonly eol: "\r\n" | "\n" | "" }}
+ */
+export function splitTrailingEol(raw) {
+    if (raw.length === 0) return { logical: "", eol: "\n" };
+    if (raw.endsWith("\r\n")) return { logical: raw.slice(0, -2), eol: "\r\n" };
+    if (raw.endsWith("\n")) return { logical: raw.slice(0, -1), eol: "\n" };
+    return { logical: raw, eol: "" };
+}
+
+/**
+ * Re-attach the file's trailing line terminator when serializing non-empty logical text to disk.
+ * @param {string} logical
+ * @param {"\r\n" | "\n" | ""} eol
+ * @returns {string}
+ */
+export function joinTrailingEol(logical, eol) {
+    if (logical.length === 0) return "";
+    return logical + eol;
+}
 
 /**
  * Split UTF-8 text into line units preserving trailing newline presence and CRLF style.

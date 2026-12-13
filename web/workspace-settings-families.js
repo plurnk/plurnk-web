@@ -725,7 +725,7 @@ export function mountFamilyAndEnvSections(article, {
             if (operation === "remove" && family === "mcp") {
                 mcpController.clearSecretsTargetIfMatching(alias);
             }
-            await loadFamilySection(family);
+            await (family === "members" ? onRefreshSection("members") : loadFamilySection(family));
             const isRetry = submitter?.hasAttribute("data-family-retry") === true;
             const verbLabel = operation === "remove" ? "removed" : isRetry ? "retried" : `${operation}d`;
             return `${alias}  ${verbLabel}`;
@@ -791,11 +791,11 @@ export function mountFamilyAndEnvSections(article, {
             }
             void runMutation(async () => {
                 await invoke(`${scope}.${spec.family}.${spec.verb}`, built.payload);
-                await loadFamilySection(spec.family);
                 spec.clear(form);
                 if (spec.family === "personas") personaEffortSync.sync("", "");
                 if (spec.family === "members") membersPreview?.clear();
                 collapseEnclosingDisclosure(form);
+                await (spec.family === "members" ? onRefreshSection("members") : loadFamilySection(spec.family));
                 return `${built.label}  saved`;
             });
         });

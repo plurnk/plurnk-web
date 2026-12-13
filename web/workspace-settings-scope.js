@@ -128,7 +128,7 @@ export function populateScopeWorkspaceSelect(scopeBar, workspaces, { ctx, effect
     const choices = [
         {
             value: "",
-            label: hasBoundWs ? "▾" : "Workspace…",
+            label: hasBoundWs ? "" : "Workspace…",
             hidden: hasBoundWs,
             disabled: !hasBoundWs,
             rooted: false,
@@ -179,7 +179,7 @@ export function populateScopeSessionSelect(scopeBar, sessions, {
     const choices = [
         {
             value: "",
-            label: hasBoundSess ? "▾" : "Session…",
+            label: hasBoundSess ? "" : "Session…",
             hidden: hasBoundSess,
             disabled: !hasBoundSess,
         },

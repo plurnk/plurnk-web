@@ -205,7 +205,7 @@ test("{§web-workspace-files} {§web-browser-security} live Yjs + CodeMirror 6 c
                     }
                 });
 
-                await t.test("{§web-workspace-files} rooted Files browser starts collapsed at top level and supports per-folder upload/new, filter, 507 handling, move, untrack, delete confirmation, and button-styled download", async () => {
+                await t.test("{§web-workspace-files} rooted Files browser starts collapsed at top level and supports per-folder upload/new, filter, 507 handling, move, rule-link removal, delete confirmation, and button-styled download", async () => {
                     const { wsName, workspaceId, projectRoot } = await createCollabWorkspace(`${engine.name()}-tree`);
                     const context = await browser.newContext({ viewport: { width: 1280, height: 840 } });
                     context.setDefaultTimeout(10_000);
@@ -230,7 +230,8 @@ test("{§web-workspace-files} {§web-browser-security} live Yjs + CodeMirror 6 c
                         assert.ok(downloadHref?.includes(`/acp/${workspaceId}/files?path=assets%2Flogo.png&download=1`), `Unexpected download href: ${downloadHref}`);
                         const downloadBorder = await downloadLink.evaluate((el) => getComputedStyle(el).borderTopWidth);
                         assert.notEqual(downloadBorder, "0px", "Download anchor renders with uniform button border");
-                        assert.equal((await binaryRow.locator("button[data-file-untrack]").textContent())?.trim(), "Untrack");
+                        assert.equal((await binaryRow.locator("button[data-file-rule]").textContent())?.trim(), "git:**");
+                        assert.equal(await binaryRow.locator("[data-file-row-actions] > *").count(), 3);
 
                         // Contextual per-folder Upload writes real file to disk via daemon HTTP PUT and auto-expands docs/.
                         await docsDir.locator('button[data-dir-upload="docs"]').click();
@@ -298,12 +299,16 @@ test("{§web-workspace-files} {§web-browser-security} live Yjs + CodeMirror 6 c
                         await page.locator('li[data-file-row][data-file-path="docs/notes-renamed.txt"]').waitFor({ state: "visible" });
                         assert.equal(await readFile(join(projectRoot, "docs/notes-renamed.txt"), "utf8"), "Meeting notes\n");
 
-                        // Untrack removes from workspace membership while keeping file on disk
-                        await page.locator('li[data-file-row][data-file-path="docs/notes-renamed.txt"] button[data-file-untrack]').click();
+                        // Clicking governing rule pill opens Membership rules disclosure, highlights the rule, and removing it drops membership while keeping file on disk.
+                        const renamedRuleBtn = page.locator('li[data-file-row][data-file-path="docs/notes-renamed.txt"] button[data-file-rule]');
+                        assert.equal((await renamedRuleBtn.textContent())?.trim(), "docs/notes-renamed.txt");
+                        await renamedRuleBtn.click();
+                        const rulesDetails = page.locator("details[data-members-rules]");
+                        assert.equal(await rulesDetails.evaluate((el) => /** @type {HTMLDetailsElement} */ (el).open), true);
+                        const highlightedRuleRow = rulesDetails.locator('li[data-family-alias="docs/notes-renamed.txt"][data-rule-highlighted="true"]');
+                        await highlightedRuleRow.waitFor({ state: "visible" });
+                        await highlightedRuleRow.locator("button[data-family-remove]").click();
                         await page.locator('li[data-file-row][data-file-path="docs/notes-renamed.txt"]').waitFor({ state: "detached" });
-                        await page.waitForFunction(() =>
-                            /kept on disk/u.test(document.querySelector('[data-text="ws-settings-message"]')?.textContent ?? ""),
-                        );
                         assert.equal(await readFile(join(projectRoot, "docs/notes-renamed.txt"), "utf8"), "Meeting notes\n");
 
                         // Contextual per-folder New file prefills folder prefix, opens CodeMirror 6 editor -> save -> back to files.
@@ -319,9 +324,13 @@ test("{§web-workspace-files} {§web-browser-security} live Yjs + CodeMirror 6 c
                         await newForm.locator('button[type="submit"]').click();
                         await page.locator('[data-file-editor] [role="textbox"]').waitFor({ state: "visible" });
                         await page.waitForFunction(() => document.querySelector("[data-file-editor]")?.getAttribute("data-live-state") === "offline");
-                        await replaceEditorText(page, "# Draft\n");
+                        const surfaceYBeforeSave = (await page.locator("[data-file-editor-surface]").boundingBox())?.y ?? 0;
+                        await replaceEditorText(page, "# Draft");
                         await page.locator("button[data-file-save]").click();
                         await page.waitForFunction(() => document.querySelector("[data-file-sync-status]")?.textContent === "Saved.");
+                        const surfaceYAfterSave = (await page.locator("[data-file-editor-surface]").boundingBox())?.y ?? 0;
+                        assert.equal(Math.abs(surfaceYAfterSave - surfaceYBeforeSave), 0, "Inline sync status produces 0px vertical layout jump");
+                        assert.equal(await readFile(join(projectRoot, "draft.md"), "utf8"), "# Draft\n");
 
                         // Typing while an in-flight HTTP save is held at the network boundary preserves subsequent keystrokes and keeps the dirty badge lit.
                         const writeHoldStarted = Promise.withResolvers();
@@ -337,17 +346,18 @@ test("{§web-workspace-files} {§web-browser-security} live Yjs + CodeMirror 6 c
                             }
                             await route.continue();
                         });
-                        await replaceEditorText(page, "# Draft v2\n");
+                        await replaceEditorText(page, "# Draft v2");
                         await page.locator("button[data-file-save]").click();
                         await writeHoldStarted.promise;
-                        await replaceEditorText(page, "# Draft v2\nTyped mid-save\n");
+                        await replaceEditorText(page, "# Draft v2\nTyped mid-save");
                         releaseWriteHold.resolve(undefined);
                         await page.waitForFunction(() => document.querySelector("button[data-file-save]")?.hasAttribute("disabled") === false);
                         await page.unroute("**/acp", { behavior: "ignoreErrors" });
-                        assert.equal(await readEditorText(page), "# Draft v2\nTyped mid-save\n");
+                        assert.equal(await readEditorText(page), "# Draft v2\nTyped mid-save");
                         assert.equal(await page.locator("[data-file-dirty-badge]").isVisible(), true, "mid-save edits keep buffer dirty");
                         await page.locator("button[data-file-save]").click();
                         await page.waitForFunction(() => document.querySelector("[data-file-sync-status]")?.textContent === "Saved.");
+                        assert.equal(await readFile(join(projectRoot, "draft.md"), "utf8"), "# Draft v2\nTyped mid-save\n");
                         await page.locator("button[data-file-back]").click();
                         await page.locator('li[data-file-row][data-file-path="draft.md"]').waitFor({ state: "visible" });
                         await page.waitForFunction(() => document.querySelector('[data-settings-panel="members"]')?.getAttribute("data-files-refreshing") !== "true");
@@ -380,19 +390,20 @@ test("{§web-workspace-files} {§web-browser-security} live Yjs + CodeMirror 6 c
                     const checkB = browserDiagnostics(ctxB);
                     try {
                         const pageA = await ctxA.newPage();
-                        const pageB = await ctxB.newPage();
-                        await Promise.all([pageA.goto(targetUrl), pageB.goto(targetUrl)]);
+                        await pageA.goto(targetUrl);
                         const boxA = pageA.locator('[data-file-editor] [role="textbox"]');
-                        const boxB = pageB.locator('[data-file-editor] [role="textbox"]');
-                        await Promise.all([
-                            boxA.waitFor({ state: "visible" }),
-                            boxB.waitFor({ state: "visible" }),
-                        ]);
-                        await Promise.all([
-                            pageA.waitForFunction(() => document.querySelector("[data-file-editor]")?.getAttribute("data-live-state") === "live"),
-                            pageB.waitForFunction(() => document.querySelector("[data-file-editor]")?.getAttribute("data-live-state") === "live"),
-                        ]);
+                        await boxA.waitFor({ state: "visible" });
+                        await pageA.waitForFunction(() => document.querySelector("[data-file-editor]")?.getAttribute("data-live-state") === "live");
                         assert.equal(await pageA.locator("[data-file-live-badge]").isVisible(), true);
+                        assert.equal(await pageA.locator("button[data-file-save]").isVisible(), false, "Live editor hides manual Save button");
+                        assert.equal(await pageA.locator("ul[data-file-collaborators] li[data-collab-pill]").count(), 0, "Zero phantom collaborator pill when solo");
+                        assert.equal(await pageA.locator("[data-file-editor] .cm-line").count(), 5, "POSIX endofline framing renders 5 logical lines without trailing blank line");
+
+                        const pageB = await ctxB.newPage();
+                        await pageB.goto(targetUrl);
+                        const boxB = pageB.locator('[data-file-editor] [role="textbox"]');
+                        await boxB.waitFor({ state: "visible" });
+                        await pageB.waitForFunction(() => document.querySelector("[data-file-editor]")?.getAttribute("data-live-state") === "live");
                         assert.equal(await pageB.locator("[data-file-live-badge]").isVisible(), true);
 
                         // Both peers see each other's Awareness collaborator pills and remote Yjs carets without clicking Save.
@@ -407,6 +418,7 @@ test("{§web-workspace-files} {§web-browser-security} live Yjs + CodeMirror 6 c
                         // Tab B types at the end of the document -> streams live into Tab A before disk flush or Save.
                         await boxB.click();
                         await pageB.keyboard.press("Control+End");
+                        await pageB.keyboard.press("Enter");
                         await pageB.keyboard.type("Article 3: Live from Tab B.");
                         await waitForEditorSnippets(pageA, ["Article 3: Live from Tab B."]);
 
@@ -480,7 +492,7 @@ test("{§web-workspace-files} {§web-browser-security} live Yjs + CodeMirror 6 c
                         assert.equal(await tabB.locator("[data-file-dirty-badge]").isVisible(), true);
 
                         await replaceEditorText(tabA, initialText.replace("# Association Bylaws", "# Rockford Association Bylaws"));
-                        await tabA.locator("button[data-file-save]").click();
+                        await tabA.keyboard.press("Control+s");
                         await tabA.waitForFunction(() => document.querySelector("[data-file-sync-status]")?.textContent === "Saved.");
 
                         await waitForEditorSnippets(tabB, ["# Rockford Association Bylaws", "**seven**"]);
@@ -493,7 +505,7 @@ test("{§web-workspace-files} {§web-browser-security} live Yjs + CodeMirror 6 c
                         // Overlapping conflict in offline Tab B against real model edit -> 4-action conflict banner.
                         const synced = await readEditorText(tabB);
                         await replaceEditorText(tabB, synced.replace("**seven**", "**nine**"));
-                        await runRealModelFileEdit(offlineWs, offlineRoot, "docs/bylaws.md", synced.replace("**seven**", "**eleven**"));
+                        await runRealModelFileEdit(offlineWs, offlineRoot, "docs/bylaws.md", `${synced.replace("**seven**", "**eleven**")}\n`);
 
                         const banner = tabB.locator("aside[data-file-conflict-banner]");
                         await banner.waitFor({ state: "visible" });
@@ -512,7 +524,7 @@ test("{§web-workspace-files} {§web-browser-security} live Yjs + CodeMirror 6 c
 
                         // Real 412 race on Save -> Keep mine & save -> Discard mine & load latest.
                         await replaceEditorText(tabB, synced.replace("**seven**", "**ten**"));
-                        await writeFile(join(offlineRoot, "docs/bylaws.md"), synced.replace("**seven**", "**twelve**"), "utf8");
+                        await writeFile(join(offlineRoot, "docs/bylaws.md"), `${synced.replace("**seven**", "**twelve**")}\n`, "utf8");
                         await tabB.locator("button[data-file-save]").click();
                         await banner.waitFor({ state: "visible" });
 
@@ -522,7 +534,7 @@ test("{§web-workspace-files} {§web-browser-security} live Yjs + CodeMirror 6 c
 
                         const afterKeep = await readEditorText(tabB);
                         await replaceEditorText(tabB, afterKeep.replace("**ten**", "**draft-discarded**"));
-                        await runRealModelFileEdit(offlineWs, offlineRoot, "docs/bylaws.md", afterKeep.replace("**ten**", "**fifteen**"));
+                        await runRealModelFileEdit(offlineWs, offlineRoot, "docs/bylaws.md", `${afterKeep.replace("**ten**", "**fifteen**")}\n`);
                         await banner.waitFor({ state: "visible" });
                         await banner.locator('button[data-conflict-action="load-latest"]').click();
                         await banner.waitFor({ state: "hidden" });
@@ -555,6 +567,7 @@ test("{§web-workspace-files} {§web-browser-security} live Yjs + CodeMirror 6 c
 
                         // Typing directly into the resting editor wakes a fresh live room epoch and flushes the edit without losing a single character!
                         await page.keyboard.press("Control+End");
+                        await page.keyboard.press("Enter");
                         await page.keyboard.type("Article 4: Woke seamlessly from idle rest.");
                         await page.waitForFunction(() => document.querySelector("[data-file-editor]")?.getAttribute("data-live-state") === "live");
                         await page.waitForFunction(() => document.querySelector("[data-file-sync-status]")?.textContent === "Saved.");
@@ -624,7 +637,17 @@ test("{§web-workspace-files} {§web-browser-security} live Yjs + CodeMirror 6 c
                         await page.waitForURL((u) => new URL(u).pathname === "/settings/members" && new URL(u).searchParams.get("file") === "docs/bylaws.md");
                         await page.locator('#workspace-settings [data-file-editor] [role="textbox"]').waitFor({ state: "visible" });
                         await page.waitForFunction(() => document.querySelector("#workspace-settings [data-file-editor]")?.getAttribute("data-live-state") === "live");
-                        assert.equal(await page.locator('#workspace-settings button[data-editor-mode-btn="split"]').isVisible(), true);
+                        const previewToggle = page.locator("#workspace-settings button[data-editor-preview-toggle]");
+                        assert.equal(await previewToggle.isVisible(), true);
+                        assert.equal(await previewToggle.getAttribute("aria-pressed"), "true");
+                        assert.equal(await page.locator("#workspace-settings [data-file-editor-surface]").getAttribute("data-editor-mode"), "split");
+                        assert.equal(await page.locator("#workspace-settings article[data-file-preview]").isVisible(), true);
+                        await previewToggle.click();
+                        assert.equal(await previewToggle.getAttribute("aria-pressed"), "false");
+                        assert.equal(await page.locator("#workspace-settings [data-file-editor-surface]").getAttribute("data-editor-mode"), "edit");
+                        assert.equal(await page.locator("#workspace-settings article[data-file-preview]").isVisible(), false);
+                        await previewToggle.click();
+                        assert.equal(await previewToggle.getAttribute("aria-pressed"), "true");
                         assert.equal(await page.locator("#workspace-settings [data-file-editor-surface]").getAttribute("data-editor-mode"), "split");
                         assert.equal(await page.locator("#workspace-settings article[data-file-preview]").isVisible(), true);
 

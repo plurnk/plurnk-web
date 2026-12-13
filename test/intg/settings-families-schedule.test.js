@@ -476,6 +476,7 @@ test("{§web-workspace-settings} MCP registry, multi-key secrets, Skills Git dis
                         const membersPanel = settingsArticle.locator('[data-settings-panel="members"]');
                         assert.equal(await membersPanel.locator("[data-files-browser]").isVisible(), true);
                         await membersPanel.locator("details[data-members-rules] > summary").click();
+                        const initialMemberCount = await membersPanel.locator("[data-family-rows] > li").count();
                         const membersDisclosure = membersPanel.locator('details[data-family-disclosure="members"]');
                         assert.equal(await membersDisclosure.locator("[data-family-discover-form]").count(), 0);
                         await membersDisclosure.locator("> summary").click();
@@ -484,16 +485,25 @@ test("{§web-workspace-settings} MCP registry, multi-key secrets, Skills Git dis
                         await page.waitForFunction(() => (document.querySelector('#workspace-settings [data-text="members-preview-summary"]')?.textContent ?? "").includes("12 matches"));
                         assert.equal(await membersDisclosure.locator("[data-members-preview-list] li").count(), 10);
                         await membersDisclosure.getByRole("button", { name: "Add rules", exact: true }).click();
-                        await page.waitForFunction(() => document.querySelectorAll('#workspace-settings [data-settings-panel="members"] [data-family-rows] > li').length === 1);
+                        await page.waitForFunction((expected) =>
+                            document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null
+                            && document.querySelectorAll('#workspace-settings [data-settings-panel="members"] [data-family-rows] > li').length === expected,
+                        initialMemberCount + 1);
                         assert.equal(await membersDisclosure.evaluate((el) => /** @type {HTMLDetailsElement} */ (el).open), false);
                         await membersDisclosure.locator("> summary").click();
                         await membersFilesInput.fill("!docs/drafts/**");
                         await membersDisclosure.getByRole("button", { name: "Add rules", exact: true }).click();
-                        await page.waitForFunction(() => document.querySelectorAll('#workspace-settings [data-settings-panel="members"] [data-family-rows] > li').length === 2);
-                        const firstMemberRow = membersPanel.locator("[data-family-rows] > li").first();
-                        await firstMemberRow.locator("details[data-entity-disclosure] > summary").click();
-                        await firstMemberRow.getByRole("button", { name: "Remove", exact: true }).click();
-                        await page.waitForFunction(() => document.querySelectorAll('#workspace-settings [data-settings-panel="members"] [data-family-rows] > li').length === 1);
+                        await page.waitForFunction((expected) =>
+                            document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null
+                            && document.querySelectorAll('#workspace-settings [data-settings-panel="members"] [data-family-rows] > li').length === expected,
+                        initialMemberCount + 2);
+                        const draftsExcludeRow = membersPanel.locator('li[data-family-alias="!docs/drafts/**"]');
+                        await draftsExcludeRow.locator("details[data-entity-disclosure] > summary").click();
+                        await draftsExcludeRow.getByRole("button", { name: "Remove", exact: true }).click();
+                        await page.waitForFunction((expected) =>
+                            document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null
+                            && document.querySelectorAll('#workspace-settings [data-settings-panel="members"] [data-family-rows] > li').length === expected,
+                        initialMemberCount + 1);
 
                         // 4. Schedule & Macro Control Panel (/settings/schedule): button height parity, cron Preview, prompt schedule + Edit round-trip, multi-step "once" Macro against real plurnk + svc-git schemas, Run now + Reopen!
                         await settingsArticle.getByRole("link", { name: "Schedule", exact: true }).click();
