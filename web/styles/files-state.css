@@ -407,21 +407,11 @@
         min-inline-size: 0;
     }
 
-    textarea[data-file-editor] {
+    [data-file-editor] {
         inline-size: 100%;
+        min-inline-size: 0;
         min-block-size: min(72dvh, 48rem);
         margin: 0;
-        padding: calc(var(--otm-spacing) * 0.75);
-        line-height: 1.55;
-        resize: vertical;
-        tab-size: 4;
-    }
-
-    [data-file-editor-surface][data-editor-kind="code"] > textarea[data-file-editor] {
-        font-family: var(--otm-font-family-monospace);
-        font-size: 0.875rem;
-        white-space: pre;
-        overflow-wrap: normal;
     }
 
     article[data-file-preview] {
@@ -439,7 +429,7 @@
         display: none;
     }
 
-    [data-file-editor-surface][data-editor-mode="preview"] > textarea[data-file-editor] {
+    [data-file-editor-surface][data-editor-mode="preview"] > [data-file-editor] {
         display: none;
     }
 

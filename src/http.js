@@ -217,13 +217,15 @@ export function resolveIssuerOrigin(face, req) {
 }
 
 /**
- * {§web-browser-security} Compose the strict `Content-Security-Policy` header (`script-src 'self'`), expanding
- * `connect-src` and `img-src` only for an explicitly configured external `PLURNK_ACP_URL` or OIDC issuer/token origin.
+ * {§web-browser-security} Compose the strict `Content-Security-Policy` header (`script-src 'self'`), stamping an
+ * optional per-response cryptographic `styleNonce` onto `style-src-elem` while allowing `style-src-attr` geometry
+ * attributes and expanding `connect-src` / `img-src` only for configured external ACP or OIDC origins.
  * @param {{
  *   readonly acpHttpOrigin?: string | null,
  *   readonly acpWsOrigin?: string | null,
  *   readonly issuerOrigin?: string | null,
  *   readonly extraConnectOrigins?: readonly string[],
+ *   readonly styleNonce?: string | null,
  * }} [options]
  */
 export function contentSecurityPolicy({
@@ -231,6 +233,7 @@ export function contentSecurityPolicy({
     acpWsOrigin = null,
     issuerOrigin = null,
     extraConnectOrigins = [],
+    styleNonce = null,
 } = {}) {
     /** @type {string[]} */
     const connectSources = ["'self'"];
@@ -245,9 +248,14 @@ export function contentSecurityPolicy({
         "data:",
         "blob:",
     ];
+    const styleElemSources = typeof styleNonce === "string" && styleNonce !== ""
+        ? `'self' 'nonce-${styleNonce}'`
+        : "'self'";
     return [
         "default-src 'self'",
         "script-src 'self'",
+        `style-src-elem ${styleElemSources}`,
+        "style-src-attr 'unsafe-inline'",
         `connect-src ${connectSources.join(" ")}`,
         `img-src ${imgSources.join(" ")}`,
         "object-src 'none'",
@@ -259,7 +267,7 @@ export function contentSecurityPolicy({
 
 /**
  * {§web-directory-documents} {§web-browser-security} Dynamic shell and service replies carry `Cache-Control: no-store` and strict security headers.
- * @param {{ readonly acpHttpOrigin?: string | null, readonly acpWsOrigin?: string | null, readonly issuerOrigin?: string | null }} [options]
+ * @param {{ readonly acpHttpOrigin?: string | null, readonly acpWsOrigin?: string | null, readonly issuerOrigin?: string | null, readonly styleNonce?: string | null }} [options]
  */
 export function privateHeadersFor(options = {}) {
     return {

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 // {§web-index-documents} The same external cases exercise production, dev and preview.
 export default async function verifyDirectories(base) {
     // Compare one representation, not Vite preview's optional GET compression.
+    const stripStyleNonce = (/** @type {string} */ doc) => doc.replace(/ data-style-nonce="[A-Za-z0-9+/]{22}=="/u, "");
     const headers = { "accept-encoding": "identity" };
     for (const [folder, heading] of [["/", "Plurnk"], ["/nested/", "Nested document"]]) {
         let document;
@@ -12,8 +13,9 @@ export default async function verifyDirectories(base) {
             assert.match(get.headers.get("content-type"), /^text\/html/u);
             const body = await get.text();
             assert.ok(body.includes(heading), `${path} selects its own document`);
-            document ??= body;
-            assert.equal(body, document, `${path} serves the same document bytes`);
+            const normalized = stripStyleNonce(body);
+            document ??= normalized;
+            assert.equal(normalized, document, `${path} serves the same document bytes`);
             const head = await fetch(new URL(path, base), { headers, method: "HEAD", redirect: "manual" });
             assert.equal(head.status, 200, `HEAD ${path}`);
             assert.equal(head.headers.get("content-type"), get.headers.get("content-type"));

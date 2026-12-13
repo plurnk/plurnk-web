@@ -48,9 +48,78 @@ async function seedCollabProjectRepo(projectRoot) {
     await run("git", ["commit", "-q", "--no-verify", "-m", "chore: seed"], { cwd: projectRoot });
 }
 
-test("{§web-workspace-files} collaborative project files, 3-way merge, full-width Split preview, and Settings navigation on the daemon across engines", { timeout: 240_000 }, async (t) => {
+/**
+ * Read the plain-text document from the mounted CodeMirror 6 editor (stripping remote Yjs caret widgets).
+ * @param {import("playwright").Page} page
+ */
+async function readEditorText(page) {
+    return await page.evaluate(() => {
+        const lines = [...document.querySelectorAll("[data-file-editor] .cm-line")];
+        return lines.map((line) => {
+            const clone = line.cloneNode(true);
+            if (clone instanceof Element) {
+                for (const widget of clone.querySelectorAll(".cm-ySelectionCaret")) {
+                    widget.remove();
+                }
+            }
+            return clone.textContent ?? "";
+        }).join("\n");
+    });
+}
+
+/**
+ * Wait until the mounted CodeMirror 6 editor contains every substring in `snippets`.
+ * @param {import("playwright").Page} page
+ * @param {readonly string[]} snippets
+ */
+async function waitForEditorSnippets(page, snippets) {
+    await page.waitForFunction((expected) => {
+        const lines = [...document.querySelectorAll("[data-file-editor] .cm-line")];
+        if (lines.length === 0) return false;
+        const text = lines.map((line) => {
+            const clone = line.cloneNode(true);
+            if (clone instanceof Element) {
+                for (const widget of clone.querySelectorAll(".cm-ySelectionCaret")) {
+                    widget.remove();
+                }
+            }
+            return clone.textContent ?? "";
+        }).join("\n");
+        return expected.every((s) => text.includes(s));
+    }, [...snippets]);
+}
+
+/**
+ * Replace the text inside the mounted CodeMirror 6 editor via native Select-All + Paste.
+ * @param {import("playwright").Page} page
+ * @param {string} nextText
+ */
+async function replaceEditorText(page, nextText) {
+    const textbox = page.locator('[data-file-editor] [role="textbox"]').first();
+    await textbox.waitFor({ state: "visible" });
+    await textbox.click();
+    await page.keyboard.press("Control+a");
+    await page.keyboard.press("Backspace");
+    if (nextText.length > 0) {
+        const lines = nextText.split("\n");
+        for (let i = 0; i < lines.length; i += 1) {
+            if (lines[i].length > 0) {
+                await page.keyboard.insertText(lines[i]);
+            }
+            if (i < lines.length - 1) {
+                await page.keyboard.press("Enter");
+            }
+        }
+    }
+}
+
+test("{§web-workspace-files} {§web-browser-security} live Yjs + CodeMirror 6 collaborative editing, gentle idle room resting, offline 3-way merge, Split preview, and Settings navigation across engines", { timeout: 300_000 }, async (t) => {
     const { withDaemon } = await getDaemonHarness();
     const { model, base } = await acquireSharedDaemon(withDaemon, false);
+    const shortIdleDaemon = await acquireSharedDaemon(withDaemon, false, {
+        PLURNK_SERVICE_FILE_ROOM_FLUSH_MS: "120",
+        PLURNK_SERVICE_FILE_ROOM_IDLE_MS: "450",
+    });
     const sandboxRoot = await mkdtemp(join(tmpdir(), "plurnk-web-collab-"));
     t.after(() => rm(sandboxRoot, { recursive: true, force: true }));
 
@@ -67,14 +136,15 @@ test("{§web-workspace-files} collaborative project files, 3-way merge, full-wid
     let editSeq = 0;
 
     /**
-     * Create a fresh rooted workspace on the real daemon backed by a real Git repository on disk.
+     * Create a fresh rooted workspace on `targetBase` backed by a real Git repository on disk.
      * @param {string} label
+     * @param {string} [targetBase]
      */
-    const createCollabWorkspace = async (label) => {
+    const createCollabWorkspace = async (label, targetBase = base) => {
         const wsName = `collab-${label}-${crypto.randomUUID().slice(0, 8)}`;
         const projectRoot = join(sandboxRoot, wsName);
         await seedCollabProjectRepo(projectRoot);
-        const creator = createDaemonTestAgent({ url: new URL("/acp", base).href });
+        const creator = createDaemonTestAgent({ url: new URL("/acp", targetBase).href });
         const created = await creator.send({
             action: { kind: "workspace.create", name: wsName, projectRoot },
         });
@@ -236,19 +306,24 @@ test("{§web-workspace-files} collaborative project files, 3-way merge, full-wid
                         );
                         assert.equal(await readFile(join(projectRoot, "docs/notes-renamed.txt"), "utf8"), "Meeting notes\n");
 
-                        // Contextual per-folder New file prefills folder prefix, opens editor -> save -> back to files
+                        // Contextual per-folder New file prefills folder prefix, opens CodeMirror 6 editor -> save -> back to files.
+                        // Force offline HTTP-save fallback for draft.md so we also verify held HTTP workspace.files.write dirty-badge retention.
+                        await page.routeWebSocket("**/files/live*", (ws) => {
+                            ws.close({ code: 1000, reason: "test-http-save-race" });
+                        });
                         await docsDir.locator('button[data-dir-new="docs"]').click();
                         const newForm = page.locator("form[data-files-new-form]");
                         await newForm.waitFor({ state: "visible" });
                         assert.equal(await newForm.locator('input[name="path"]').inputValue(), "docs/");
                         await newForm.locator('input[name="path"]').fill("draft.md");
                         await newForm.locator('button[type="submit"]').click();
-                        await page.locator("textarea[data-file-editor]").waitFor({ state: "visible" });
-                        await page.locator("textarea[data-file-editor]").fill("# Draft\n");
+                        await page.locator('[data-file-editor] [role="textbox"]').waitFor({ state: "visible" });
+                        await page.waitForFunction(() => document.querySelector("[data-file-editor]")?.getAttribute("data-live-state") === "offline");
+                        await replaceEditorText(page, "# Draft\n");
                         await page.locator("button[data-file-save]").click();
                         await page.waitForFunction(() => document.querySelector("[data-file-sync-status]")?.textContent === "Saved.");
 
-                        // Typing while an in-flight real save is held at the network boundary preserves subsequent keystrokes and keeps the dirty badge lit.
+                        // Typing while an in-flight HTTP save is held at the network boundary preserves subsequent keystrokes and keeps the dirty badge lit.
                         const writeHoldStarted = Promise.withResolvers();
                         const releaseWriteHold = Promise.withResolvers();
                         let heldWriteOnce = false;
@@ -262,14 +337,14 @@ test("{§web-workspace-files} collaborative project files, 3-way merge, full-wid
                             }
                             await route.continue();
                         });
-                        await page.locator("textarea[data-file-editor]").fill("# Draft v2\n");
+                        await replaceEditorText(page, "# Draft v2\n");
                         await page.locator("button[data-file-save]").click();
                         await writeHoldStarted.promise;
-                        await page.locator("textarea[data-file-editor]").fill("# Draft v2\nTyped mid-save\n");
+                        await replaceEditorText(page, "# Draft v2\nTyped mid-save\n");
                         releaseWriteHold.resolve(undefined);
                         await page.waitForFunction(() => document.querySelector("button[data-file-save]")?.hasAttribute("disabled") === false);
                         await page.unroute("**/acp", { behavior: "ignoreErrors" });
-                        assert.equal(await page.locator("textarea[data-file-editor]").inputValue(), "# Draft v2\nTyped mid-save\n");
+                        assert.equal(await readEditorText(page), "# Draft v2\nTyped mid-save\n");
                         assert.equal(await page.locator("[data-file-dirty-badge]").isVisible(), true, "mid-save edits keep buffer dirty");
                         await page.locator("button[data-file-save]").click();
                         await page.waitForFunction(() => document.querySelector("[data-file-sync-status]")?.textContent === "Saved.");
@@ -292,68 +367,133 @@ test("{§web-workspace-files} collaborative project files, 3-way merge, full-wid
                     }
                 });
 
-                await t.test("{§web-workspace-files} multi-tab collaborative editing merges non-overlapping edits from humans and model cleanly and surfaces non-destructive 4-action conflict banner", async () => {
-                    const { wsName, projectRoot } = await createCollabWorkspace(`${engine.name()}-merge`);
-                    const context = await browser.newContext({ viewport: { width: 1280, height: 840 } });
-                    context.setDefaultTimeout(10_000);
-                    const checkBrowser = browserDiagnostics(context);
-                    const tabA = await context.newPage();
-                    const tabB = await context.newPage();
-                    try {
-                        const targetUrl = `${base}settings/members?workspace=${encodeURIComponent(wsName)}&file=docs%2Fbylaws.md`;
-                        await Promise.all([tabA.goto(targetUrl), tabB.goto(targetUrl)]);
-                        const editorA = tabA.locator("textarea[data-file-editor]");
-                        const editorB = tabB.locator("textarea[data-file-editor]");
-                        await Promise.all([
-                            editorA.waitFor({ state: "visible" }),
-                            editorB.waitFor({ state: "visible" }),
-                        ]);
+                await t.test("{§web-workspace-files} {§web-browser-security} real-time Yjs multiplayer co-editing, collaborator pills & carets, per-user Undo, live model edit projection, and offline 4-action conflict banner", async () => {
+                    const { wsName, projectRoot } = await createCollabWorkspace(`${engine.name()}-live-yjs`);
+                    const targetUrl = `${base}settings/members?workspace=${encodeURIComponent(wsName)}&file=docs%2Fbylaws.md`;
 
-                        // Tab B edits Article 2 (line 5) locally and stays unsaved.
-                        const initialText = await editorB.inputValue();
-                        const bDraft = initialText.replace("**five**", "**seven**");
-                        await editorB.fill(bDraft);
+                    // 1. Live Yjs multiplayer room across two independent browser contexts (Tab A + Tab B + real daemon model turn).
+                    const ctxA = await browser.newContext({ viewport: { width: 1280, height: 840 } });
+                    const ctxB = await browser.newContext({ viewport: { width: 1280, height: 840 } });
+                    ctxA.setDefaultTimeout(12_000);
+                    ctxB.setDefaultTimeout(12_000);
+                    const checkA = browserDiagnostics(ctxA);
+                    const checkB = browserDiagnostics(ctxB);
+                    try {
+                        const pageA = await ctxA.newPage();
+                        const pageB = await ctxB.newPage();
+                        await Promise.all([pageA.goto(targetUrl), pageB.goto(targetUrl)]);
+                        const boxA = pageA.locator('[data-file-editor] [role="textbox"]');
+                        const boxB = pageB.locator('[data-file-editor] [role="textbox"]');
+                        await Promise.all([
+                            boxA.waitFor({ state: "visible" }),
+                            boxB.waitFor({ state: "visible" }),
+                        ]);
+                        await Promise.all([
+                            pageA.waitForFunction(() => document.querySelector("[data-file-editor]")?.getAttribute("data-live-state") === "live"),
+                            pageB.waitForFunction(() => document.querySelector("[data-file-editor]")?.getAttribute("data-live-state") === "live"),
+                        ]);
+                        assert.equal(await pageA.locator("[data-file-live-badge]").isVisible(), true);
+                        assert.equal(await pageB.locator("[data-file-live-badge]").isVisible(), true);
+
+                        // Both peers see each other's Awareness collaborator pills and remote Yjs carets without clicking Save.
+                        await boxA.click();
+                        await boxB.click();
+                        await Promise.all([
+                            pageA.locator("ul[data-file-collaborators] li[data-collab-pill]").first().waitFor({ state: "visible" }),
+                            pageB.locator("ul[data-file-collaborators] li[data-collab-pill]").first().waitFor({ state: "visible" }),
+                        ]);
+                        await pageA.locator("[data-file-editor] .cm-ySelectionCaret").first().waitFor({ state: "attached" });
+
+                        // Tab B types at the end of the document -> streams live into Tab A before disk flush or Save.
+                        await boxB.click();
+                        await pageB.keyboard.press("Control+End");
+                        await pageB.keyboard.type("Article 3: Live from Tab B.");
+                        await waitForEditorSnippets(pageA, ["Article 3: Live from Tab B."]);
+
+                        // Tab A types at the very beginning -> streams live into Tab B while keeping Tab B's Article 3 intact.
+                        await boxA.click();
+                        await pageA.keyboard.press("Control+Home");
+                        await pageA.keyboard.type("DRAFT — ");
+                        await waitForEditorSnippets(pageB, ["DRAFT — # Association Bylaws", "Article 3: Live from Tab B."]);
+
+                        // Per-user Y.UndoManager: Ctrl+Z in Tab A undoes ONLY Tab A's "DRAFT — " edit, leaving Tab B's Article 3 untouched!
+                        await pageA.keyboard.press("Control+z");
+                        await pageB.waitForFunction(() => {
+                            const text = [...document.querySelectorAll("[data-file-editor] .cm-line")].map((l) => l.textContent ?? "").join("\n");
+                            return !text.includes("DRAFT — ") && text.includes("Article 3: Live from Tab B.");
+                        });
+                        // Redo in Tab A restores "DRAFT — " across both tabs.
+                        await pageA.keyboard.press("Control+y");
+                        await waitForEditorSnippets(pageB, ["DRAFT — # Association Bylaws", "Article 3: Live from Tab B."]);
+
+                        // Flush to disk via Ctrl+S and verify disk file has both collaborators' merged live edits.
+                        await pageA.keyboard.press("Control+s");
+                        await pageA.waitForFunction(() => document.querySelector("[data-file-sync-status]")?.textContent === "Saved.");
+                        const flushedOnDisk = await readFile(join(projectRoot, "docs/bylaws.md"), "utf8");
+                        assert.ok(
+                            flushedOnDisk.includes("DRAFT — # Association Bylaws") && flushedOnDisk.includes("Article 3: Live from Tab B."),
+                            `Expected merged Yjs content on disk, got: ${flushedOnDisk}`,
+                        );
+
+                        // Real daemon model turn (`plurnk.edit`) updates Article 1 on disk -> projects live into BOTH open Y.Doc tabs without conflict banner!
+                        await runRealModelFileEdit(
+                            wsName,
+                            projectRoot,
+                            "docs/bylaws.md",
+                            flushedOnDisk.replace("quarterly", "monthly"),
+                        );
+                        await Promise.all([
+                            waitForEditorSnippets(pageA, ["monthly", "DRAFT — # Association Bylaws", "Article 3: Live from Tab B."]),
+                            waitForEditorSnippets(pageB, ["monthly", "DRAFT — # Association Bylaws", "Article 3: Live from Tab B."]),
+                        ]);
+                        assert.equal(await pageA.locator("aside[data-file-conflict-banner]").isVisible(), false);
+                        assert.equal(await pageB.locator("aside[data-file-conflict-banner]").isVisible(), false);
+                        assert.match(await pageA.locator("[data-file-sync-status]").textContent() ?? "", /Updated by the model/u);
+
+                        checkA();
+                        checkB();
+                    } finally {
+                        await Promise.all([ctxA.close(), ctxB.close()]);
+                    }
+
+                    // 2. Offline WebSocket fallback exercises linearized 3-way `node-diff3` merge and all 4 conflict-banner actions.
+                    const { wsName: offlineWs, projectRoot: offlineRoot } = await createCollabWorkspace(`${engine.name()}-offline-merge`);
+                    const offlineContext = await browser.newContext({ viewport: { width: 1280, height: 840 } });
+                    offlineContext.setDefaultTimeout(10_000);
+                    const checkOffline = browserDiagnostics(offlineContext);
+                    const tabA = await offlineContext.newPage();
+                    const tabB = await offlineContext.newPage();
+                    try {
+                        await tabB.routeWebSocket("**/files/live*", (ws) => {
+                            ws.close({ code: 1000, reason: "test-offline-merge" });
+                        });
+                        const offlineUrl = `${base}settings/members?workspace=${encodeURIComponent(offlineWs)}&file=docs%2Fbylaws.md`;
+                        await Promise.all([tabA.goto(offlineUrl), tabB.goto(offlineUrl)]);
+                        await Promise.all([
+                            tabA.locator('[data-file-editor] [role="textbox"]').waitFor({ state: "visible" }),
+                            tabB.locator('[data-file-editor] [role="textbox"]').waitFor({ state: "visible" }),
+                        ]);
+                        await tabB.waitForFunction(() => document.querySelector("[data-file-editor]")?.getAttribute("data-live-state") === "offline");
+
+                        const initialText = await readEditorText(tabB);
+                        await replaceEditorText(tabB, initialText.replace("**five**", "**seven**"));
                         assert.equal(await tabB.locator("[data-file-dirty-badge]").isVisible(), true);
 
-                        // Tab A edits heading (line 1) and saves -> real daemon Watch SSE triggers clean 3-way merge in Tab B.
-                        const aDraft = initialText.replace("# Association Bylaws", "# Rockford Association Bylaws");
-                        await editorA.fill(aDraft);
+                        await replaceEditorText(tabA, initialText.replace("# Association Bylaws", "# Rockford Association Bylaws"));
                         await tabA.locator("button[data-file-save]").click();
                         await tabA.waitForFunction(() => document.querySelector("[data-file-sync-status]")?.textContent === "Saved.");
 
-                        await tabB.waitForFunction(() => {
-                            const el = document.querySelector("textarea[data-file-editor]");
-                            return el instanceof HTMLTextAreaElement
-                                && el.value.includes("# Rockford Association Bylaws")
-                                && el.value.includes("**seven**");
-                        });
-                        assert.equal(await tabB.locator("[data-file-dirty-badge]").isVisible(), true, "Clean merge stays dirty for user review, never auto-saving");
+                        await waitForEditorSnippets(tabB, ["# Rockford Association Bylaws", "**seven**"]);
+                        assert.equal(await tabB.locator("[data-file-dirty-badge]").isVisible(), true, "Offline clean merge stays dirty for review");
                         assert.match(await tabB.locator("[data-file-sync-status]").textContent() ?? "", /Merged updates from another collaborator/u);
 
-                        // Real model turn edits Article 1 (line 3) via plurnk.edit -> Tab B cleanly merges model update too.
-                        const afterA = await readFile(join(projectRoot, "docs/bylaws.md"), "utf8");
-                        await runRealModelFileEdit(wsName, projectRoot, "docs/bylaws.md", afterA.replace("quarterly", "monthly"));
-                        await tabB.waitForFunction(() => {
-                            const el = document.querySelector("textarea[data-file-editor]");
-                            return el instanceof HTMLTextAreaElement
-                                && el.value.includes("monthly")
-                                && el.value.includes("**seven**")
-                                && el.value.includes("# Rockford Association Bylaws");
-                        });
-                        assert.match(await tabB.locator("[data-file-sync-status]").textContent() ?? "", /Merged updates from the model/u);
-
-                        // Tab B saves merged result -> Tab A (clean buffer) silently advances.
                         await tabB.locator("button[data-file-save]").click();
                         await tabB.waitForFunction(() => document.querySelector("[data-file-sync-status]")?.textContent === "Saved.");
-                        await tabA.waitForFunction(() => {
-                            const el = document.querySelector("textarea[data-file-editor]");
-                            return el instanceof HTMLTextAreaElement && el.value.includes("**seven**") && el.value.includes("monthly");
-                        });
 
-                        // Overlapping conflict on Article 2 (line 5): Tab B edits locally, real model edits same line.
-                        const synced = await editorB.inputValue();
-                        await editorB.fill(synced.replace("**seven**", "**nine**"));
-                        await runRealModelFileEdit(wsName, projectRoot, "docs/bylaws.md", synced.replace("**seven**", "**eleven**"));
+                        // Overlapping conflict in offline Tab B against real model edit -> 4-action conflict banner.
+                        const synced = await readEditorText(tabB);
+                        await replaceEditorText(tabB, synced.replace("**seven**", "**nine**"));
+                        await runRealModelFileEdit(offlineWs, offlineRoot, "docs/bylaws.md", synced.replace("**seven**", "**eleven**"));
 
                         const banner = tabB.locator("aside[data-file-conflict-banner]");
                         await banner.waitFor({ state: "visible" });
@@ -362,36 +502,73 @@ test("{§web-workspace-files} collaborative project files, 3-way merge, full-wid
                         await diffPre.waitFor({ state: "visible" });
                         assert.match(await diffPre.textContent() ?? "", /\*\*nine\*\*/u);
                         assert.match(await diffPre.textContent() ?? "", /\*\*eleven\*\*/u);
-                        assert.ok((await editorB.inputValue()).includes("**nine**"), "Conflict banner preserves local draft intact");
+                        assert.ok((await readEditorText(tabB)).includes("**nine**"), "Conflict banner preserves local draft intact");
 
-                        // Insert conflict markers updates draft in-place without auto-saving.
                         await banner.locator('button[data-conflict-action="markers"]').click();
                         await banner.waitFor({ state: "hidden" });
-                        const marked = await editorB.inputValue();
+                        const marked = await readEditorText(tabB);
                         assert.ok(marked.includes("<<<<<<< Mine") && marked.includes("=======") && marked.includes(">>>>>>> Latest"));
                         assert.equal(await tabB.locator("[data-file-dirty-badge]").isVisible(), true);
 
-                        // Real 412 race on Save (out-of-band filesystem write before list refresh): never auto-saves, triggers conflict banner.
-                        await editorB.fill(synced.replace("**seven**", "**ten**"));
-                        await writeFile(join(projectRoot, "docs/bylaws.md"), synced.replace("**seven**", "**twelve**"), "utf8");
+                        // Real 412 race on Save -> Keep mine & save -> Discard mine & load latest.
+                        await replaceEditorText(tabB, synced.replace("**seven**", "**ten**"));
+                        await writeFile(join(offlineRoot, "docs/bylaws.md"), synced.replace("**seven**", "**twelve**"), "utf8");
                         await tabB.locator("button[data-file-save]").click();
                         await banner.waitFor({ state: "visible" });
-                        assert.ok((await editorB.inputValue()).includes("**ten**"));
 
-                        // Keep mine & save resolves conflict explicitly using latest revision on disk.
                         await banner.locator('button[data-conflict-action="keep-mine"]').click();
                         await tabB.waitForFunction(() => document.querySelector("[data-file-sync-status]")?.textContent === "Saved.");
-                        assert.ok((await readFile(join(projectRoot, "docs/bylaws.md"), "utf8")).includes("**ten**"));
+                        assert.ok((await readFile(join(offlineRoot, "docs/bylaws.md"), "utf8")).includes("**ten**"));
 
-                        // Discard mine & load latest path.
-                        const afterKeep = await editorB.inputValue();
-                        await editorB.fill(afterKeep.replace("**ten**", "**draft-discarded**"));
-                        await runRealModelFileEdit(wsName, projectRoot, "docs/bylaws.md", afterKeep.replace("**ten**", "**fifteen**"));
+                        const afterKeep = await readEditorText(tabB);
+                        await replaceEditorText(tabB, afterKeep.replace("**ten**", "**draft-discarded**"));
+                        await runRealModelFileEdit(offlineWs, offlineRoot, "docs/bylaws.md", afterKeep.replace("**ten**", "**fifteen**"));
                         await banner.waitFor({ state: "visible" });
                         await banner.locator('button[data-conflict-action="load-latest"]').click();
                         await banner.waitFor({ state: "hidden" });
-                        assert.ok((await editorB.inputValue()).includes("**fifteen**"));
+                        assert.ok((await readEditorText(tabB)).includes("**fifteen**"));
                         assert.equal(await tabB.locator("[data-file-dirty-badge]").isVisible(), false);
+
+                        checkOffline();
+                    } finally {
+                        await offlineContext.close();
+                    }
+                });
+
+                await t.test("{§web-workspace-files} gentle idle room eviction (4000 room-idle) rests quietly with zero errors and wakes transparently on next edit", async () => {
+                    const { wsName, projectRoot } = await createCollabWorkspace(`${engine.name()}-idle-rest`, shortIdleDaemon.base);
+                    const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+                    context.setDefaultTimeout(10_000);
+                    const checkBrowser = browserDiagnostics(context);
+                    const page = await context.newPage();
+                    try {
+                        await page.goto(`${shortIdleDaemon.base}settings/members?workspace=${encodeURIComponent(wsName)}&file=docs%2Fbylaws.md`);
+                        const textbox = page.locator('[data-file-editor] [role="textbox"]');
+                        await textbox.waitFor({ state: "visible" });
+                        await page.waitForFunction(() => document.querySelector("[data-file-editor]")?.getAttribute("data-live-state") === "live");
+
+                        // Wait for PLURNK_SERVICE_FILE_ROOM_IDLE_MS (450ms) eviction -> gentle resting state with zero error banners.
+                        await page.waitForFunction(() => document.querySelector("[data-file-editor]")?.getAttribute("data-live-state") === "resting");
+                        assert.equal(await page.locator("[data-file-live-badge]").isVisible(), false, "Resting room releases Live badge quietly");
+                        assert.equal(await page.locator('[data-settings-feedback]').isVisible(), false, "Idle eviction surfaces zero error banners");
+                        assert.equal(await page.locator("[data-file-sync-status]").textContent(), "Saved.");
+
+                        // Typing directly into the resting editor wakes a fresh live room epoch and flushes the edit without losing a single character!
+                        await page.keyboard.press("Control+End");
+                        await page.keyboard.type("Article 4: Woke seamlessly from idle rest.");
+                        await page.waitForFunction(() => document.querySelector("[data-file-editor]")?.getAttribute("data-live-state") === "live");
+                        await page.waitForFunction(() => document.querySelector("[data-file-sync-status]")?.textContent === "Saved.");
+                        const diskAfterWake = await readFile(join(projectRoot, "docs/bylaws.md"), "utf8");
+                        assert.ok(
+                            diskAfterWake.includes("Article 1: Meetings are held quarterly.")
+                                && diskAfterWake.includes("Article 4: Woke seamlessly from idle rest."),
+                            `Expected wake edit persisted without duplication, got: ${diskAfterWake}`,
+                        );
+                        assert.equal(
+                            diskAfterWake.split("# Association Bylaws").length - 1,
+                            1,
+                            "New-epoch wake never duplicates initial document content",
+                        );
 
                         checkBrowser();
                     } finally {
@@ -399,7 +576,7 @@ test("{§web-workspace-files} collaborative project files, 3-way merge, full-wid
                     }
                 });
 
-                await t.test("{§web-workspace-files} {§web-workspace-settings} full-width Files Split preview, chat deep links, Settings scope navigation, inline archive, and responsive reflow", async () => {
+                await t.test("{§web-workspace-files} {§web-workspace-settings} zero-KB chat lazy boundary, full-width Files Split preview, chat deep links, Settings scope navigation, inline archive, and responsive reflow", async () => {
                     const { wsName, workspaceId, projectRoot } = await createCollabWorkspace(`${engine.name()}-files`);
                     const sessionHref = directoryPath({ kind: "session", workspace: wsName, session: "session1" });
                     const filesDeepHref = `/settings/members?workspace=${encodeURIComponent(wsName)}&session=session1&file=docs%2Fbylaws.md`;
@@ -429,27 +606,39 @@ test("{§web-workspace-files} collaborative project files, 3-way merge, full-wid
                         const page = await context.newPage();
                         page.setDefaultTimeout(15_000);
 
+                        /** @type {string[]} */
+                        const chatRequests = [];
+                        const recordChatReq = (/** @type {import("playwright").Request} */ req) => { chatRequests.push(req.url()); };
+                        page.on("request", recordChatReq);
                         await page.goto(new URL(sessionHref, base).href);
                         await page.waitForFunction(() => document.querySelector("#session-status")?.dataset.connection === "connected");
-                        // 1. Clicking a chat deep link to /settings/members opens full-width Files Split mode; [ ✕ ] returns cleanly to chat.
+                        page.off("request", recordChatReq);
+                        assert.equal(
+                            chatRequests.some((u) => u.includes("live-collab-editor")),
+                            false,
+                            "Chat workbench loads 0 KB of CodeMirror/Yjs",
+                        );
+
+                        // 1. Clicking a chat deep link to /settings/members lazy-loads CodeMirror 6 + Yjs and opens full-width Files Split mode.
                         await page.locator('#session-conversation a[href*="file=docs%2Fbylaws.md"]').first().click();
                         await page.waitForURL((u) => new URL(u).pathname === "/settings/members" && new URL(u).searchParams.get("file") === "docs/bylaws.md");
-                        await page.locator("#workspace-settings [data-file-editor]").waitFor({ state: "visible" });
+                        await page.locator('#workspace-settings [data-file-editor] [role="textbox"]').waitFor({ state: "visible" });
+                        await page.waitForFunction(() => document.querySelector("#workspace-settings [data-file-editor]")?.getAttribute("data-live-state") === "live");
                         assert.equal(await page.locator('#workspace-settings button[data-editor-mode-btn="split"]').isVisible(), true);
-                        assert.equal(await page.locator('#workspace-settings [data-file-editor-surface]').getAttribute("data-editor-mode"), "split");
-                        assert.equal(await page.locator('#workspace-settings article[data-file-preview]').isVisible(), true);
+                        assert.equal(await page.locator("#workspace-settings [data-file-editor-surface]").getAttribute("data-editor-mode"), "split");
+                        assert.equal(await page.locator("#workspace-settings article[data-file-preview]").isVisible(), true);
 
-                        // Live SSE updates work directly in full-width Split mode.
+                        // Live model edit projects directly into BOTH the CodeMirror 6 editor and the rendered Split Markdown preview.
                         await runRealModelFileEdit(
                             wsName,
                             projectRoot,
                             "docs/bylaws.md",
                             `${INITIAL_BYLAWS}\nArticle 3: Full-width split live edit.\n`,
                         );
-                        await page.waitForFunction(() => {
-                            const ta = document.querySelector("#workspace-settings textarea[data-file-editor]");
-                            return ta instanceof HTMLTextAreaElement && ta.value.includes("Full-width split live edit");
-                        });
+                        await waitForEditorSnippets(page, ["Full-width split live edit"]);
+                        await page.waitForFunction(() =>
+                            (document.querySelector("#workspace-settings article[data-file-preview]")?.textContent ?? "").includes("Full-width split live edit"),
+                        );
 
                         // 2. Scope bar & single tab strip navigation across Service, Workspace, Session, and Help.
                         await page.locator('#workspace-settings [data-service-subnav] a[data-settings-section="models"]').click();
@@ -515,7 +704,6 @@ test("{§web-workspace-files} collaborative project files, 3-way merge, full-wid
                         await page.waitForFunction(() => document.querySelector('#session-status [data-status-field="lifecycle"]')?.getAttribute("aria-label") === "running");
 
                         await page.locator(`#workspace-tabs button[data-tab-archive="${activeTab}"]`).click();
-                        // Also archive the remaining idle session if more than one tab existed in wsName.
                         while (await page.locator("#workspace-tabs button[data-tab-archive]").count() > 0) {
                             const nextBtn = page.locator("#workspace-tabs button[data-tab-archive]").first();
                             const targetName = await nextBtn.getAttribute("data-tab-archive");
@@ -543,7 +731,7 @@ test("{§web-workspace-files} collaborative project files, 3-way merge, full-wid
 
                         // 4. Full-page /settings/members reflows cleanly across 1024px, 768px, and 320px with zero horizontal overflow.
                         await page.goto(new URL(`/settings/members?workspace=${encodeURIComponent(wsName)}&file=docs%2Fbylaws.md`, base).href);
-                        await page.locator("#workspace-settings [data-file-editor]").waitFor({ state: "visible" });
+                        await page.locator('#workspace-settings [data-file-editor] [role="textbox"]').waitFor({ state: "visible" });
                         for (const [width, height] of /** @type {const} */ ([
                             [1024, 768],
                             [768, 900],
