@@ -353,7 +353,7 @@ export function mountEnvSectionController(article, {
             const emptyMsg = envFilterQuery.trim()
                 ? "No matching environment variables."
                 : !showReadOnlyEnv
-                    ? "No editable overrides at this scope. Enable Show read-only to inspect inherited variables."
+                    ? "No editable overrides at this scope."
                     : "No environment variables configured at this scope.";
             the(envSection, { "env-empty-message": emptyMsg });
         }

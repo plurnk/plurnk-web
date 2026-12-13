@@ -197,8 +197,8 @@ export function mountWorkspaceFileEditor(panel, {
         const plural = conflict.conflictCount === 1 ? "conflict" : "conflicts";
         const cleanActor = sanitizeActorText(conflict.actor);
         const bannerText = cleanActor !== ""
-            ? `Conflict with ${cleanActor}'s edit (${conflict.conflictCount} overlapping ${plural}). Choose how to reconcile without losing your draft.`
-            : `Updated by ${formatSourceLabel(conflict.source)} with ${conflict.conflictCount} overlapping ${plural}. Choose how to reconcile without losing your draft.`;
+            ? `Conflict with ${cleanActor}'s edit (${conflict.conflictCount} overlapping ${plural}).`
+            : `Updated by ${formatSourceLabel(conflict.source)} with ${conflict.conflictCount} overlapping ${plural}.`;
         the(conflictBanner, "editor-conflict-message", bannerText);
     }
 
@@ -422,7 +422,7 @@ export function mountWorkspaceFileEditor(panel, {
             return;
         }
         if (openPath !== null && openPath !== cleanPath && isDirty() && !force) {
-            setSyncStatus("Discard or save unsaved changes before opening another file, or click Revert first.");
+            setSyncStatus("Save or revert unsaved changes before switching files.");
             return;
         }
         hideInlineDialogs();
@@ -477,7 +477,7 @@ export function mountWorkspaceFileEditor(panel, {
     /** @param {{ readonly force?: boolean }} [opts] */
     function closeEditor({ force = false } = {}) {
         if (!force && isDirty()) {
-            setSyncStatus("Discard or save unsaved changes before closing, or click Revert first.");
+            setSyncStatus("Save or revert unsaved changes before closing.");
             return false;
         }
         openSeq += 1;
