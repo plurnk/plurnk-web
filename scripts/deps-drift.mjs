@@ -1,6 +1,6 @@
-// {§web-package} Live registry freshness, watched verification age budget, and ownerVeto gate.
+// {§web-package} Live registry freshness, watched verification age budget, self-expiring waiver predicates, and ownerVeto gate.
 import { readFile } from "node:fs/promises";
-import { hasValidWaiver, runDepsCheck } from "./deps-check.mjs";
+import { hasValidWaiver, runDepsCheck, waiverMatchesLatest } from "./deps-check.mjs";
 
 const UNREACHABLE_RE = /network timeout|ETIMEDOUT|ECONNRESET|ENOTFOUND|EAI_AGAIN|ERR_SOCKET_TIMEOUT|FETCH_ERROR|fetch failed|socket hang up|timed out/iu;
 const SECTIONS = ["dependencies", "devDependencies", "optionalDependencies"];
@@ -31,6 +31,55 @@ export const evaluateDriftAge = (policy, nowMs = Date.now()) => {
     return violations;
 };
 
+/**
+ * @param {{
+ *   results: Array<{ section: string, name: string, spec: string, latest: string }>,
+ *   lock: any,
+ *   policy: any,
+ * }} input
+ * @returns {{
+ *   blockers: string[],
+ *   waived: Array<{ name: string, from: string, latest: string, whileLatest: string, issue: string, lane: string }>,
+ * }}
+ */
+export const evaluateRegistryDrift = ({ results, lock, policy }) => {
+    const waivers = policy?.waivers ?? {};
+    const ownerVeto = new Set(Array.isArray(policy?.ownerVeto) ? policy.ownerVeto : []);
+    /** @type {string[]} */
+    const blockers = [];
+    /** @type {Array<{ name: string, from: string, latest: string, whileLatest: string, issue: string, lane: string }>} */
+    const waived = [];
+    for (const { section, name, spec, latest } of results) {
+        const floor = spec.replace(/^\^/u, "");
+        const locked = lock?.packages?.[`node_modules/${name}`]?.version;
+        if (floor === latest && locked === latest) continue;
+        if (hasValidWaiver(waivers, ownerVeto, name)) {
+            const w = waivers[name];
+            if (waiverMatchesLatest(w, latest)) {
+                waived.push({
+                    name,
+                    from: locked ?? floor,
+                    latest,
+                    whileLatest: String(w.whileLatest),
+                    issue: String(w.issue),
+                    lane: String(w.lane),
+                });
+                continue;
+            }
+            blockers.push(
+                `${section}.${name}: spec=${spec} locked=${locked ?? "missing"} latest=${latest} ` +
+                `[waiver self-expired — latest ${latest} moved past whileLatest '${String(w.whileLatest)}' (${String(w.issue)}); adopt ${latest} and remove waiver]`,
+            );
+            continue;
+        }
+        blockers.push(
+            `${section}.${name}: spec=${spec} locked=${locked ?? "missing"} latest=${latest}` +
+            `${ownerVeto.has(name) ? " [ownerVeto — waiver forbidden]" : ""}`,
+        );
+    }
+    return { blockers, waived };
+};
+
 if (import.meta.main) {
     const hermeticViolations = await runDepsCheck();
     if (hermeticViolations.length > 0) {
@@ -42,8 +91,6 @@ if (import.meta.main) {
     const manifest = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8"));
     const lock = JSON.parse(await readFile(new URL("../package-lock.json", import.meta.url), "utf8"));
     const policy = JSON.parse(await readFile(new URL("../deps-waivers.json", import.meta.url), "utf8"));
-    const waivers = policy.waivers ?? {};
-    const ownerVeto = new Set(Array.isArray(policy.ownerVeto) ? policy.ownerVeto : []);
 
     const ageViolations = evaluateDriftAge(policy);
     if (ageViolations.length > 0) {
@@ -75,23 +122,9 @@ if (import.meta.main) {
         process.exit(0);
     }
 
-    /** @type {string[]} */
-    const blockers = [];
-    let waivedCount = 0;
-    for (const { section, name, spec, latest } of results) {
-        const floor = spec.replace(/^\^/u, "");
-        const locked = lock.packages?.[`node_modules/${name}`]?.version;
-        if (floor === latest && locked === latest) continue;
-        if (hasValidWaiver(waivers, ownerVeto, name)) {
-            waivedCount += 1;
-            const w = waivers[name];
-            console.log(`waived  ${name} ${locked ?? floor} → ${latest}  ${w.issue} (${w.lane})`);
-            continue;
-        }
-        blockers.push(
-            `${section}.${name}: spec=${spec} locked=${locked ?? "missing"} latest=${latest}` +
-            `${ownerVeto.has(name) ? " [ownerVeto — waiver forbidden]" : ""}`,
-        );
+    const { blockers, waived } = evaluateRegistryDrift({ results, lock, policy });
+    for (const w of waived) {
+        console.log(`waived  ${w.name} ${w.from} → ${w.latest} (whileLatest ${w.whileLatest})  ${w.issue} (${w.lane})`);
     }
 
     if (blockers.length > 0) {
@@ -100,5 +133,5 @@ if (import.meta.main) {
         process.exit(1);
     }
 
-    console.log(`deps:drift OK — ${entries.length} checked, ${waivedCount} waived, 0 blocking`);
+    console.log(`deps:drift OK — ${entries.length} checked, ${waived.length} waived, 0 blocking`);
 }
