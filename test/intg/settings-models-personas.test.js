@@ -202,7 +202,7 @@ test("{§web-workspace-settings} {§web-session-commands} Models catalog, aliase
                         await page.waitForFunction(() => (document.querySelector("#workspace-settings [data-text='ws-settings-message']")?.textContent ?? "").includes("Persona: auditor"));
                         assert.equal((await personasPanel.locator('[data-family-rows] > li [data-text="family-status"]').first().textContent() ?? "").trim(), "selected");
 
-                        // Session entity tab (/settings/sessions): Save title & session dropdown switcher (#user -> #ops -> #user)
+                        // Session entity tab (/settings/sessions): Proposal mode, Save title & session dropdown switcher (#user -> #ops -> #user)
                         await settingsArticle.locator('[data-service-subnav] a[data-settings-section="sessions"]').click();
                         await page.waitForURL((url) => new URL(url).pathname === "/settings/sessions");
                         await page.waitForLoadState("load");
@@ -210,6 +210,17 @@ test("{§web-workspace-settings} {§web-session-commands} Models catalog, aliase
                         await sessionPanel.waitFor({ state: "visible" });
                         await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null);
                         assert.equal(await sessionPanel.locator("form#session-create").count(), 0);
+                        const modeSelect = sessionPanel.locator("#session-mode-select");
+                        await modeSelect.waitFor({ state: "visible" });
+                        assert.deepEqual(
+                            await modeSelect.locator("option").evaluateAll((opts) => opts.map((o) => o.getAttribute("value"))),
+                            ["review", "accept", "reject"],
+                        );
+                        assert.equal(await modeSelect.inputValue(), "accept");
+                        await modeSelect.selectOption("review");
+                        await sessionPanel.locator("form#session-mode button[data-session-mode-apply]").click();
+                        await page.waitForFunction(() => document.querySelector("#workspace-settings [data-text='ws-settings-message']")?.textContent === "Approval policy: review.");
+                        assert.equal(await modeSelect.inputValue(), "review");
                         await sessionPanel.locator('#session-title input[name="title"]').fill("Security audit");
                         await sessionPanel.getByRole("button", { name: "Save title", exact: true }).click();
                         await page.waitForFunction(() => document.querySelector("#workspace-settings [data-text='ws-settings-message']")?.textContent === "Title: Security audit.");
@@ -219,10 +230,15 @@ test("{§web-workspace-settings} {§web-session-commands} Models catalog, aliase
                         await page.waitForLoadState("load");
                         assert.equal(await page.locator('header [data-scope-link="session"] [data-text="scope-session-label"]').textContent(), "#ops");
                         await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null);
+                        assert.equal(await sessionPanel.locator("#session-mode-select").inputValue(), "accept");
                         await page.locator("header select[data-scope-session-select]").selectOption("user");
                         await page.waitForURL((url) => new URL(url).pathname === "/settings/sessions" && new URL(url).searchParams.get("session") === "user");
                         await page.waitForLoadState("load");
                         await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null);
+                        assert.equal(await sessionPanel.locator("#session-mode-select").inputValue(), "review");
+                        await sessionPanel.locator("#session-mode-select").selectOption("accept");
+                        await sessionPanel.locator("form#session-mode button[data-session-mode-apply]").click();
+                        await page.waitForFunction(() => document.querySelector("#workspace-settings [data-text='ws-settings-message']")?.textContent === "Approval policy: accept.");
 
                         // 3. Session › Models (/settings/models?workspace=...&session=user): layout, combobox keyboard, real catalog search/filter/sort/pagination, mobile touch metrics
                         await settingsArticle.locator('[data-service-subnav] a[data-settings-section="models"]').click();

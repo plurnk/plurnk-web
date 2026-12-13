@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { INTERACTIVE_COMMANDS } from "@plurnk/plurnk-contracts";
 import { inputPage, onAcpSent } from "./session-input.js";
 import { httpFailure } from "./browser-diagnostics.js";
 
@@ -189,13 +190,10 @@ export default async function verifySessionCommands({ t, withDaemon }) {
             const helpPanel = page.locator('#workspace-settings [data-settings-panel="help"]');
             await helpPanel.waitFor({ state: "visible" });
             const names = await helpPanel.locator("[data-command-name]").evaluateAll((items) => items.map((item) => item.dataset.commandName));
-            assert.deepEqual(names, [
-                "help", "models", "model", "effort", "persona", "child", "mode",
-                "workspaces", "workspace", "rename", "sessions", "session", "fork", "parent",
-                "enter", "older", "newer", "loops", "loop", "rewind", "share", "storage", "update",
-                "review", "accept", "approve", "reject", "cancel", "edit", "answer",
-                "mcp", "skills", "schedule", "personas", "members", "env", "learn", "yolo", "stop", "logout",
-            ]);
+            assert.deepEqual(
+                names,
+                INTERACTIVE_COMMANDS.filter((command) => command.clientOnly !== "term").map((command) => command.name),
+            );
             await page.locator("header a[data-settings-close]").click();
             await page.waitForFunction(() => document.querySelector("#session-status")?.dataset.connection === "connected");
             sent.length = 0;

@@ -1,114 +1,42 @@
+import {
+    FAMILY_SUBCOMMANDS_BY_FAMILY,
+    INTERACTIVE_COMMANDS,
+    SCHEDULE_ADD_FLAGS,
+} from "@plurnk/plurnk-contracts";
+
 /** @returns {"⌘" | "Ctrl"} */
 export const primaryModifierLabel = () =>
     /\b(?:Macintosh|Mac OS|iPhone|iPad|iPod)\b/iu.test(navigator.userAgent) ? "⌘" : "Ctrl";
 
-/** {§web-session-commands} A presentation vocabulary, not daemon policy or a terminal dispatcher. */
+/** {§web-session-commands} Authoritative interactive slash-command vocabulary projected from `@plurnk/plurnk-contracts`. */
+export const WEB_INTERACTIVE_COMMANDS = Object.freeze(
+    INTERACTIVE_COMMANDS.filter((spec) => spec.clientOnly !== "term"),
+);
 export const FAMILY_COMMANDS = new Set(["mcp", "skills", "schedule", "personas", "members", "env"]);
-export const COMMANDS = new Set([
-    "help",
-    "models",
-    "model",
-    "effort",
-    "yolo",
-    "stop",
-    ...FAMILY_COMMANDS,
-    "persona",
-    "child",
-    "mode",
-    "fork",
-    "rewind",
-    "share",
-    "storage",
-    "update",
-    "workspaces",
-    "workspace",
-    "rename",
-    "sessions",
-    "session",
-    "parent",
-    "enter",
-    "older",
-    "newer",
-    "loops",
-    "loop",
-    "review",
-    "accept",
-    "approve",
-    "reject",
-    "cancel",
-    "edit",
-    "answer",
-    "logout",
-]);
-export const HELP_COMMANDS = new Set([...COMMANDS, "learn"]);
+export const HELP_COMMANDS = new Set(WEB_INTERACTIVE_COMMANDS.map((spec) => spec.name));
+export const COMMANDS = new Set(
+    WEB_INTERACTIVE_COMMANDS.filter((spec) => spec.name !== "learn").map((spec) => spec.name),
+);
+export const SLASH_COMMAND_NAMES = Object.freeze(
+    WEB_INTERACTIVE_COMMANDS.map((spec) => `/${spec.name}`),
+);
 
-export const SLASH_COMMAND_NAMES = Object.freeze([
-    "/help",
-    "/model",
-    "/models",
-    "/effort",
-    "/yolo",
-    "/fork",
-    "/session",
-    "/sessions",
-    "/workspace",
-    "/workspaces",
-    "/rename",
-    "/mcp",
-    "/skills",
-    "/schedule",
-    "/personas",
-    "/members",
-    "/env",
-    "/learn",
-    "/review",
-    "/accept",
-    "/approve",
-    "/reject",
-    "/cancel",
-    "/edit",
-    "/answer",
-    "/stop",
-    "/loops",
-    "/loop",
-    "/rewind",
-    "/share",
-    "/storage",
-    "/update",
-    "/persona",
-    "/child",
-    "/mode",
-    "/parent",
-    "/enter",
-    "/older",
-    "/newer",
-    "/logout",
-]);
-
-const ZERO_ARG_COMMANDS = new Set([
-    "/yolo",
-    "/stop",
-    "/logout",
-    "/update",
-    "/workspaces",
-    "/sessions",
-    "/loops",
-    "/review",
-    "/parent",
-    "/enter",
-    "/older",
-    "/newer",
-]);
+const ZERO_ARG_COMMANDS = new Set(
+    WEB_INTERACTIVE_COMMANDS
+        .filter((spec) => spec.usage === `/${spec.name}`)
+        .map((spec) => `/${spec.name}`),
+);
 
 const FAMILY_SUBCOMMANDS = Object.freeze({
-    mcp: ["list", "enable", "disable", "remove", "oauth", "secrets", "discover", "add", "replace", "skills", "complete"],
-    skills: ["list", "enable", "disable", "remove", "discover", "add", "replace"],
-    schedule: ["list", "show", "inspect", "run", "enable", "disable", "done", "reopen", "remove", "discover", "add", "replace"],
-    personas: ["list", "enable", "disable", "remove", "discover", "add", "replace"],
-    members: ["list", "enable", "disable", "remove", "discover", "add"],
-    env: ["list", "discover", "set", "unset", "enable", "disable", "remove", "--scope"],
+    mcp: FAMILY_SUBCOMMANDS_BY_FAMILY.mcp.filter((item) => item.value !== "--scope").map((item) => item.value),
+    skills: FAMILY_SUBCOMMANDS_BY_FAMILY.skills.filter((item) => item.value !== "--scope").map((item) => item.value),
+    schedule: FAMILY_SUBCOMMANDS_BY_FAMILY.schedule.map((item) => item.value),
+    personas: FAMILY_SUBCOMMANDS_BY_FAMILY.personas.filter((item) => item.value !== "--scope").map((item) => item.value),
+    members: FAMILY_SUBCOMMANDS_BY_FAMILY.members.map((item) => item.value),
+    env: FAMILY_SUBCOMMANDS_BY_FAMILY.env.filter((item) => item.value !== "import").map((item) => item.value),
 });
 
+const SCHEDULE_ADD_FLAG_NAMES = Object.freeze(SCHEDULE_ADD_FLAGS.map((item) => item.value));
 const FAMILY_LIST_FLAGS = Object.freeze(["--query", "--state", "--origin", "--offset", "--limit"]);
 const FAMILY_LIST_STATES = Object.freeze(["active", "dormant", "disabled", "unavailable", "authorization-required"]);
 const FAMILY_LIST_ORIGINS = Object.freeze(["host", "service", "workspace", "session"]);
@@ -123,20 +51,6 @@ const FAMILY_DISCOVER_FLAGS = Object.freeze({
 const MODELS_FLAGS = Object.freeze(["--provider", "--all", "--offset", "--limit"]);
 
 const FAMILY_ALIAS_SUBS = new Set(["show", "inspect", "replace", "enable", "disable", "remove", "oauth", "run", "done", "reopen", "unset"]);
-
-const SCHEDULE_ADD_FLAGS = Object.freeze([
-    "--manual",
-    "--once",
-    "--rule",
-    "--step",
-    "--run",
-    "--aside",
-    "--target",
-    "--prompt",
-    "--persona",
-    "--catchup",
-    "--no-catchup",
-]);
 
 /**
  * @typedef {{
@@ -360,7 +274,7 @@ function resolveArgumentStage(cmd, completedArgs, sources) {
             return { candidates: ["begin", "complete"], advances: false };
         }
         if (cmd === "schedule" && (sub === "add" || sub === "replace") && completedArgs.length >= 2) {
-            return { candidates: SCHEDULE_ADD_FLAGS, advances: true };
+            return { candidates: SCHEDULE_ADD_FLAG_NAMES, advances: true };
         }
         return { candidates: [], advances: false };
     }

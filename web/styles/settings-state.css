@@ -563,7 +563,7 @@
     }
 
     #workspace-settings [data-field] :is(input, select),
-    #workspace-settings :is([data-models-apply], [data-personas-apply]),
+    #workspace-settings :is([data-models-apply], [data-personas-apply], [data-session-mode-apply]),
     #workspace-settings :is([data-models-defaults-actions], [data-personas-default-actions]) > button {
         block-size: calc(1rem * var(--otm-line-height) + var(--otm-form-element-spacing-block) * 2 + var(--otm-border-width) * 2);
     }
@@ -651,12 +651,12 @@
             align-items: end;
         }
 
-        #workspace-settings :is([data-field-row="models-child-apply"], [data-field-row="persona-session-apply"], [data-field-row="persona-default-apply"]) {
+        #workspace-settings :is([data-field-row="models-child-apply"], [data-field-row="persona-session-apply"], [data-field-row="persona-default-apply"], [data-field-row="session-mode-apply"]) {
             grid-template-columns: minmax(0, 1fr) auto;
             align-items: end;
         }
 
-        #workspace-settings :is([data-models-apply], [data-personas-apply]) {
+        #workspace-settings :is([data-models-apply], [data-personas-apply], [data-session-mode-apply]) {
             inline-size: auto;
         }
 

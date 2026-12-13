@@ -353,7 +353,7 @@ export default function sessionCommands(main, actions) {
             }
             if (name === "mode") {
                 if (!args[0]) {
-                    navigateToSettings("env", undefined, "session");
+                    navigateToSettings("sessions", undefined, "session");
                     return true;
                 }
                 const { currentValue } = await sessionConfigOption(call, "mode", args[0]);

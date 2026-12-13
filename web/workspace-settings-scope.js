@@ -97,7 +97,7 @@ export function topicAffectsActiveSection(activeSection, familyOrTopic) {
         || (familyOrTopic === "workspaces" && activeSection === "service")
         || (familyOrTopic === "storage" && activeSection === "service")
         || (familyOrTopic === "sessions" && (activeSection === "workspaces" || activeSection === "sessions"))
-        || (familyOrTopic === "policy" && (activeSection === "env" || activeSection === "models" || activeSection === "personas"))
+        || (familyOrTopic === "policy" && (activeSection === "env" || activeSection === "models" || activeSection === "personas" || activeSection === "sessions"))
         || (familyOrTopic === "personas" && (activeSection === "personas" || activeSection === "schedule"))
         || (familyOrTopic === "mcp" && activeSection === "schedule")
     );
