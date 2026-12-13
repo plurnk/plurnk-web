@@ -3,6 +3,7 @@ import { directoryPath } from "../src/directory-addresses.js";
 import managementAction from "./management-action.js";
 import { navigateTo } from "./page-lifetime.js";
 import { orderByReply } from "./session-selection.js";
+import { readSessionConfigOptions, sessionConfigOption } from "./session-models.js";
 import { isRecord } from "./session-translator.js";
 import { mountCollectionBar } from "./workspace-collection.js";
 import {
@@ -205,10 +206,12 @@ export function mountWorkspaceAndSessionSettings(article, {
             cachedSessions = [];
             const headingHandle = $(sessionsPanel, "[data-session-heading-handle]");
             const parentLine = $(sessionsPanel, "[data-session-parent-line]");
+            const modeForm = $(sessionsPanel, "form#session-mode");
             const titleForm = $(sessionsPanel, "form#session-title");
             const noSessionNote = $(sessionsPanel, "[data-no-active-session]");
             if (headingHandle instanceof HTMLElement) headingHandle.hidden = true;
             if (parentLine instanceof HTMLElement) parentLine.hidden = true;
+            if (modeForm instanceof HTMLElement) modeForm.hidden = true;
             if (titleForm instanceof HTMLElement) titleForm.hidden = true;
             if (noSessionNote instanceof HTMLElement) noSessionNote.hidden = false;
             return;
@@ -221,10 +224,17 @@ export function mountWorkspaceAndSessionSettings(article, {
             }, "", ctx.signal, { workspaceId: ctx.workspaceId }));
         ctx.signal.throwIfAborted();
         applyParsedSessions(parsedSessions);
+        if (sessionsPanel.hasAttribute("data-standalone-create")) return;
         const activeRow = ctx.sessionName !== null ? cachedSessions.find(({ name }) => name === ctx.sessionName) ?? null : null;
+        const sessionRes = activeRow !== null
+            ? await invoke("session/options", {}, { requireSession: true })
+            : null;
+        ctx.signal.throwIfAborted();
         const headingHandle = $(sessionsPanel, "[data-session-heading-handle]");
         const parentLine = $(sessionsPanel, "[data-session-parent-line]");
         const parentSlot = $(sessionsPanel, "[data-session-parent-slot]");
+        const modeForm = $(sessionsPanel, "form#session-mode");
+        const modeSelect = $(sessionsPanel, "#session-mode-select");
         const titleForm = $(sessionsPanel, "form#session-title");
         const noSessionNote = $(sessionsPanel, "[data-no-active-session]");
         if (activeRow !== null) {
@@ -233,6 +243,34 @@ export function mountWorkspaceAndSessionSettings(article, {
                 the(headingHandle, "session-heading-code", `#${activeRow.name}`);
             }
             if (noSessionNote instanceof HTMLElement) noSessionNote.hidden = true;
+            if (modeForm instanceof HTMLFormElement && modeSelect instanceof HTMLSelectElement) {
+                const modeOption = isRecord(sessionRes) && Array.isArray(sessionRes.configOptions)
+                    ? readSessionConfigOptions(sessionRes.configOptions).mode
+                    : null;
+                const rawChoices = modeOption?.options ?? [];
+                const choices = rawChoices.length > 0
+                    ? rawChoices.map((entry) => ({
+                        value: entry.value,
+                        label: entry.name && entry.name !== entry.value
+                            ? `${entry.value} — ${entry.name}`
+                            : entry.value,
+                    }))
+                    : [
+                        { value: "review", label: "review" },
+                        { value: "accept", label: "accept" },
+                        { value: "reject", label: "reject" },
+                    ];
+                const currentMode = typeof modeOption?.currentValue === "string" && modeOption.currentValue
+                    ? modeOption.currentValue
+                    : "review";
+                if (document.activeElement !== modeSelect) {
+                    $.cloneEach(modeSelect, "#setting-option", choices, (optEl, choice) => {
+                        the(optEl, { "option-value": choice.value, "option-label": choice.label, "option-disabled": null });
+                    });
+                    modeSelect.value = choices.some((choice) => choice.value === currentMode) ? currentMode : choices[0].value;
+                }
+                modeForm.hidden = false;
+            }
             if (titleForm instanceof HTMLFormElement) {
                 titleForm.hidden = false;
                 const titleInput = $(titleForm, 'input[name="title"]');
@@ -273,6 +311,7 @@ export function mountWorkspaceAndSessionSettings(article, {
         } else {
             if (headingHandle instanceof HTMLElement) headingHandle.hidden = true;
             if (parentLine instanceof HTMLElement) parentLine.hidden = true;
+            if (modeForm instanceof HTMLElement) modeForm.hidden = true;
             if (titleForm instanceof HTMLElement) titleForm.hidden = true;
             if (noSessionNote instanceof HTMLElement) noSessionNote.hidden = false;
         }
@@ -429,6 +468,22 @@ export function mountWorkspaceAndSessionSettings(article, {
             );
             await refreshWorkspacesSection();
             return `#${targetSession}  ${operation === "archive" ? "archived" : "unarchived"}`;
+        });
+    });
+
+    on(article, "submit", "form[data-session-mode-form]", (event, form) => {
+        event.preventDefault();
+        if (!(form instanceof HTMLFormElement)) return;
+        const selectedMode = String(new FormData(form).get("mode") ?? "").trim();
+        if (!selectedMode) return;
+        void runMutation(async () => {
+            const { currentValue } = await sessionConfigOption(
+                (kind, params = {}) => invoke(kind, params, { requireSession: true }),
+                "mode",
+                selectedMode,
+            );
+            await refreshSessionsSection();
+            return `Approval policy: ${currentValue || selectedMode}.`;
         });
     });
 

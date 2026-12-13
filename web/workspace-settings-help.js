@@ -1,6 +1,7 @@
 // {§web-workspace-settings} Standalone Help & About controller for `/settings/help`.
 import { $, $$, on, the } from "on_the_money";
 import { customAboutLinks, onServiceVersion, serviceVersion, webVersion } from "./endpoints.js";
+import { WEB_INTERACTIVE_COMMANDS } from "./session-command-suggestions.js";
 import { primaryModifierLabel } from "./session-commands.js";
 
 /**
@@ -18,7 +19,14 @@ export function mountHelpAboutSection(article, { initialHelpFilter = "" } = {}) 
     }
     const commandsOutlet = $(article, "[data-help-commands-outlet]");
     if (commandsOutlet && commandsOutlet.children.length === 0) {
-        $.clone(commandsOutlet, "#command-help");
+        const list = $.clone(commandsOutlet, "#command-help");
+        $.cloneEach(list, "#command-help-row", WEB_INTERACTIVE_COMMANDS, (item, spec) => {
+            the(item, {
+                "command-row-name": spec.name,
+                "command-row-usage": spec.usage,
+                "command-row-summary": spec.summary,
+            });
+        });
     }
     const helpFilterInput = $(article, "[data-help-filter]");
     if (helpFilterInput instanceof HTMLInputElement) {

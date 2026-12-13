@@ -61,6 +61,17 @@
             <section data-active-session-card aria-label="Current session">
                 <h3 data-session-panel-heading><span data-i18n="current-session">Current session</span><span data-session-heading-handle hidden> · <code data-text="session-heading-code"></code></span></h3>
                 <p data-session-parent-line hidden><span data-i18n="parent-session">Parent:</span> <span data-session-parent-slot></span></p>
+                <form id="session-mode" data-session-mode-form hidden>
+                    <fieldset data-bind="disabled:ws-settings-busy">
+                        <div data-field-row="session-mode-apply">
+                            <div data-field>
+                                <label for="session-mode-select" data-i18n="session-mode-label">Proposal mode</label>
+                                <select id="session-mode-select" name="mode" aria-label="Proposal mode"></select>
+                            </div>
+                            <button type="submit" data-session-mode-apply data-i18n="apply">Apply</button>
+                        </div>
+                    </fieldset>
+                </form>
                 <form id="session-title" data-session-title-form hidden>
                     <input type="hidden" name="workspace" value="">
                     <input type="hidden" name="session" value="">

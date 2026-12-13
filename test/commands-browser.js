@@ -215,7 +215,7 @@ export default async function verifyCommands(t) {
 
                     const allSlash = await suggest("/");
                     assert.ok(allSlash.items.length > 25, "bare '/' surfaces all command candidates without an 8-item cap");
-                    assert.deepEqual((await suggest("/mo")).items, ["/model", "/models", "/mode"]);
+                    assert.deepEqual((await suggest("/mo")).items, ["/models", "/model", "/mode"]);
                     const modelArgs = await suggest("/model ");
                     assert.deepEqual(modelArgs.items, ["local", "fast"]);
                     assert.equal(await accept("/model ", modelArgs.items[0]), "/model local ");
@@ -265,7 +265,7 @@ export default async function verifyCommands(t) {
                         ["/effort", "/settings/models?workspace=conversation&session=session1"],
                         ["/child", "/settings/models?workspace=conversation&session=session1"],
                         ["/persona", "/settings/personas?workspace=conversation&session=session1"],
-                        ["/mode", "/settings/env?workspace=conversation&session=session1"],
+                        ["/mode", "/settings/sessions?workspace=conversation&session=session1"],
                         ["/mcp", "/settings/mcp?workspace=conversation"],
                         ["/mcp list", "/settings/mcp?workspace=conversation"],
                         ["/skills list", "/settings/skills?workspace=conversation"],
