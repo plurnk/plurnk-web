@@ -5,9 +5,46 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 const DEFAULT_ROOT = fileURLToPath(new URL("..", import.meta.url));
 const SEMVER_RE = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/u;
+const SEMVER_PARTS_RE = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/u;
 const CARET_SEMVER_RE = /^\^\d+\.\d+\.\d+$/u;
+const WHILE_LATEST_RE = /^(<=|<)?(\d+)\.(\d+)\.(\d+)$/u;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/u;
 const DEP_SECTIONS = ["dependencies", "devDependencies", "optionalDependencies"];
+
+/**
+ * @param {unknown} predicate
+ * @returns {{ op: "" | "<" | "<=", tuple: [number, number, number] } | null}
+ */
+const parseWhileLatest = (predicate) => {
+    if (typeof predicate !== "string") return null;
+    const match = WHILE_LATEST_RE.exec(predicate);
+    if (!match) return null;
+    const op = /** @type {"" | "<" | "<="} */ (match[1] ?? "");
+    return {
+        op,
+        tuple: [Number(match[2]), Number(match[3]), Number(match[4])],
+    };
+};
+
+/**
+ * @param {Record<string, unknown> | null | undefined} waiver
+ * @param {unknown} latestVersion
+ * @returns {boolean}
+ */
+export const waiverMatchesLatest = (waiver, latestVersion) => {
+    const parsed = parseWhileLatest(waiver?.whileLatest);
+    if (!parsed || typeof latestVersion !== "string") return false;
+    const latestMatch = SEMVER_PARTS_RE.exec(latestVersion);
+    if (!latestMatch) return false;
+    const cmp =
+        (Number(latestMatch[1]) - parsed.tuple[0]) ||
+        (Number(latestMatch[2]) - parsed.tuple[1]) ||
+        (Number(latestMatch[3]) - parsed.tuple[2]);
+    const prerelease = latestMatch[4] ?? null;
+    if (parsed.op === "<") return cmp < 0;
+    if (parsed.op === "<=") return cmp <= 0;
+    return cmp === 0 && prerelease === null;
+};
 
 /**
  * @param {Record<string, unknown>} waivers
@@ -22,7 +59,8 @@ export const hasValidWaiver = (waivers, ownerVeto, name) => {
         typeof w === "object" &&
         typeof w.reason === "string" && w.reason.trim().length > 0 &&
         typeof w.issue === "string" && /^https?:\/\/.+\/issues\/\d+$/u.test(w.issue) &&
-        typeof w.lane === "string" && w.lane.trim().length > 0,
+        typeof w.lane === "string" && w.lane.trim().length > 0 &&
+        parseWhileLatest(w.whileLatest) !== null,
     );
 };
 
@@ -49,7 +87,9 @@ export const evaluateDepsPolicy = ({ policy, manifest, lockfile }) => {
             violations.push(`deps-waivers.json: ${name} is listed in ownerVeto and cannot be waived`);
         }
         if (!hasValidWaiver(waivers, new Set(), name)) {
-            violations.push(`deps-waivers.json: waiver for ${name} requires { reason, issue (canonical URL), lane }`);
+            violations.push(
+                `deps-waivers.json: waiver for ${name} requires { reason, issue (canonical URL), lane, whileLatest (<X.Y.Z | <=X.Y.Z | X.Y.Z) }`,
+            );
         }
     }
 

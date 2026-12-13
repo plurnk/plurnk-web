@@ -1,7 +1,19 @@
 {
     "name": "@plurnk/plurnk-web",
     "version": "6.4.0",
-    "description": "Plurnk daemon module serving an OTM document.",
+    "description": "Browser and installable PWA workbench for Plurnk — live ACPv2 sessions, collaborative workspace files, and scoped configuration.",
+    "keywords": [
+        "plurnk",
+        "agent",
+        "acp",
+        "agent-client-protocol",
+        "mcp",
+        "model-context-protocol",
+        "pwa",
+        "collaborative-editor",
+        "yjs",
+        "on-the-money"
+    ],
     "type": "module",
     "license": "MIT",
     "engines": {
@@ -13,7 +25,7 @@
         "url": "git+https://github.com/plurnk/plurnk-web.git"
     },
     "bugs": {
-        "url": "https://github.com/plurnk/plurnk/issues"
+        "url": "https://github.com/plurnk/plurnk-web/issues"
     },
     "publishConfig": {
         "access": "public"

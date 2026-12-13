@@ -25,8 +25,16 @@ test("{§web-package} every package the module imports is a declared dependency"
     assert.deepEqual(undeclared, [], "a runtime import resolves through a declared dependency");
 });
 
-test("{§web-package} the package exports its native module and ships root defaults", async () => {
+test("{§web-package} the package exports its native module, ships root defaults, and declares npm metadata", async () => {
     const manifest = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8"));
+    assert.equal(typeof manifest.description, "string");
+    assert.ok(manifest.description.trim().length > 0, "package.json declares a non-empty description");
+    assert.ok(Array.isArray(manifest.keywords) && manifest.keywords.length > 0, "package.json declares non-empty keywords");
+    assert.ok(
+        manifest.keywords.every((kw) => typeof kw === "string" && kw.trim().length > 0),
+        "every package.json keyword is a non-empty string",
+    );
+    assert.equal(manifest.bugs?.url, "https://github.com/plurnk/plurnk-web/issues");
     assert.deepEqual(manifest.exports, {
         "./module": {
             types: "./types/module.d.ts",
@@ -58,9 +66,9 @@ test("{§web-package} browser ACP client info versions stay in lockstep with pac
     }
 });
 
-test("{§web-package} deps:check enforces caret range grammar, watched ledger, single-major peers, and allowScripts", async () => {
-    const { evaluateDepsPolicy, runDepsCheck } = await import("../scripts/deps-check.mjs");
-    const { evaluateDriftAge } = await import("../scripts/deps-drift.mjs");
+test("{§web-package} deps:check and deps:drift enforce caret range grammar, watched ledger, whileLatest waiver predicates, single-major peers, and allowScripts", async () => {
+    const { evaluateDepsPolicy, runDepsCheck, waiverMatchesLatest } = await import("../scripts/deps-check.mjs");
+    const { evaluateDriftAge, evaluateRegistryDrift } = await import("../scripts/deps-drift.mjs");
     assert.deepEqual(await runDepsCheck(), []);
 
     const [policyRaw, manifestRaw, lockfileRaw] = await Promise.all([
@@ -92,6 +100,56 @@ test("{§web-package} deps:check enforces caret range grammar, watched ledger, s
         evaluateDepsPolicy({ policy, manifest, lockfile: unreviewedScript })
             .some((v) => v.includes("allowScripts does not review install script for native-addon@1.0.0")),
     );
+
+    const missingWhileLatest = structuredClone(policy);
+    delete missingWhileLatest.waivers.ondine.whileLatest;
+    assert.ok(
+        evaluateDepsPolicy({ policy: missingWhileLatest, manifest, lockfile })
+            .some((v) => v.includes("waiver for ondine requires") && v.includes("whileLatest")),
+    );
+
+    for (const badPredicate of ["", ">=0.0.4", "^0.0.3", "<0.0", "< 0.0.4"]) {
+        const malformedWhileLatest = structuredClone(policy);
+        malformedWhileLatest.waivers.ondine.whileLatest = badPredicate;
+        assert.ok(
+            evaluateDepsPolicy({ policy: malformedWhileLatest, manifest, lockfile })
+                .some((v) => v.includes("waiver for ondine requires") && v.includes("whileLatest")),
+            `malformed whileLatest '${badPredicate}' fails deps:check`,
+        );
+    }
+
+    assert.equal(waiverMatchesLatest({ whileLatest: "<0.0.4" }, "0.0.2"), true);
+    assert.equal(waiverMatchesLatest({ whileLatest: "<0.0.4" }, "0.0.3"), true);
+    assert.equal(waiverMatchesLatest({ whileLatest: "<0.0.4" }, "0.0.4"), false);
+    assert.equal(waiverMatchesLatest({ whileLatest: "<0.0.4" }, "0.1.0"), false);
+    assert.equal(waiverMatchesLatest({ whileLatest: "<=0.0.3" }, "0.0.3"), true);
+    assert.equal(waiverMatchesLatest({ whileLatest: "<=0.0.3" }, "0.0.4"), false);
+    assert.equal(waiverMatchesLatest({ whileLatest: "0.0.3" }, "0.0.2"), false);
+    assert.equal(waiverMatchesLatest({ whileLatest: "0.0.3" }, "0.0.3"), true);
+    assert.equal(waiverMatchesLatest({ whileLatest: "0.0.3" }, "0.0.4"), false);
+    assert.equal(waiverMatchesLatest({ whileLatest: "0.0.3" }, "0.0.3-alpha.1"), false);
+
+    const activeWaiverDrift = evaluateRegistryDrift({
+        results: [{ section: "dependencies", name: "ondine", spec: "0.0.2", latest: "0.0.3" }],
+        lock: lockfile,
+        policy,
+    });
+    assert.deepEqual(activeWaiverDrift.blockers, []);
+    assert.equal(activeWaiverDrift.waived.length, 1);
+    assert.equal(activeWaiverDrift.waived[0].name, "ondine");
+    assert.equal(activeWaiverDrift.waived[0].latest, "0.0.3");
+    assert.equal(activeWaiverDrift.waived[0].whileLatest, "<0.0.4");
+
+    for (const bumpedLatest of ["0.0.4", "0.1.0"]) {
+        const expiredWaiverDrift = evaluateRegistryDrift({
+            results: [{ section: "dependencies", name: "ondine", spec: "0.0.2", latest: bumpedLatest }],
+            lock: lockfile,
+            policy,
+        });
+        assert.deepEqual(expiredWaiverDrift.waived, []);
+        assert.equal(expiredWaiverDrift.blockers.length, 1);
+        assert.match(expiredWaiverDrift.blockers[0], /waiver self-expired.*moved past whileLatest '<0\.0\.4'/u);
+    }
 
     const expiredNow = Date.parse("2027-02-01T00:00:00Z");
     assert.equal(evaluateDriftAge(policy, expiredNow).length, 2);
