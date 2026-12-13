@@ -4,7 +4,7 @@ import { $, $$, on, the } from "on_the_money";
 import accessHeaders from "./access-headers.js";
 import { boundedFetch, readBodyBounded } from "./deadline.js";
 import { isFilesOnlyPolicy, workspaceFileUrl } from "./endpoints.js";
-import describeFailure from "./failure.js";
+import describeFailure, { formatProblemRecord } from "./failure.js";
 import { buildFileTree, formatFileSize } from "./file-merge.js";
 import {
     ensureValidAccessToken,
@@ -12,6 +12,7 @@ import {
     recoverFromUnauthorized,
     withAccessTokenQuery,
 } from "./oidc.js";
+import problemFromResponse from "./problem-response.js";
 import { isRasterImageFile, mountWorkspaceFileEditor, parseRevision } from "./workspace-file-editor.js";
 import { isRecord } from "./workspace-records.js";
 
@@ -406,17 +407,29 @@ export function mountWorkspaceFilesPanel(panel, {
                     if (!response.ok) {
                         let detail = `Upload failed (${response.status}) for ${destPath}.`;
                         let recovery = "";
-                        try {
-                            const body = await readBodyBounded(() => response.json(), {
-                                timeoutMs: UPLOAD_ERROR_BODY_TIMEOUT_MS,
-                                signals: [signal],
-                            });
-                            if (isRecord(body)) {
-                                if (typeof body.detail === "string" && body.detail !== "") detail = body.detail;
-                                if (typeof body.recovery === "string") recovery = body.recovery;
+                        const refusalError = await problemFromResponse(response.clone(), {
+                            allowJson: true,
+                            timeoutMs: UPLOAD_ERROR_BODY_TIMEOUT_MS,
+                            signals: [signal],
+                        });
+                        if (refusalError) {
+                            const described = await describeFailure(refusalError);
+                            if (described.message) detail = described.message;
+                            recovery = described.recovery;
+                        } else {
+                            try {
+                                const body = await readBodyBounded(() => response.json(), {
+                                    timeoutMs: UPLOAD_ERROR_BODY_TIMEOUT_MS,
+                                    signals: [signal],
+                                });
+                                if (isRecord(body)) {
+                                    const formatted = formatProblemRecord(body);
+                                    if (formatted.message) detail = formatted.message;
+                                    if (formatted.recovery) recovery = formatted.recovery;
+                                }
+                            } catch {
+                                // Keep status summary when body is not JSON.
                             }
-                        } catch {
-                            // Keep status summary when body is not JSON.
                         }
                         if (response.status === 412 && recovery === "") {
                             recovery = "Rename the file before uploading or replace it after removing the existing copy.";

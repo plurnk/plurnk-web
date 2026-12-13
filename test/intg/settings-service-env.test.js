@@ -432,10 +432,10 @@ test("{§web-workspace-settings} Service tab, storage quota, workspace delete, m
                         const helpPanel = settingsArticle.locator('[data-settings-panel="help"]');
                         await helpPanel.locator('dl[aria-label="Keyboard shortcuts"]').waitFor({ state: "visible" });
                         const helpFilter = helpPanel.getByRole("searchbox", { name: "Filter commands", exact: true });
-                        await helpFilter.fill("rollback");
+                        await helpFilter.fill("rewind");
                         assert.deepEqual(
                             await helpPanel.locator("[data-command-name]:not([hidden])").evaluateAll((els) => els.map((el) => el.getAttribute("data-command-name"))),
-                            ["rollback"],
+                            ["rewind"],
                         );
                         const aboutPanel = settingsArticle.locator("[data-about-section]");
                         await aboutPanel.waitFor({ state: "visible" });

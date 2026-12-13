@@ -12,6 +12,7 @@ import {
     settleAcceptedResponse,
 } from "./deadline.js";
 import { acpOrigin, acpUrl } from "./endpoints.js";
+import { formatProblemRecord } from "./failure.js";
 import { visitSignal } from "./page-lifetime.js";
 import problemFromResponse from "./problem-response.js";
 import { isRecord } from "./session-translator.js";
@@ -327,14 +328,11 @@ export function extractTerminalFailure(metaPlurnk, stopReason) {
         return undefined;
     }
     const problem = isRecord(terminalResult?.problem) ? terminalResult.problem : terminalResult;
-    const message = typeof problem?.detail === "string"
-        ? problem.detail
-        : typeof problem?.title === "string"
-            ? problem.title
-            : "Session loop failed.";
+    const formatted = isRecord(problem) ? formatProblemRecord(problem) : null;
+    const message = [formatted?.message, formatted?.recovery].filter(Boolean).join(" ") || "Session loop failed.";
     return {
         message,
-        status: typeof terminalResult?.status === "number" ? terminalResult.status : undefined,
+        status: typeof terminalResult?.status === "number" ? terminalResult.status : (formatted?.status ?? undefined),
         problem,
         terminal: metaPlurnk?.terminal ?? terminalResult,
     };

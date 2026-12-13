@@ -114,7 +114,7 @@ export function outcomeOf(receipt, status, error) {
         const receiptDetail = textOf(receipt?.detail);
         parts.push(
             problemHead,
-            diagnostic && !diagnostic.includes("\n") && !problemHead.includes(diagnostic) ? diagnostic : "",
+            diagnostic && !diagnostic.includes("\n") && !problemHead.toLowerCase().includes(diagnostic.toLowerCase()) ? diagnostic : "",
             receiptDetail && receiptDetail !== problemHead ? receiptDetail : "",
         );
     } else if (status === 204) parts.push(textOf(receipt?.detail));
@@ -132,7 +132,7 @@ export function problemDisclosureOf(receipt, status, error) {
     const recovery = textOf(problem.recovery);
     /** @type {string[]} */
     const parts = [];
-    if (diagnostic && !summary.includes(diagnostic)) parts.push(diagnostic);
+    if (diagnostic && !summary.toLowerCase().includes(diagnostic.toLowerCase())) parts.push(diagnostic);
     if (recovery) parts.push(recovery.startsWith("Recovery:") ? recovery : `Recovery: ${recovery}`);
     return parts.join("\n\n");
 }

@@ -192,7 +192,7 @@ export default async function verifySessionCommands({ t, withDaemon }) {
             assert.deepEqual(names, [
                 "help", "models", "model", "effort", "persona", "child", "mode",
                 "workspaces", "workspace", "rename", "sessions", "session", "fork", "parent",
-                "enter", "older", "newer", "loops", "loop", "rollback", "share", "storage", "update",
+                "enter", "older", "newer", "loops", "loop", "rewind", "share", "storage", "update",
                 "review", "accept", "approve", "reject", "cancel", "edit", "answer",
                 "mcp", "skills", "schedule", "personas", "members", "env", "learn", "yolo", "stop", "logout",
             ]);
@@ -238,7 +238,7 @@ export default async function verifySessionCommands({ t, withDaemon }) {
             assert.equal(model.requests.length, 0);
             assert.equal(await page.locator("[data-messages] > li").count(), 0);
             for (const input of sent) {
-                assert.ok(["_plurnk/action", "session/resume", "session/set_config_option", "session/options", "session/cancel", "providers/list"].includes(input.method));
+                assert.ok(["_plurnk/action", "session/resume", "session/rewind", "session/set_config_option", "session/options", "session/cancel", "providers/list"].includes(input.method));
             }
             await field.fill("Lifecycle fixture: command-followup.");
             await page.getByRole("button", { name: "Send", exact: true }).click();

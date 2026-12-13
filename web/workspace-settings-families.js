@@ -13,6 +13,7 @@ import {
 import { createModelEffortSync } from "./effort-select.js";
 import { daemonPolicy } from "./endpoints.js";
 import { mountEnvSectionController } from "./env-panel.js";
+import { formatProblemRecord } from "./failure.js";
 import {
     createModelSearchCache,
     readSessionConfigOptions,
@@ -297,9 +298,11 @@ export function mountFamilyAndEnvSections(article, {
             const alias = typeof item.alias === "string" ? item.alias : "";
             const origin = typeof item.origin === "string" ? item.origin : scope;
             const state = typeof item.state === "string" ? item.state : "active";
-            const problemDetail = state === "unavailable" && isRecord(item.problem)
-                ? (typeof item.problem.detail === "string" ? item.problem.detail
-                    : typeof item.problem.title === "string" ? item.problem.title : "")
+            const formattedProblem = state === "unavailable" && isRecord(item.problem)
+                ? formatProblemRecord(item.problem)
+                : null;
+            const problemDetail = formattedProblem
+                ? [formattedProblem.message, formattedProblem.recovery].filter(Boolean).join(" ")
                 : "";
             const isSelectedSessionPersona = family === "personas" && scope === "session" && alias === currentSessionPersona;
             const isDefaultPersona = family === "personas"

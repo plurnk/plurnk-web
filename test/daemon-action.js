@@ -166,7 +166,7 @@ export class DaemonTestAgent {
             initPromise: conn.agent.request(methods.agent.initialize, {
                 protocolVersion: PROTOCOL_VERSION,
                 info: { name: "@plurnk/plurnk-web-test", version: "0.0.0" },
-                capabilities: { session: { commands: { skill: {} }, promptSuggestions: {} } },
+                capabilities: { session: { commands: { skill: {} }, promptSuggestions: {}, rewind: {} } },
             }).then((res) => {
                 connected = true;
                 return res;

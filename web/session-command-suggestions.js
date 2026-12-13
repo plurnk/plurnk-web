@@ -16,7 +16,7 @@ export const COMMANDS = new Set([
     "child",
     "mode",
     "fork",
-    "rollback",
+    "rewind",
     "share",
     "storage",
     "update",
@@ -71,7 +71,7 @@ export const SLASH_COMMAND_NAMES = Object.freeze([
     "/stop",
     "/loops",
     "/loop",
-    "/rollback",
+    "/rewind",
     "/share",
     "/storage",
     "/update",
@@ -153,6 +153,7 @@ const SCHEDULE_ADD_FLAGS = Object.freeze([
  *   readonly workspaces?: readonly string[],
  *   readonly sessions?: readonly string[],
  *   readonly loops?: readonly string[],
+ *   readonly cursors?: readonly string[],
  *   readonly gateIds?: readonly string[],
  *   readonly familyAliases?: Partial<Record<"mcp" | "skills" | "schedule" | "personas" | "members" | "env", readonly string[]>>,
  *   readonly projectRoot?: string | null,
@@ -273,6 +274,11 @@ function resolveArgumentStage(cmd, completedArgs, sources) {
     if (cmd === "loop") {
         return completedArgs.length === 0
             ? { candidates: sources.loops ?? [], advances: false }
+            : { candidates: [], advances: false };
+    }
+    if (cmd === "rewind") {
+        return completedArgs.length === 0
+            ? { candidates: sources.cursors ?? [], advances: false }
             : { candidates: [], advances: false };
     }
     if (cmd === "help") {

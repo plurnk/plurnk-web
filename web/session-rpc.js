@@ -205,6 +205,7 @@ export async function probeWebSocketAuthFailure({
  *     readonly setConfigOption: unknown,
  *     readonly resume: unknown,
  *     readonly fork: unknown,
+ *     readonly rewind: unknown,
  *     readonly options: unknown,
  *     readonly cancel: unknown,
  *     readonly list: unknown,
@@ -319,6 +320,12 @@ export async function executeAgentAction(agentRpc, agentMethods, {
                     ...(projectRoot !== undefined ? { projectRoot } : {}),
                 },
             },
+        });
+    }
+    if (actionKind === "session/rewind") {
+        return await agentRpc.request(agentMethods.session.rewind, {
+            sessionId: sessionId || resolvedTargetId,
+            cursorId: String(actionParams.cursorId ?? ""),
         });
     }
     if (actionKind === "session/cancel") {

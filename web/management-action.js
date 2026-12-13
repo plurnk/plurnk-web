@@ -547,6 +547,11 @@ function createPooledConnection(poolKey, endpoint, headers, config) {
         const initRes = /** @type {unknown} */ (await conn.agent.request(methods.agent.initialize, {
             protocolVersion: PROTOCOL_VERSION,
             info: { name: "@plurnk/plurnk-web", version: webVersion() },
+            capabilities: {
+                session: {
+                    rewind: {},
+                },
+            },
         }));
         if (isRecord(initRes)) {
             if (isRecord(initRes.info)) recordServiceVersion(initRes.info.version);

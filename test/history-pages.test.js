@@ -4,6 +4,7 @@ import { createServer } from "node:http";
 import test from "node:test";
 import HistoryPages from "../web/history-pages.js";
 import SessionAgent, { buildPromptBlocks } from "../web/session-agent.js";
+import { applyCursorUpdate, applySessionRewound, rewindMessages } from "../web/session-state-projection.js";
 import { SessionTranslator } from "../web/session-translator.js";
 import { createAcpServerFixture } from "./acp-server-fixture.js";
 
@@ -399,7 +400,7 @@ test("{§web-session-observer} {§web-session-input} {§web-session-conversation
         assert.deepEqual(initReq?.params, {
             protocolVersion: 2,
             info: { name: "@plurnk/plurnk-web", version: manifest.version },
-            capabilities: { session: { commands: { skill: {} }, promptSuggestions: {} } },
+            capabilities: { session: { commands: { skill: {} }, promptSuggestions: {}, rewind: {} } },
         });
         const promptReq = transport.requests.find((r) => r.method === "session/prompt");
         const promptParams = /** @type {{ prompt: unknown[] }} */ (promptReq?.params);
@@ -459,4 +460,238 @@ test("{§web-session-conversation} unpublished inter-session inbox user_message_
     assert.equal(published[0]?.id, "1/1/1");
     assert.equal(published[0]?._meta?.plurnk?.op, "send");
     assert.equal(published[0]?._meta?.plurnk?.published, undefined);
+});
+
+test("{§web-session-observer} {§web-session-history} session_rewound truncates user prompts and 2-item tool-call pairs, cancels removed pending gates, and prunes invalidated cursors and history pages", async (t) => {
+    // 1. Direct projection: 2-item tool-call pair (`call:<id>` + `<id>:result`) stays intact on `after` rewind,
+    //    while subsequent user/tool/assistant items and invalidated cursors are pruned.
+    const transcript = SessionTranslator.projectMessages([
+        {
+            sessionUpdate: "user_message_chunk",
+            messageId: "u1",
+            content: { type: "text", text: "First prompt" },
+            _meta: { plurnk: { coordinate: "1/1/1", loopId: 1 } },
+        },
+        {
+            sessionUpdate: "tool_call_update",
+            toolCallId: "1/1/2",
+            name: "read",
+            status: "completed",
+            rawInput: { path: "a.md" },
+            rawOutput: { status: 200 },
+            content: [{ type: "content", content: { type: "text", text: "alpha" } }],
+            _meta: { plurnk: { coordinate: "1/1/2", op: "read", origin: "model", loopId: 1 } },
+        },
+        {
+            sessionUpdate: "agent_message_chunk",
+            messageId: "a1",
+            content: { type: "text", text: "First reply" },
+            _meta: { plurnk: { coordinate: "1/1/3", loopId: 1 } },
+        },
+        {
+            sessionUpdate: "user_message_chunk",
+            messageId: "u2",
+            content: { type: "text", text: "Second prompt" },
+            _meta: { plurnk: { coordinate: "2/1/1", loopId: 2 } },
+        },
+        {
+            sessionUpdate: "tool_call_update",
+            toolCallId: "2/1/2",
+            name: "edit",
+            status: "completed",
+            rawInput: { path: "b.md" },
+            rawOutput: { status: 200 },
+            content: [{ type: "content", content: { type: "text", text: "beta" } }],
+            _meta: { plurnk: { coordinate: "2/1/2", op: "edit", origin: "model", loopId: 2 } },
+        },
+    ], []);
+    assert.deepEqual(
+        transcript.map((m) => m.id),
+        ["u1", "call:1/1/2", "1/1/2:result", "a1", "u2", "call:2/1/2", "2/1/2:result"],
+    );
+
+    let state = {};
+    for (const cursor of [
+        { cursorId: "before:1/1/1", anchor: { type: "user_message", messageId: "u1", position: "before" }, capabilities: { rewind: {} } },
+        { cursorId: "after:1/1/2", anchor: { type: "tool_call", toolCallId: "1/1/2", position: "after" }, capabilities: { rewind: {} } },
+        { cursorId: "after:1/1/3", anchor: { type: "agent_message", messageId: "a1", position: "after" }, capabilities: { rewind: {} } },
+        { cursorId: "before:2/1/1", anchor: { type: "user_message", messageId: "u2", position: "before" }, capabilities: { rewind: {} } },
+        { cursorId: "after:2/1/2", anchor: { type: "tool_call", toolCallId: "2/1/2", position: "after" }, capabilities: { rewind: {} } },
+    ]) {
+        state = applyCursorUpdate(state, cursor).state;
+    }
+
+    // Rewind to `after:1/1/2`: keeps `u1`, `call:1/1/2`, AND `1/1/2:result`, drops `a1`, `u2`, `2/1/2`,
+    // and prunes `after:1/1/2` plus every later cursor while preserving `before:1/1/1`.
+    const afterToolAnchor = /** @type {any} */ (state.cursors)["after:1/1/2"].anchor;
+    const afterToolRewind = rewindMessages(transcript, "after:1/1/2", afterToolAnchor);
+    assert.deepEqual(afterToolRewind.messages.map((m) => m.id), ["u1", "call:1/1/2", "1/1/2:result"]);
+    const stateAfterTool = applySessionRewound(state, "after:1/1/2", afterToolRewind.messages, afterToolRewind.removed);
+    assert.equal(stateAfterTool.changed, true);
+    assert.deepEqual(Object.keys(/** @type {any} */ (stateAfterTool.state.cursors)), ["before:1/1/1"]);
+    assert.equal(stateAfterTool.removedToolCallIds.has("2/1/2"), true);
+    assert.equal(stateAfterTool.removedToolCallIds.has("1/1/2"), false);
+
+    // Rewind to `before:1/1/1` (`user_message` `position: "before"`): removes `u1` and everything after it,
+    // leaving zero messages and zero cursors.
+    const beforeUserAnchor = /** @type {any} */ (stateAfterTool.state.cursors)["before:1/1/1"].anchor;
+    const beforeUserRewind = rewindMessages(afterToolRewind.messages, "before:1/1/1", beforeUserAnchor);
+    assert.deepEqual(beforeUserRewind.messages, []);
+    const stateBeforeUser = applySessionRewound(
+        stateAfterTool.state,
+        "before:1/1/1",
+        beforeUserRewind.messages,
+        beforeUserRewind.removed,
+    );
+    assert.deepEqual(/** @type {any} */ (stateBeforeUser.state.cursors), {});
+
+    // Coordinate-tuple fallback when cursorId was not in loaded `state.cursors`.
+    const coordFallback = rewindMessages(transcript, "before:2/1/1", undefined);
+    assert.deepEqual(coordFallback.messages.map((m) => m.id), ["u1", "call:1/1/2", "1/1/2:result", "a1"]);
+
+    // HistoryPages.rewind truncates across loaded older pages and drops completely rewound newer pages.
+    const pages = new HistoryPages();
+    pages.snapshot({ messages: transcript.slice(3), older: "/older/loop1" });
+    pages.accept("/older/loop1", { final: true, messages: transcript.slice(0, 3), older: null });
+    assert.deepEqual(ids(pages), ["u1", "call:1/1/2", "1/1/2:result", "a1", "u2", "call:2/1/2", "2/1/2:result"]);
+    pages.rewind("after:1/1/2", { type: "tool_call", toolCallId: "1/1/2", position: "after" });
+    pages.live([]);
+    assert.deepEqual(ids(pages), ["u1", "call:1/1/2", "1/1/2:result"]);
+    assert.deepEqual(pages.view().gaps, []);
+
+    // 2. End-to-end SessionAgent live `session_rewound` cancels pending gates for removed tool calls and notifies subscribers.
+    const acp = createAcpServerFixture();
+    const server = createServer((req, res) => acp.handleHttp(req, res));
+    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const port = /** @type {import("node:net").AddressInfo} */ (server.address()).port;
+    const acpEndpoint = `http://127.0.0.1:${port}/acp`;
+    t.after(async () => {
+        await acp.close();
+        server.closeAllConnections();
+        await new Promise((resolve) => server.close(() => resolve(undefined)));
+    });
+
+    acp.onAcp((msg) => {
+        if (msg.method === "session/resume") {
+            const pushTimer = setTimeout(() => {
+                acp.pushFrame({
+                    jsonrpc: "2.0",
+                    id: "perm-1",
+                    method: "session/request_permission",
+                    params: {
+                        sessionId: "7#session1",
+                        title: "edit x.ts",
+                        subject: {
+                            type: "tool_call",
+                            toolCall: { toolCallId: "1/2/1", title: "edit x.ts" },
+                        },
+                        options: [{ optionId: "allow_once", name: "Accept", kind: "allow_once" }],
+                        _meta: {
+                            plurnk: {
+                                proposal: {
+                                    logEntryId: 55,
+                                    sessionId: 9,
+                                    session: "session1",
+                                    loopId: 1,
+                                    turnId: 2,
+                                    coordinate: "1/2/1",
+                                    op: "edit",
+                                    target: { raw: "x.ts" },
+                                    body: "new",
+                                    attrs: {},
+                                    owner: "session1",
+                                    disposition: "pending",
+                                },
+                            },
+                        },
+                    },
+                });
+            }, 15);
+            void pushTimer;
+            return {
+                updates: [
+                    {
+                        sessionUpdate: "user_message_chunk",
+                        messageId: "u1",
+                        content: { type: "text", text: "Hello" },
+                        _meta: { plurnk: { coordinate: "1/1/1", loopId: 1 } },
+                    },
+                    {
+                        sessionUpdate: "cursor_update",
+                        cursorId: "before:1/1/1",
+                        anchor: { type: "user_message", messageId: "u1", position: "before" },
+                        capabilities: { rewind: {} },
+                    },
+                    {
+                        sessionUpdate: "tool_call_update",
+                        toolCallId: "1/1/2",
+                        name: "read",
+                        status: "completed",
+                        rawOutput: { status: 200 },
+                        content: [{ type: "content", content: { type: "text", text: "ok" } }],
+                        _meta: { plurnk: { coordinate: "1/1/2", op: "read", origin: "model", loopId: 1 } },
+                    },
+                    {
+                        sessionUpdate: "cursor_update",
+                        cursorId: "after:1/1/2",
+                        anchor: { type: "tool_call", toolCallId: "1/1/2", position: "after" },
+                        capabilities: { rewind: {} },
+                    },
+                    {
+                        sessionUpdate: "tool_call",
+                        toolCallId: "1/2/1",
+                        name: "edit",
+                        status: "pending",
+                        rawInput: { path: "x.ts" },
+                        _meta: { plurnk: { coordinate: "1/2/1", op: "edit", origin: "model", loopId: 1 } },
+                    },
+                    { sessionUpdate: "replay_complete" },
+                ],
+                result: {
+                    configOptions: [],
+                    availableCommands: [],
+                    _meta: {
+                        plurnk: {
+                            history: { older: null, hasMore: false, beforeLoopSeq: null },
+                            status: { id: 9, name: "session1", lifecycle: "parked", inbox: [], descendants: [] },
+                        },
+                    },
+                },
+            };
+        }
+        return { result: {} };
+    });
+
+    const agent = new SessionAgent({ url: acpEndpoint, sessionId: "7#session1" });
+    /** @type {string[][]} */
+    const seenMessageSnapshots = [];
+    const interrupted = await agent.resume({}, {
+        onMessagesChanged: ({ messages }) => {
+            seenMessageSnapshots.push(messages.map((m) => m.id));
+        },
+    });
+    assert.equal(interrupted.stopReason, "interrupt");
+    assert.equal(agent.pendingGates.length, 1);
+    assert.deepEqual(agent.messages.map((m) => m.id), ["u1", "call:1/1/2", "1/1/2:result", "call:1/2/1"]);
+
+    // Hold the interrupted session while the daemon emits `session_rewound` to `after:1/1/2`.
+    const heldPromise = agent.resume(
+        { gates: agent.pendingGates.map((g) => g.id) },
+        {
+            onMessagesChanged: ({ messages }) => {
+                seenMessageSnapshots.push(messages.map((m) => m.id));
+            },
+        },
+    );
+    setTimeout(() => {
+        acp.push({ sessionUpdate: "session_rewound", cursorId: "after:1/1/2" }, "7#session1");
+    }, 20);
+
+    const afterRewind = await heldPromise;
+    assert.equal(afterRewind.stopReason, "end_turn");
+    assert.equal(agent.pendingGates.length, 0, "pending gate for removed tool call 1/2/1 is cancelled");
+    assert.deepEqual(agent.messages.map((m) => m.id), ["u1", "call:1/1/2", "1/1/2:result"]);
+    assert.deepEqual(Object.keys(/** @type {any} */ (agent.state.cursors)), ["before:1/1/1"]);
+    assert.deepEqual(seenMessageSnapshots.at(-1), ["u1", "call:1/1/2", "1/1/2:result"]);
+    agent.close();
 });

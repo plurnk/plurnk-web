@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { unwrapAcpFailure } from "../web/acp-http.js";
+import describeFailure from "../web/failure.js";
+import problemFromResponse from "../web/problem-response.js";
 import {
     expandPromptCommand,
     extractOpenPaths,
@@ -12,6 +15,7 @@ import {
     resolvePromptCommand,
     selectGate,
 } from "../web/session-command-parser.js";
+import { resolveRewindCursorId } from "../web/session-commands.js";
 
 test("{§web-session-input} isLocalExec distinguishes local shell and plurnk expressions from escaped prompts", () => {
     assert.equal(isLocalExec("!git status"), true);
@@ -132,7 +136,26 @@ test("{§web-session-commands} isCommand and parseCommand enforce arity, shell-s
     assert.throws(() => parseCommand("/nonexistent"), /Unknown command \/nonexistent/u);
     assert.throws(() => parseCommand("/yolo on"), /Invalid arguments for \/yolo/u);
     assert.throws(() => parseCommand("/effort low high"), /Invalid arguments for \/effort/u);
-    assert.throws(() => parseCommand("/rollback"), /Invalid arguments for \/rollback/u);
+    assert.throws(() => parseCommand("/rewind"), /Invalid arguments for \/rewind/u);
+    assert.deepEqual(parseCommand("/rewind after:1/1/2"), {
+        name: "rewind",
+        rest: "after:1/1/2",
+        args: ["after:1/1/2"],
+    });
+    assert.equal(resolveRewindCursorId("before:1/1/1"), "before:1/1/1");
+    assert.equal(resolveRewindCursorId("after:1/1/2"), "after:1/1/2");
+    assert.equal(resolveRewindCursorId("1/1/2"), "after:1/1/2");
+    assert.equal(resolveRewindCursorId("log:///1/1/2/edit"), "after:1/1/2");
+    assert.equal(
+        resolveRewindCursorId("1/1/1", {
+            "before:1/1/1": {
+                cursorId: "before:1/1/1",
+                anchor: { type: "user_message", messageId: "u1", position: "before" },
+                capabilities: { rewind: {} },
+            },
+        }),
+        "before:1/1/1",
+    );
     assert.throws(() => parseCommand("/rename   "), /Invalid arguments for \/rename/u);
     assert.deepEqual(parseCommand("/share"), {
         name: "share",
@@ -158,10 +181,18 @@ test("{§web-session-commands} formatExecResults, formatFamilyResult, and select
                 { content: "line one" },
                 { message: "noted" },
                 { problem: { detail: "Refused by policy." } },
+                {
+                    problem: {
+                        title: "Forbidden",
+                        detail: "Write denied.",
+                        diagnostic: "missing scope files:write:7",
+                        recovery: "Sign in with write access.",
+                    },
+                },
                 { status: 204 },
             ],
         }),
-        "line one\nnoted\nRefused by policy.\n204",
+        "line one\nnoted\nRefused by policy.\nWrite denied. — missing scope files:write:7 Sign in with write access.\n204",
     );
 
     assert.deepEqual(
@@ -181,13 +212,24 @@ test("{§web-session-commands} formatExecResults, formatFamilyResult, and select
                 status: "done",
                 results: [
                     { index: 0, server: "plurnk", tool: "write", status: 200, uri: "workspace:///a.md", preview: "ok" },
-                    { index: 1, server: "git", tool: "status", status: 502, problem: { detail: "offline" } },
+                    {
+                        index: 1,
+                        server: "git",
+                        tool: "status",
+                        status: 502,
+                        problem: {
+                            title: "Bad Gateway",
+                            detail: "offline",
+                            diagnostic: "ECONNREFUSED 127.0.0.1:9000",
+                            recovery: "Start the git server.",
+                        },
+                    },
                 ],
             },
         ),
         {
             message: "macro  done (2 steps)",
-            literal: "[1] plurnk.write  200  workspace:///a.md\n    ok\n[2] git.status  502\n    ! offline",
+            literal: "[1] plurnk.write  200  workspace:///a.md\n    ok\n[2] git.status  502\n    ! offline — ECONNREFUSED 127.0.0.1:9000 Start the git server.",
         },
     );
     assert.deepEqual(
@@ -205,4 +247,97 @@ test("{§web-session-commands} formatExecResults, formatFamilyResult, and select
     assert.throws(() => selectGate([], undefined, "accept"), /No pending gates/u);
     assert.throws(() => selectGate([g1, g2], undefined, "accept"), /Specify @<id> for \/accept/u);
     assert.throws(() => selectGate([g1], "@missing", "accept"), /No pending gate with id @missing/u);
+});
+
+test("{§web-session-commands} {§web-workspace-settings} describeFailure, problemFromResponse, and unwrapAcpFailure unwrap all ProblemDetails carriers, fall back from empty detail to title, and deduplicate diagnostic case-insensitively", async () => {
+    const baseProblem = {
+        type: "https://problems.plurnk.xyz/acp/conflict",
+        title: "Conflict",
+        status: 409,
+        detail: "Session is busy.",
+        diagnostic: "loop 3\nis running",
+        recovery: "Wait for loop 3 or run /stop.",
+        retryable: false,
+    };
+
+    for (const carrier of [
+        new Error("wrapped", { cause: baseProblem }),
+        { problem: baseProblem },
+        { result: { problem: baseProblem } },
+        { code: -32000, message: "RPC failed", data: { plurnk: { problem: baseProblem } } },
+        { code: -32000, message: "RPC failed", data: { problem: baseProblem } },
+        { code: -32603, message: "HTTP 503", data: { status: 409, body: baseProblem } },
+        { status: 409, body: JSON.stringify(baseProblem) },
+        { code: -32000, message: "RPC failed", data: baseProblem },
+        baseProblem,
+    ]) {
+        const described = await describeFailure(carrier);
+        assert.deepEqual(described, {
+            message: "Session is busy. — loop 3 is running",
+            detail: "Session is busy.",
+            diagnostic: "loop 3\nis running",
+            recovery: "Wait for loop 3 or run /stop.",
+            retryable: false,
+            status: 409,
+        });
+    }
+
+    // Empty or whitespace-only `detail` falls back cleanly to `title` across describeFailure, problemFromResponse, and unwrapAcpFailure.
+    const emptyDetailProblem = {
+        type: "https://problems.plurnk.xyz/http/bad-gateway",
+        title: "Bad Gateway",
+        status: 502,
+        detail: "   ",
+        diagnostic: "upstream ECONNREFUSED",
+        recovery: "Retry once the upstream restarts.",
+        retryable: true,
+    };
+    assert.deepEqual(await describeFailure(emptyDetailProblem), {
+        message: "Bad Gateway — upstream ECONNREFUSED",
+        detail: "Bad Gateway",
+        diagnostic: "upstream ECONNREFUSED",
+        recovery: "Retry once the upstream restarts.",
+        retryable: true,
+        status: 502,
+    });
+
+    const httpResp = new Response(JSON.stringify({ ...emptyDetailProblem, detail: "" }), {
+        status: 502,
+        headers: { "content-type": "application/problem+json; charset=utf-8" },
+    });
+    const fromHttp = await problemFromResponse(httpResp);
+    assert.ok(fromHttp instanceof Error);
+    assert.equal(fromHttp.message, "Bad Gateway — upstream ECONNREFUSED");
+    assert.equal(fromHttp.status, 502);
+
+    const unwrapped = await unwrapAcpFailure({
+        code: -32000,
+        message: "Internal error",
+        data: { plurnk: { problem: { ...emptyDetailProblem, detail: "" } } },
+    });
+    assert.ok(unwrapped instanceof Error);
+    assert.equal(unwrapped.message, "Bad Gateway — upstream ECONNREFUSED");
+    assert.equal(Reflect.get(unwrapped, "status"), 502);
+
+    // Case-insensitive diagnostic deduplication against `title` and `detail`.
+    const dupByDetail = await describeFailure({
+        type: "https://problems.plurnk.xyz/acp/denied",
+        title: "Forbidden",
+        status: 403,
+        detail: "Token lacks FILES:WRITE scope.",
+        diagnostic: "files:write",
+    });
+    assert.equal(dupByDetail.diagnostic, "");
+    assert.equal(dupByDetail.message, "Token lacks FILES:WRITE scope.");
+    assert.equal(dupByDetail.retryable, null);
+
+    const dupByTitle = await describeFailure({
+        type: "https://problems.plurnk.xyz/acp/denied",
+        title: "Forbidden",
+        status: 403,
+        detail: "Access denied.",
+        diagnostic: "FORBIDDEN",
+    });
+    assert.equal(dupByTitle.diagnostic, "");
+    assert.equal(dupByTitle.message, "Access denied.");
 });

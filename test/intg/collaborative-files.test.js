@@ -461,8 +461,8 @@ test("{§web-workspace-files} collaborative project files, 3-way merge, full-wid
                         await page.locator('#workspace-settings [data-service-subnav] a[data-settings-section="help"]').click();
                         await page.waitForURL((u) => new URL(u).pathname === "/settings/help");
                         await page.locator("#workspace-settings [data-about-section]").waitFor({ state: "visible" });
-                        await page.locator("#workspace-settings input[data-help-filter]").fill("rollback");
-                        assert.equal(await page.locator('#workspace-settings [data-command-name="rollback"]').isVisible(), true);
+                        await page.locator("#workspace-settings input[data-help-filter]").fill("rewind");
+                        assert.equal(await page.locator('#workspace-settings [data-command-name="rewind"]').isVisible(), true);
                         await page.locator("#workspace-settings input[data-help-filter]").fill("not-a-real-command-xyz");
                         await page.locator("#workspace-settings [data-help-empty]").waitFor({ state: "visible" });
 

@@ -1,3 +1,4 @@
+import { formatProblemRecord } from "./failure.js";
 import { COMMANDS, FAMILY_COMMANDS } from "./session-command-suggestions.js";
 import { isRecord } from "./session-translator.js";
 
@@ -231,7 +232,7 @@ export function parseCommand(text) {
     const singleOptionalArg = new Set([
         "help", "effort", "persona", "child", "mode", "fork", "session", "loop",
     ]);
-    const singleRequiredArg = new Set(["rollback"]);
+    const singleRequiredArg = new Set(["rewind"]);
     if ((zeroArg.has(name) && args.length > 0)
         || (singleOptionalArg.has(name) && args.length > 1)
         || (singleRequiredArg.has(name) && args.length !== 1)
@@ -250,8 +251,10 @@ export function formatExecResults(rawResult) {
         if (!isRecord(item)) return String(item);
         if (typeof item.content === "string" && item.content.length > 0) return item.content;
         if (typeof item.message === "string" && item.message.length > 0) return item.message;
-        if (isRecord(item.problem) && typeof item.problem.detail === "string" && item.problem.detail.length > 0) {
-            return item.problem.detail;
+        if (isRecord(item.problem)) {
+            const formatted = formatProblemRecord(item.problem);
+            const summary = [formatted.message, formatted.recovery].filter(Boolean).join(" ");
+            if (summary.length > 0) return summary;
         }
         if (typeof item.content === "string") return item.content;
         return String(item.status ?? 200);
@@ -323,8 +326,12 @@ export function formatFamilyResult(family, parsed, res) {
                     if (typeof rawStep.preview === "string" && rawStep.preview.trim()) {
                         lines.push(`    ${rawStep.preview.trim().replace(/\r?\n/gu, "\n    ")}`);
                     }
-                    if (isRecord(rawStep.problem) && typeof rawStep.problem.detail === "string" && rawStep.problem.detail) {
-                        lines.push(`    ! ${rawStep.problem.detail}`);
+                    if (isRecord(rawStep.problem)) {
+                        const formatted = formatProblemRecord(rawStep.problem);
+                        const summary = [formatted.message, formatted.recovery].filter(Boolean).join(" ");
+                        if (summary) {
+                            lines.push(`    ! ${summary}`);
+                        }
                     }
                 }
                 const stepCount = res.results.length;
