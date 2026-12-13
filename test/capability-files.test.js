@@ -178,9 +178,12 @@ async function startCapabilityFixture(t, options = {}) {
             const relPath = parsed.searchParams.get("path") ?? "";
             if (req.method === "PUT") {
                 putUploads.push(`${wsId}:${relPath}`);
-                const problem = Problems.create("acp", "insufficient-scope", 403, `Write scope required for ${relPath}.`, {
-                    recovery: "Switch to a writable workspace or request files:write access.",
-                });
+                const problem = {
+                    ...Problems.create("acp", "insufficient-scope", 403, `Write scope required for ${relPath}.`, {
+                        recovery: "Switch to a writable workspace or request files:write access.",
+                    }),
+                    diagnostic: `missing scope files:write:${wsId}`,
+                };
                 const body = JSON.stringify(problem);
                 res.writeHead(403, { "content-type": "application/problem+json", "content-length": Buffer.byteLength(body) });
                 res.end(body);
@@ -600,5 +603,170 @@ test("{§web-workspace-files} {§web-arrival} {§web-configuration} {§web-diagr
         assert.equal(await logoRow.locator("button[data-file-open]").isVisible(), false);
         assert.equal(await logoRow.locator("[data-file-static-name]").isVisible(), true);
         checkBrowser();
+    });
+
+    await t.test("{§web-workspace-settings} {§web-workspace-files} HTTP file uploads, unavailable family rows, and schedule rows/receipts surface distinct ProblemDetails diagnostic and recovery", async (t) => {
+        let runCallCount = 0;
+        const fx = await startCapabilityFixture(t, {
+            policy: {
+                projectRoot: "unrestricted",
+                families: ["members", "mcp", "schedule"],
+                familyScopes: {
+                    members: ["workspace"],
+                    mcp: ["workspace"],
+                    schedule: ["workspace"],
+                },
+            },
+            workspaces: [
+                { id: 7, name: "diag-ws", projectRoot: "/srv/diag-ws", projectLabel: "diag-ws", archivedAt: null },
+            ],
+            filesByWorkspace: {
+                7: { "notes.md": { content: "hi\n", mimetype: "text/markdown", editable: true, writable: true, hash: "d1" } },
+            },
+            onFileAction(kind) {
+                if (kind === "workspace.mcp.list") {
+                    return {
+                        result: {
+                            definitions: [{
+                                alias: "broken-mcp",
+                                origin: "workspace",
+                                state: "unavailable",
+                                definition: { type: "streamable-http", url: "https://mcp.invalid/endpoint" },
+                                problem: {
+                                    ...Problems.create("mcp", "connect-failed", 502, "Cannot reach MCP server.", {
+                                        recovery: "Verify the endpoint URL and retry.",
+                                    }),
+                                    diagnostic: "TLS handshake failed on mcp.invalid:443",
+                                },
+                            }],
+                            total: 1,
+                            offset: 0,
+                            limit: 10,
+                        },
+                    };
+                }
+                if (kind === "workspace.schedule.list") {
+                    return {
+                        result: {
+                            definitions: [{
+                                alias: "nightly-macro",
+                                origin: "workspace",
+                                state: "unavailable",
+                                definition: {
+                                    rule: "manual",
+                                    run: [{ server: "broken-mcp", tool: "sync", arguments: {} }],
+                                },
+                                detail: { kind: "run", rule: "manual", status: "fail" },
+                                problem: {
+                                    ...Problems.create("schedule", "macro-failed", 502, "Last macro run failed.", {
+                                        recovery: "Re-enable broken-mcp and run again.",
+                                    }),
+                                    diagnostic: "step 1 returned 502",
+                                },
+                            }],
+                            total: 1,
+                            offset: 0,
+                            limit: 10,
+                        },
+                    };
+                }
+                if (kind === "workspace.schedule.run") {
+                    runCallCount += 1;
+                    if (runCallCount === 1) {
+                        return {
+                            result: {
+                                alias: "nightly-macro",
+                                status: "fail",
+                                results: [{
+                                    index: 0,
+                                    server: "broken-mcp",
+                                    tool: "sync",
+                                    status: 502,
+                                    problem: {
+                                        title: "Bad Gateway",
+                                        detail: "Upstream sync failed.",
+                                        diagnostic: "HTTP 502 from /v1/sync",
+                                        recovery: "Check upstream credentials.",
+                                    },
+                                }],
+                            },
+                        };
+                    }
+                    const problem = {
+                        ...Problems.create("schedule", "run-aborted", 409, "Macro execution refused.", {
+                            recovery: "Wait for active macro lock to clear.",
+                        }),
+                        diagnostic: "lock held by worker-2",
+                    };
+                    return { error: { code: -32000, message: problem.detail, data: { plurnk: { problem } } } };
+                }
+                return undefined;
+            },
+        });
+
+        const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+        t.after(async () => { await context.close(); });
+        const page = await context.newPage();
+
+        // 1. HTTP PUT upload ProblemDetails surfaces both `detail — diagnostic` and `recovery`.
+        await page.goto(`${fx.base}/settings/members?workspace=diag-ws`);
+        await page.locator('li[data-file-row][data-file-path="notes.md"]').waitFor({ state: "visible" });
+        await page.locator("input[data-files-upload-input]").setInputFiles({
+            name: "denied.txt",
+            mimeType: "text/plain",
+            buffer: Buffer.from("denied"),
+        });
+        await page.waitForFunction(() =>
+            (document.querySelector('[data-text="ws-settings-message"]')?.textContent ?? "").includes("missing scope files:write:7"),
+        );
+        assert.equal(
+            await page.locator('[data-text="ws-settings-message"]').textContent(),
+            "Write scope required for denied.txt. — missing scope files:write:7",
+        );
+        assert.equal(
+            await page.locator('[data-text="ws-settings-recovery"]').textContent(),
+            "Switch to a writable workspace or request files:write access.",
+        );
+
+        // 2. Unavailable family row renders `detail — diagnostic recovery` in `[data-text="family-problem-detail"]`.
+        await page.goto(`${fx.base}/settings/mcp?workspace=diag-ws`);
+        const mcpRow = page.locator('li[data-family-alias="broken-mcp"]');
+        await mcpRow.waitFor({ state: "visible" });
+        await mcpRow.locator("details[data-entity-disclosure] > summary").click();
+        assert.equal(
+            await mcpRow.locator('[data-text="family-problem-detail"]').textContent(),
+            "Cannot reach MCP server. — TLS handshake failed on mcp.invalid:443 Verify the endpoint URL and retry.",
+        );
+
+        // 3. Schedule row status, step receipt `[data-receipt-step-problem]`, and failed `runScheduleNow` summary all surface distinct `diagnostic` and `recovery`.
+        await page.goto(`${fx.base}/settings/schedule?workspace=diag-ws`);
+        const schedRow = page.locator('li[data-sched-alias="nightly-macro"]');
+        await schedRow.waitFor({ state: "visible" });
+        assert.equal(
+            await schedRow.locator('[data-text="sched-status"]').textContent(),
+            "fail: Last macro run failed. — step 1 returned 502",
+        );
+        await schedRow.locator("details[data-entity-disclosure] > summary").click();
+        assert.equal(
+            await schedRow.locator('[data-text="sched-status-detail"]').textContent(),
+            "fail: Last macro run failed. — step 1 returned 502 Re-enable broken-mcp and run again.",
+        );
+
+        await schedRow.locator("button[data-schedule-run]").click();
+        const stepProblem = page.locator("[data-schedule-receipt] [data-receipt-step-problem]");
+        await stepProblem.waitFor({ state: "visible" });
+        assert.equal(
+            await stepProblem.textContent(),
+            "Upstream sync failed. — HTTP 502 from /v1/sync Check upstream credentials.",
+        );
+
+        await schedRow.locator("button[data-schedule-run]").click();
+        await page.waitForFunction(() =>
+            (document.querySelector('[data-schedule-receipt] [data-text="receipt-summary"]')?.textContent ?? "").includes("lock held by worker-2"),
+        );
+        assert.equal(
+            await page.locator('[data-schedule-receipt] [data-text="receipt-summary"]').textContent(),
+            "Macro execution refused. — lock held by worker-2 Wait for active macro lock to clear.",
+        );
     });
 });

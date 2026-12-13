@@ -1,4 +1,5 @@
 import { abortReasonAsError, nextTask } from "./deadline.js";
+import { formatProblemRecord } from "./failure.js";
 import {
     SessionGateBook,
     syncDescendantGatesInState,
@@ -11,8 +12,10 @@ import {
     applyNoticeStateUpdate,
     applyPromptSuggestionsUpdate,
     applyResponseState,
+    applySessionRewound,
     applySubagentState,
     applyUsageUpdate,
+    rewindMessages,
 } from "./session-state-projection.js";
 import { extractTerminalFailure } from "./session-transport.js";
 import { SessionTranslator, isRecord } from "./session-translator.js";
@@ -320,10 +323,18 @@ export class SessionUpdateTracker {
             await subscriber.onMessagesChanged?.({ messages: projectedMessages });
         } else {
             for (const u of replayed) {
+                if (u.sessionUpdate === "session_rewound") {
+                    await this.applySessionRewind(u, subscriber);
+                    continue;
+                }
                 await this.applyLiveMessageUpdate(u, subscriber);
             }
         }
         for (const u of postReplay) {
+            if (u.sessionUpdate === "session_rewound") {
+                await this.applySessionRewind(u, subscriber);
+                continue;
+            }
             const uPlurnk = isRecord(u._meta) && isRecord(u._meta.plurnk) ? u._meta.plurnk : undefined;
             if (u.sessionUpdate === "tool_call_update" && (uPlurnk?.proposal !== undefined || uPlurnk?.interaction !== undefined)) {
                 await subscriber.onSettled?.({ stopReason: "interrupt", meta: uPlurnk, result: {} });
@@ -429,6 +440,45 @@ export class SessionUpdateTracker {
         const nextMessages = SessionTranslator.projectMessages([projectedUpdate], this.#host.getMessages(), this.ambientCallIds);
         this.#host.setMessages(nextMessages);
         await subscriber.onMessagesChanged?.({ messages: nextMessages });
+    }
+
+    /**
+     * @param {AcpSessionUpdatePayload} update
+     * @param {SessionSubscriber} subscriber
+     */
+    async applySessionRewind(update, subscriber) {
+        const cursorId = typeof update.cursorId === "string" ? update.cursorId.trim() : "";
+        if (!cursorId) return;
+        this.pendingLiveThought = undefined;
+        this.submittedPrompt = undefined;
+        const currentState = this.#host.getState();
+        const cursors = isRecord(currentState.cursors) ? currentState.cursors : undefined;
+        const cursorEntry = isRecord(cursors?.[cursorId]) ? cursors[cursorId] : undefined;
+        const anchor = isRecord(cursorEntry?.anchor) ? cursorEntry.anchor : undefined;
+        const { messages: nextMessages, removed: removedMessages } = rewindMessages(
+            this.#host.getMessages(),
+            cursorId,
+            anchor,
+        );
+        this.#host.setMessages(nextMessages);
+        const projected = applySessionRewound(currentState, cursorId, nextMessages, removedMessages);
+        for (const removedCallId of projected.removedToolCallIds) {
+            this.ambientCallIds.delete(removedCallId);
+        }
+        if (projected.changed) {
+            this.#host.setState(projected.state);
+        }
+        this.gates.cancelForRewind(
+            this.#host.getState(),
+            this.#host.getSessionId(),
+            projected.removedToolCallIds,
+            cursorId,
+            this.cancelGateById,
+        );
+        if (!this.resuming) {
+            await subscriber.onMessagesChanged?.({ messages: nextMessages });
+            await subscriber.onStateChanged?.({ state: this.#host.getState() });
+        }
     }
 
     /**
@@ -616,12 +666,9 @@ export class SessionUpdateTracker {
             }
             if (update.severity === "error" && isRecord(plurnk?.problem)) {
                 const problem = plurnk.problem;
-                const status = typeof problem.status === "number" ? problem.status : undefined;
-                const message = typeof problem.detail === "string"
-                    ? problem.detail
-                    : typeof problem.title === "string"
-                        ? problem.title
-                        : "Stream error.";
+                const formatted = formatProblemRecord(problem);
+                const status = formatted.status ?? undefined;
+                const message = [formatted.message, formatted.recovery].filter(Boolean).join(" ") || "Stream error.";
                 if (!this.replaying) {
                     this.#host.setStreamProblem({ message, status, problem });
                 }
@@ -644,6 +691,19 @@ export class SessionUpdateTracker {
                     await subscriber.onStateChanged?.({ state: projected.state });
                 }
             }
+            return;
+        }
+
+        if (kind === "session_rewound") {
+            if (this.replaying) {
+                this.replayUpdates.push(update);
+                return;
+            }
+            if (this.resuming) {
+                this.postReplayUpdates.push(update);
+                return;
+            }
+            await this.applySessionRewind(update, subscriber);
             return;
         }
 

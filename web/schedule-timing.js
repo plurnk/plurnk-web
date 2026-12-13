@@ -407,8 +407,8 @@ export function createSchedulePreviewController(form, host) {
                 the(form, "schedule-preview", `${rule} — ${summary}`);
             } catch (error) {
                 if (req.signal.aborted || ctx.signal.aborted) return;
-                const { message } = await describeFailure(error);
-                the(form, "schedule-preview", message);
+                const { message, recovery } = await describeFailure(error);
+                the(form, "schedule-preview", [message, recovery].filter(Boolean).join(" "));
             } finally {
                 if (previewAbort === req) previewAbort = null;
             }

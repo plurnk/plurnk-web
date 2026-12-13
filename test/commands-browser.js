@@ -382,10 +382,11 @@ export default async function verifyCommands(t) {
                     assert.equal(requests.at(-1).params.configId, "child");
                     assert.equal(await statusText.textContent(), "Child model: inherit.");
 
-                    result = { to: "1/1/2", restored: ["a.ts"], skipped: [] };
-                    assert.equal(await command("/rollback 1/1/2"), true);
-                    assert.equal(requests.at(-1).params.kind, "session.rollback");
-                    assert.equal(await statusText.textContent(), "Rolled back to 1/1/2 (1 restored, 0 skipped).");
+                    result = {};
+                    assert.equal(await command("/rewind 1/1/2"), true);
+                    assert.equal(requests.at(-1).method, "session/rewind");
+                    assert.equal(requests.at(-1).params.cursorId, "after:1/1/2");
+                    assert.equal(await statusText.textContent(), "Rewound to after:1/1/2.");
 
                     result = { folder: "/tmp/digest-out" };
                     assert.equal(await command("/share /tmp/digest-out"), true);

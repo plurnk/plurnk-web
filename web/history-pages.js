@@ -1,3 +1,5 @@
+import { rewindMessages } from "./session-state-projection.js";
+
 /** @typedef {import("./session-agent.js").Message} Message */
 /** @typedef {{messages: readonly Message[], older: string | null, final: boolean}} Page */
 /** @typedef {Page & {url: string | null}} Part */
@@ -40,6 +42,63 @@ export default class HistoryPages {
                 || (message.role === "tool" && !message._meta?.plurnk && calls.has(message.toolCallId)));
             page.messages = merge(page.messages, observed);
         }
+    }
+
+    /**
+     * Truncate the live window and any invalidated older pages on `session_rewound`.
+     * @param {string} cursorId
+     * @param {Record<string, unknown> | undefined} [anchor]
+     */
+    rewind(cursorId, anchor) {
+        const winRewound = rewindMessages(this.#window.messages, cursorId, anchor);
+        if (winRewound.matchedAnchor) {
+            this.#window = { ...this.#window, messages: winRewound.messages };
+            if (winRewound.removed.length > 0 && this.#pages.length > 0) {
+                const removedIds = new Set(winRewound.removed.map(({ id }) => id));
+                this.#pages = this.#pages.map((page) =>
+                    page.messages.some(({ id }) => removedIds.has(id))
+                        ? { ...page, final: false, messages: page.messages.filter(({ id }) => !removedIds.has(id)) }
+                        : page);
+            }
+            return;
+        }
+        const pageIdx = this.#pages.findIndex((page) => rewindMessages(page.messages, cursorId, anchor).matchedAnchor);
+        if (pageIdx >= 0) {
+            const targetPage = this.#pages[pageIdx];
+            const pageRewound = rewindMessages(targetPage.messages, cursorId, anchor);
+            if (pageRewound.messages.length === 0) {
+                this.#window = { url: null, messages: [], older: targetPage.older, final: false };
+                this.#pages = this.#pages.slice(pageIdx + 1);
+            } else {
+                this.#window = { url: null, messages: [], older: targetPage.url, final: false };
+                this.#pages = [
+                    { ...targetPage, final: false, messages: pageRewound.messages },
+                    ...this.#pages.slice(pageIdx + 1),
+                ];
+            }
+            return;
+        }
+        this.#window = { ...this.#window, messages: winRewound.messages };
+        if (this.#pages.length === 0) return;
+        let nextOlder = this.#window.older;
+        /** @type {Part[]} */
+        const survivingPages = [];
+        let droppingLeading = winRewound.messages.length === 0;
+        for (const page of this.#pages) {
+            const pageRewound = rewindMessages(page.messages, cursorId, anchor);
+            if (droppingLeading && page.messages.length > 0 && pageRewound.messages.length === 0) {
+                nextOlder = page.older;
+                continue;
+            }
+            droppingLeading = false;
+            survivingPages.push(
+                pageRewound.removed.length > 0
+                    ? { ...page, final: false, messages: pageRewound.messages }
+                    : page,
+            );
+        }
+        this.#window = { ...this.#window, older: nextOlder };
+        this.#pages = survivingPages;
     }
 
     mutable() { return this.#pages.flatMap(({ url, final }) => url !== null && !final ? [url] : []); }

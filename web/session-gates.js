@@ -2,6 +2,11 @@ import {
     ElicitationGateController,
     PermissionGateController,
 } from "./acp-sdk.js";
+import {
+    compareCoordinateTuples,
+    parseCoordinateTuple,
+    parseCursorCoordinate,
+} from "./session-state-projection.js";
 import { isRecord, randomUUID } from "./session-translator.js";
 
 /** @typedef {import("@plurnk/plurnk-acp/client").PlurnkGateController} PlurnkGateController */
@@ -111,11 +116,16 @@ export function buildPermissionGate(params, signal, isConnAborted) {
         : typeof rawExpires === "string"
             ? rawExpires
             : undefined;
+    const subjectToolCall = isRecord(params.toolCall)
+        ? params.toolCall
+        : (isRecord(params.subject) && params.subject.type === "tool_call" && isRecord(params.subject.toolCall)
+            ? params.subject.toolCall
+            : undefined);
     const entry = {
         id: gateId,
         method: /** @type {const} */ ("session/request_permission"),
         ...(typeof params.sessionId === "string" ? { sessionId: params.sessionId } : {}),
-        ...(isRecord(params.toolCall) ? { toolCall: structuredClone(params.toolCall) } : {}),
+        ...(subjectToolCall ? { toolCall: structuredClone(subjectToolCall) } : {}),
         ...(Array.isArray(params.options) ? { options: structuredClone(params.options) } : {}),
         ...(expiresAt !== undefined ? { expiresAt } : {}),
         ...(proposal !== undefined
@@ -500,6 +510,64 @@ export class SessionGateBook {
                 const inter = item._meta?.plurnk?.interaction;
                 if (typeof inter?.interactionId === "number" && `int:${inter.interactionId}` === update.toolCallId) {
                     cancelById(item.id);
+                }
+            }
+        }
+    }
+
+    /**
+     * Cancel pending review/question gates belonging to tool calls or turns removed by `session_rewound`.
+     * @param {Record<string, unknown>} state
+     * @param {string | null} sessionId
+     * @param {ReadonlySet<string>} removedToolCallIds
+     * @param {string} cursorId
+     * @param {(gateId: string) => void} cancelById
+     */
+    cancelForRewind(state, sessionId, removedToolCallIds, cursorId, cancelById) {
+        const parsedCursor = parseCursorCoordinate(cursorId);
+        const plurnkState = isRecord(state.plurnk) ? state.plurnk : undefined;
+        const statusState = isRecord(plurnkState?.status) ? plurnkState.status : undefined;
+        const rawParts = typeof sessionId === "string" ? sessionId.split("#") : [];
+        const boundName = typeof statusState?.name === "string" ? statusState.name : (rawParts[1] || "user");
+        const boundId = typeof statusState?.id === "number" ? String(statusState.id) : "";
+        for (const item of [...this.allPending]) {
+            const key = gateSessionKey(item);
+            const isBound = !key || key === boundName || key === boundId;
+            if (item.method === "session/request_permission") {
+                const tcId = isRecord(item.toolCall) && typeof item.toolCall.toolCallId === "string"
+                    ? item.toolCall.toolCallId
+                    : "";
+                const coord = item._meta?.plurnk?.proposal?.coordinate ?? "";
+                if ((tcId && removedToolCallIds.has(tcId)) || (coord && removedToolCallIds.has(coord))) {
+                    cancelById(item.id);
+                    continue;
+                }
+                if (isBound && parsedCursor !== null) {
+                    const gateTuple = parseCoordinateTuple(coord || tcId);
+                    if (gateTuple !== null) {
+                        const cmp = compareCoordinateTuples(gateTuple, parsedCursor.tuple);
+                        if (parsedCursor.position === "before" ? cmp >= 0 : cmp > 0) {
+                            cancelById(item.id);
+                        }
+                    }
+                }
+            } else if (item.method === "elicitation/create") {
+                const inter = item._meta?.plurnk?.interaction;
+                if (typeof inter?.interactionId === "number" && removedToolCallIds.has(`int:${inter.interactionId}`)) {
+                    cancelById(item.id);
+                    continue;
+                }
+                if (isBound) {
+                    if (parsedCursor === null) {
+                        cancelById(item.id);
+                    } else if (typeof inter?.loopId === "number" && typeof inter?.turnId === "number") {
+                        const [targetL, targetT] = parsedCursor.tuple;
+                        if (inter.loopId > targetL || (inter.loopId === targetL && inter.turnId >= targetT)) {
+                            cancelById(item.id);
+                        }
+                    } else {
+                        cancelById(item.id);
+                    }
                 }
             }
         }

@@ -235,6 +235,16 @@ export function createSessionComposer({
         const loops = typeof latestLoopId === "number" && latestLoopId > 0
             ? Array.from({ length: latestLoopId }, (_, idx) => String(latestLoopId - idx))
             : [];
+        const stateCursors = getAgentState().cursors;
+        const rawCursors = isRecord(stateCursors) ? stateCursors : undefined;
+        const allCursorIds = rawCursors ? Object.keys(rawCursors) : [];
+        const rewindableCursorIds = rawCursors
+            ? allCursorIds.filter((id) => {
+                const entry = rawCursors[id];
+                return isRecord(entry) && isRecord(entry.capabilities) && isRecord(entry.capabilities.rewind);
+            })
+            : [];
+        const cursors = (rewindableCursorIds.length > 0 ? rewindableCursorIds : allCursorIds).toReversed();
         return {
             availableCommands: availableCommands(),
             promptSuggestions: promptSuggestions(),
@@ -249,6 +259,7 @@ export function createSessionComposer({
             workspaces,
             sessions,
             loops,
+            ...(cursors.length > 0 ? { cursors } : {}),
             gateIds: getPendingGates().map((g) => `@${g.id}`),
             familyAliases,
             ...(effectiveProjectRoot !== undefined ? { projectRoot: effectiveProjectRoot } : {}),

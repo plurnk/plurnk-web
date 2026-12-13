@@ -2,7 +2,7 @@ import { $, on, the } from "on_the_money";
 import { parseDirectory } from "../src/directory-addresses.js";
 import accessHeaders from "./access-headers.js";
 import { acpUrl } from "./endpoints.js";
-import describeFailure from "./failure.js";
+import describeFailure, { formatProblemRecord } from "./failure.js";
 import managementAction from "./management-action.js";
 import math from "./math.js";
 import mermaid from "./mermaid.js";
@@ -23,6 +23,7 @@ import reviewRequests from "./session-review.js";
 import { wireSessionShortcuts } from "./session-shortcuts.js";
 import sessionState from "./session-state.js";
 import { clocks } from "./session-status.js";
+import { isRecord } from "./session-translator.js";
 
 /** @typedef {{message?: {id: string, role: "user", content: string, attachments?: readonly import("./session-agent.js").PromptImageAttachment[], openPaths?: readonly string[]}, resolutions?: readonly import("./session-agent.js").GateResolution[], forceReview?: boolean}} Submission */
 
@@ -153,6 +154,7 @@ export default function observeSession(element, { main: suppliedMain = $("#main"
                 || "default",
             sessionName: element.dataset.sessionName || "session1",
         }),
+        getCursors: () => (isRecord(agent.state.cursors) ? agent.state.cursors : undefined),
         getPendingGates: () => agent.pendingGates,
         resolveGate: async (resolution) => {
             if (the(element, "connection") !== "interrupted" || cancellation) {
@@ -337,6 +339,15 @@ export default function observeSession(element, { main: suppliedMain = $("#main"
                 const subscriber = {
                     onSessionUpdate: async ({ update }) => {
                         if (signal.aborted) return;
+                        if (update.sessionUpdate === "session_rewound" && typeof update.cursorId === "string" && update.cursorId.trim()) {
+                            const stateCursors = agent.state.cursors;
+                            const cursors = isRecord(stateCursors) ? stateCursors : undefined;
+                            const rawEntry = cursors ? cursors[update.cursorId] : undefined;
+                            const cursorEntry = isRecord(rawEntry) ? rawEntry : undefined;
+                            const rawAnchor = cursorEntry ? cursorEntry.anchor : undefined;
+                            const anchor = isRecord(rawAnchor) ? rawAnchor : undefined;
+                            transcript.rewind(update.cursorId.trim(), anchor);
+                        }
                         await diagnose(update);
                         slate.sync();
                     },
@@ -404,9 +415,13 @@ export default function observeSession(element, { main: suppliedMain = $("#main"
                         terminal = errTerminal !== undefined;
                         problem = errStatus ?? (typeof errProblem?.status === "number" ? errProblem.status : undefined);
                         settled = Boolean(errSettled);
+                        const formatted = isRecord(errProblem) ? formatProblemRecord(errProblem) : null;
+                        const fullMessage = formatted
+                            ? ([formatted.message, formatted.recovery].filter(Boolean).join(" ") || message)
+                            : message;
                         // An observer sent nothing: the session's own failure shows in its status, not as this page's request.
-                        if (terminal && submission) the(feedback, { "message-status": "", "command-error": message });
-                        else refusal = message;
+                        if (terminal && submission) the(feedback, { "message-status": "", "command-error": fullMessage });
+                        else refusal = fullMessage;
                     },
                 };
                 const delivered = failing(subscriber, (error) => { intakeFailure = { error }; run.abort(error); });
@@ -482,13 +497,17 @@ export default function observeSession(element, { main: suppliedMain = $("#main"
                     return;
                 }
             }
+            const described = await describeFailure(error);
+            const failureText = [described.message || (error instanceof Error ? error.message : String(error)), described.recovery]
+                .filter(Boolean)
+                .join(" ");
             if (signedOut || !passiveRetry) {
                 connection(signedOut ? "signed-out" : "disconnected", signedOut ? "Sign-in ended" : "Disconnected");
                 const guidance = signedOut ? "Sign in to connect to this session again." : "Displayed values are no longer live. Reconnect to check the session.";
-                the(connectionNotice, "connection-detail", `${error instanceof Error ? error.message : String(error)} ${guidance}`);
+                the(connectionNotice, "connection-detail", `${failureText} ${guidance}`);
             }
             if (pending) the(feedback, { "message-status": "", "command-error": "Message delivery is unconfirmed. Your draft is retained; reconnect before trying again." });
-            if (submission?.resolutions) the(feedback, { "message-status": "", "command-error": `Response could not be confirmed: ${error instanceof Error ? error.message : String(error)}` });
+            if (submission?.resolutions) the(feedback, { "message-status": "", "command-error": `Response could not be confirmed: ${failureText}` });
             if (!signedOut && !submission && !pending && isRetryableObservationFailure(error)) reconnect.schedule();
             else reconnect.stop();
         } finally {

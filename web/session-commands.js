@@ -49,6 +49,53 @@ export {
 };
 
 /**
+ * Resolve a `/rewind <arg>` cursor token (`before:<L>/<T>/<S>`, `after:<L>/<T>/<S>`,
+ * `<L>/<T>/<S>`, `log:///<L>/<T>/<S>[/<op>]`, or opaque cursor ID) against `state.cursors`.
+ * @param {string} rawArg
+ * @param {Record<string, unknown> | undefined} [cursors]
+ * @returns {string}
+ */
+export function resolveRewindCursorId(rawArg, cursors) {
+    const trimmed = rawArg.trim();
+    if (!trimmed) return "";
+    if (cursors && Object.hasOwn(cursors, trimmed)) return trimmed;
+    if (trimmed.startsWith("before:") || trimmed.startsWith("after:")) return trimmed;
+    const coordMatch = /^(?:log:\/\/\/)?([1-9]\d*\/\d+\/\d+)(?:\/[a-zA-Z0-9_.-]+)?$/u.exec(trimmed);
+    const coord = coordMatch?.[1];
+    if (coord) {
+        const afterId = `after:${coord}`;
+        const beforeId = `before:${coord}`;
+        if (cursors) {
+            const hasRewindCap = (/** @type {unknown} */ entry) =>
+                isRecord(entry) && isRecord(entry.capabilities) && isRecord(entry.capabilities.rewind);
+            if (Object.hasOwn(cursors, afterId) && hasRewindCap(cursors[afterId])) return afterId;
+            if (Object.hasOwn(cursors, beforeId) && hasRewindCap(cursors[beforeId])) return beforeId;
+            if (Object.hasOwn(cursors, afterId)) return afterId;
+            if (Object.hasOwn(cursors, beforeId)) return beforeId;
+            let fallbackMatch = "";
+            for (const [id, entry] of Object.entries(cursors)) {
+                const anchor = isRecord(entry) && isRecord(entry.anchor) ? entry.anchor : undefined;
+                if (anchor && (anchor.toolCallId === coord || anchor.messageId === coord)) {
+                    if (hasRewindCap(entry)) return id;
+                    if (!fallbackMatch) fallbackMatch = id;
+                }
+            }
+            if (fallbackMatch) return fallbackMatch;
+        }
+        return afterId;
+    }
+    if (cursors) {
+        for (const [id, entry] of Object.entries(cursors)) {
+            const anchor = isRecord(entry) && isRecord(entry.anchor) ? entry.anchor : undefined;
+            if (anchor && (anchor.toolCallId === trimmed || anchor.messageId === trimmed)) {
+                return id;
+            }
+        }
+    }
+    return trimmed;
+}
+
+/**
  * {§web-session-commands} Route inspection commands to canonical UI surfaces, mutations to `#session-feedback`, and multi-line CLI output to `#dialog-command-output`.
  * @param {Element} main
  * @param {{
@@ -56,6 +103,7 @@ export {
  *   toggleYolo: () => Promise<boolean>,
  *   stop: () => Promise<string>,
  *   getContext?: () => { workspaceName: string, sessionName: string },
+ *   getCursors?: () => Record<string, unknown> | undefined,
  *   getPendingGates?: () => readonly SessionGate[],
  *   resolveGate?: (resolution: GateResolution) => Promise<void> | void,
  *   navigate?: (path: string) => void,
@@ -363,12 +411,10 @@ export default function sessionCommands(main, actions) {
                 }
                 throw new Error("Usage: /storage [status|reclaim].");
             }
-            if (name === "rollback") {
-                const res = await call("session.rollback", { to: args[0] });
-                const restored = isRecord(res) && Array.isArray(res.restored) ? res.restored.length : 0;
-                const skipped = isRecord(res) && Array.isArray(res.skipped) ? res.skipped.length : 0;
-                const to = isRecord(res) && typeof res.to === "string" ? res.to : args[0];
-                showStatus(`Rolled back to ${to} (${restored} restored, ${skipped} skipped).`);
+            if (name === "rewind") {
+                const cursorId = resolveRewindCursorId(args[0] ?? "", actions.getCursors?.());
+                await call("session/rewind", { cursorId });
+                showStatus(`Rewound to ${cursorId}.`);
                 return true;
             }
             if (name === "workspaces") {

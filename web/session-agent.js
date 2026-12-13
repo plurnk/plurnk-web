@@ -340,6 +340,7 @@ export default class SessionAgent {
                             skill: {},
                         },
                         promptSuggestions: {},
+                        rewind: {},
                     },
                 },
             }), connectDeadline.signal));

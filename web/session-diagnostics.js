@@ -11,18 +11,32 @@ const noticeFields = (notice) => ({
 
 /** @param {import("@plurnk/plurnk-contracts").ProblemDetails} problem */
 const problemFields = (problem) => {
-    const diagnostic = typeof problem.diagnostic === "string"
-        && problem.diagnostic
-        && problem.diagnostic !== problem.title
-        && problem.diagnostic !== problem.detail
-        && !problem.detail.includes(problem.diagnostic)
-        ? problem.diagnostic
+    const title = problem.title.trim();
+    const detail = problem.detail.trim();
+    const rawDiagnostic = typeof problem.diagnostic === "string" ? problem.diagnostic.trim() : "";
+    const diagnostic = rawDiagnostic.length > 0
+        && rawDiagnostic.toLowerCase() !== title.toLowerCase()
+        && rawDiagnostic.toLowerCase() !== detail.toLowerCase()
+        && !detail.toLowerCase().includes(rawDiagnostic.toLowerCase())
+        ? rawDiagnostic
         : "";
+    const recovery = typeof problem.recovery === "string" ? problem.recovery.trim() : "";
+    /** @type {string[]} */
+    const parts = [];
+    for (const text of [detail, diagnostic, recovery]) {
+        if (
+            text.length > 0
+            && text.toLowerCase() !== title.toLowerCase()
+            && !parts.some((existing) => existing.toLowerCase() === text.toLowerCase())
+        ) {
+            parts.push(text);
+        }
+    }
     return {
         diagnosticLevel: /** @type {const} */ ("error"),
         diagnosticTitle: problem.title,
         heading: problem.title,
-        body: [...new Set([problem.detail, diagnostic, problem.recovery].filter((text) => typeof text === "string" && text && text !== problem.title))].join("\n\n"),
+        body: parts.join("\n\n"),
     };
 };
 

@@ -142,6 +142,17 @@ export default function sessionHistory(root, readBody, readPage, options = {}) {
         },
         /** @param {readonly import("./session-agent.js").Message[]} messages */
         present(messages) { pages.live(messages); render(); },
+        /**
+         * @param {string} cursorId
+         * @param {Record<string, unknown> | undefined} [anchor]
+         */
+        rewind(cursorId, anchor) {
+            pages.rewind(cursorId, anchor);
+            const retained = new Set([...pages.mutable(), ...pages.view().gaps.map(({ url }) => url)]);
+            for (const [url, controller] of pending) if (!retained.has(url)) { controller.abort(); pending.delete(url); }
+            for (const [url] of errors) if (!retained.has(url)) errors.delete(url);
+            render();
+        },
         pause() {
             paused = true;
             detachScroll();

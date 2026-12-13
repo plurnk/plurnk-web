@@ -1,5 +1,6 @@
 import { $, $$, on, the } from "on_the_money";
 import { directoryPath } from "../src/directory-addresses.js";
+import describeFailure, { extractProblemRecord, formatProblemRecord } from "./failure.js";
 import { isRecord } from "./session-translator.js";
 
 /**
@@ -126,11 +127,18 @@ export function renderScheduleList(panel, list, res, scheduleByAlias, busy = fal
             : state === "unavailable"
                 ? "fail"
                 : "open";
-        const problemDetail = (state === "unavailable" || obligation === "fail") && isRecord(item.problem)
-            ? (typeof item.problem.detail === "string" ? item.problem.detail
-                : typeof item.problem.title === "string" ? item.problem.title : "")
+        const formattedProblem = (state === "unavailable" || obligation === "fail") && isRecord(item.problem)
+            ? formatProblemRecord(item.problem)
+            : null;
+        const problemDetail = formattedProblem
+            ? [formattedProblem.message, formattedProblem.recovery].filter(Boolean).join(" ")
             : "";
         const statusText = state === "disabled"
+            ? "disabled"
+            : formattedProblem?.message
+                ? `${obligation}: ${formattedProblem.message}`
+                : obligation;
+        const statusDetailText = state === "disabled"
             ? "disabled"
             : problemDetail
                 ? `${obligation}: ${problemDetail}`
@@ -162,8 +170,8 @@ export function renderScheduleList(panel, list, res, scheduleByAlias, busy = fal
             "sched-action": actionText,
             "sched-action-detail": actionFullText,
             "sched-status": statusText,
-            "sched-status-title": statusText,
-            "sched-status-detail": statusText,
+            "sched-status-title": statusDetailText,
+            "sched-status-detail": statusDetailText,
             "sched-status-badge": statusBadge,
             "sched-meta": metaParts.join(" · "),
             "family-removable": origin === "workspace" ? "true" : "false",
@@ -270,11 +278,9 @@ export function createScheduleReceiptController(receiptBox, { getContext, invoke
                     preEl.hidden = !step.preview;
                 }
                 if (probEl instanceof HTMLElement) {
-                    const probDetail = isRecord(step.problem)
-                        ? [
-                            typeof step.problem.detail === "string" ? step.problem.detail : "",
-                            typeof step.problem.recovery === "string" ? step.problem.recovery : "",
-                        ].filter(Boolean).join(" ")
+                    const formattedStep = isRecord(step.problem) ? formatProblemRecord(step.problem) : null;
+                    const probDetail = formattedStep
+                        ? [formattedStep.message, formattedStep.recovery].filter(Boolean).join(" ")
                         : "";
                     probEl.textContent = probDetail;
                     probEl.hidden = !probDetail;
@@ -324,20 +330,21 @@ export function createScheduleReceiptController(receiptBox, { getContext, invoke
                     ? `${alias}  ${status} (${results.length} ${results.length === 1 ? "step" : "steps"})`
                     : `${alias}  ${status}`;
             } catch (error) {
-                const cause = error instanceof Error && isRecord(error.cause) ? error.cause : null;
-                const problemType = cause && typeof cause.type === "string" ? cause.type : "";
-                const problemStatus = cause && typeof cause.status === "number" ? cause.status : 500;
-                const problemDetail = cause && typeof cause.detail === "string"
-                    ? cause.detail
-                    : (error instanceof Error ? error.message : String(error));
-                const results = parseStepReceipts(cause?.results);
+                const described = await describeFailure(error);
+                const problemRecord = extractProblemRecord(error)
+                    ?? (error instanceof Error && isRecord(error.cause) ? error.cause : null);
+                const problemType = problemRecord && typeof problemRecord.type === "string" ? problemRecord.type : "";
+                const problemStatus = described.status ?? (problemRecord && typeof problemRecord.status === "number" ? problemRecord.status : 500);
+                const problemSummary = [described.message, described.recovery].filter(Boolean).join(" ")
+                    || (error instanceof Error ? error.message : String(error));
+                const results = parseStepReceipts(problemRecord?.results);
                 const isAlreadyDone = problemType.endsWith("/already-done");
                 const isAlreadyRunning = problemType.endsWith("/already-running");
                 renderReceipt({
                     alias,
                     status: isAlreadyDone ? "409 already-done" : isAlreadyRunning ? "409 already-running" : `${problemStatus} failed`,
                     ok: false,
-                    summary: problemDetail,
+                    summary: problemSummary,
                     results,
                     showReopen: isAlreadyDone,
                 });

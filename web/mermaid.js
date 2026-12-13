@@ -2,8 +2,10 @@ import { $, $$, on, the } from "on_the_money";
 import accessHeaders from "./access-headers.js";
 import { boundedFetch, readBodyBounded } from "./deadline.js";
 import { mermaidUrl } from "./endpoints.js";
+import { formatProblemRecord } from "./failure.js";
 import { recoverFromUnauthorized } from "./oidc.js";
 import { isPageDeparture, visitSignal } from "./page-lifetime.js";
+import { isRecord } from "./session-translator.js";
 
 const MERMAID_OPEN_TIMEOUT_MS = 20_000;
 const MERMAID_BODY_TIMEOUT_MS = 15_000;
@@ -60,10 +62,10 @@ function compile(source) {
                     timeoutMs: MERMAID_BODY_TIMEOUT_MS,
                     signals: [signal],
                 }).catch(() => null);
-                const message = (typeof problem === "object" && problem !== null
-                    ? (Reflect.get(problem, "detail") ?? Reflect.get(problem, "title"))
-                    : null) ?? `Diagram request failed (${response.status}).`;
-                throw [408, 429, 503].includes(response.status) ? new Busy(String(message)) : new Error(String(message));
+                const formatted = isRecord(problem) ? formatProblemRecord(problem) : null;
+                const message = [formatted?.message, formatted?.recovery].filter(Boolean).join(" ")
+                    || `Diagram request failed (${response.status}).`;
+                throw [408, 429, 503].includes(response.status) ? new Busy(message) : new Error(message);
             }
             if (response.headers.get("content-type") !== "image/svg+xml") {
                 throw new Error("Diagram service did not return an SVG image.");
