@@ -464,7 +464,7 @@ export default class Documents {
             + '<button type="button" data-export-service="digest-tar" data-bind="disabled:ws-settings-busy" data-i18n="export-digest">Export digest (.tar.gz)</button>'
             + "</div>"
             + "</header>"
-            + '<small data-export-notice data-i18n="share-unredacted-notice">Exports contain unredacted prompts and outputs (encrypted credentials stay outside plurnk.db); review before sharing.</small>'
+            + '<small data-export-notice data-i18n="share-unredacted-notice">Exports contain unredacted prompts and outputs; review before sharing.</small>'
             + "</section>"
             + '<header data-section-header>'
             + '<h3 data-i18n="workspaces">Workspaces</h3>'

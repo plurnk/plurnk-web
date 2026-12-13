@@ -75,20 +75,20 @@
         <li data-command-name="effort"><code data-i18n="command-effort-usage">/effort [policy]</code> <span data-i18n="command-effort-summary">Inspect or select this session's reasoning effort.</span></li>
         <li data-command-name="persona"><code data-i18n="command-persona-usage">/persona [name|none]</code> <span data-i18n="command-persona-summary">Inspect or select this session's persona.</span></li>
         <li data-command-name="child"><code data-i18n="command-child-usage">/child [selector|inherit]</code> <span data-i18n="command-child-summary">Inspect or select this session's child-session model.</span></li>
-        <li data-command-name="mode"><code data-i18n="command-mode-usage">/mode [review|accept|reject]</code> <span data-i18n="command-mode-summary">Inspect or select this session's approval policy.</span></li>
+        <li data-command-name="mode"><code data-i18n="command-mode-usage">/mode [review|accept|reject]</code> <span data-i18n="command-mode-summary">Inspect or set proposal mode (review, accept, reject).</span></li>
         <li data-command-name="workspaces"><code data-i18n="command-workspaces-usage">/workspaces</code> <span data-i18n="command-workspaces-summary">List workspaces on this daemon.</span></li>
         <li data-command-name="workspace"><code data-i18n="command-workspace-usage">/workspace [name]</code> <span data-i18n="command-workspace-summary">Inspect or switch the current workspace.</span></li>
         <li data-command-name="rename"><code data-i18n="command-rename-usage">/rename &lt;name&gt;</code> <span data-i18n="command-rename-summary">Rename the current workspace.</span></li>
         <li data-command-name="sessions"><code data-i18n="command-sessions-usage">/sessions</code> <span data-i18n="command-sessions-summary">List sessions in this workspace.</span></li>
         <li data-command-name="session"><code data-i18n="command-session-usage">/session [name]</code> <span data-i18n="command-session-summary">Inspect, open, or create a named session.</span></li>
-        <li data-command-name="fork"><code data-i18n="command-fork-usage">/fork [name]</code> <span data-i18n="command-fork-summary">Fork this session's history into a sibling session.</span></li>
+        <li data-command-name="fork"><code data-i18n="command-fork-usage">/fork [name]</code> <span data-i18n="command-fork-summary">Fork this session into a child session with its history.</span></li>
         <li data-command-name="parent"><code data-i18n="command-parent-usage">/parent</code> <span data-i18n="command-parent-summary">Navigate to this session's parent session.</span></li>
         <li data-command-name="enter"><code data-i18n="command-enter-usage">/enter</code> <span data-i18n="command-enter-summary">Navigate to this session's newest child session.</span></li>
         <li data-command-name="older"><code data-i18n="command-older-usage">/older</code> <span data-i18n="command-older-summary">Navigate to the previous sibling session.</span></li>
         <li data-command-name="newer"><code data-i18n="command-newer-usage">/newer</code> <span data-i18n="command-newer-summary">Navigate to the next sibling session.</span></li>
         <li data-command-name="loops"><code data-i18n="command-loops-usage">/loops</code> <span data-i18n="command-loops-summary">List loops in this session.</span></li>
         <li data-command-name="loop"><code data-i18n="command-loop-usage">/loop [n]</code> <span data-i18n="command-loop-summary">Inspect the latest or numbered loop transcript.</span></li>
-        <li data-command-name="rewind"><code data-i18n="command-rewind-usage">/rewind &lt;cursor&gt;</code> <span data-i18n="command-rewind-summary">Rewind this session's conversation history to a cursor.</span></li>
+        <li data-command-name="rewind"><code data-i18n="command-rewind-usage">/rewind &lt;cursor&gt;</code> <span data-i18n="command-rewind-summary">Rewind session history and rooted file mutations to a cursor.</span></li>
         <li data-command-name="share"><code data-i18n="command-share-usage">/share [folder]</code> <span data-i18n="command-share-summary">Download a workspace digest archive (or write to a host folder).</span></li>
         <li data-command-name="storage"><code data-i18n="command-storage-usage">/storage [status|reclaim]</code> <span data-i18n="command-storage-summary">Inspect storage usage and quota or reclaim free space.</span></li>
         <li data-command-name="update"><code data-i18n="command-update-usage">/update</code> <span data-i18n="command-update-summary">Refresh the model catalog and check service version status.</span></li>
@@ -106,7 +106,7 @@
         <li data-command-name="members"><code data-i18n="command-members-usage">/members [list|discover|add|enable|disable|remove] …</code> <span data-i18n="command-members-summary">Inspect or manage workspace file membership.</span></li>
         <li data-command-name="env"><code data-i18n="command-env-usage">/env [--scope service|session|workspace] [list|set|unset] …</code> <span data-i18n="command-env-summary">Inspect or manage service, workspace, or session environment variables.</span></li>
         <li data-command-name="learn"><code data-i18n="command-learn-usage">/learn [--scope project|plurnk] [instructions]</code> <span data-i18n="command-learn-summary">Ask the session to distill reusable work into a project or Plurnk skill.</span></li>
-        <li data-command-name="yolo"><code data-i18n="command-yolo-usage">/yolo</code> <span data-i18n="command-yolo-summary">Toggle session automatic approval (review / accept).</span></li>
+        <li data-command-name="yolo"><code data-i18n="command-yolo-usage">/yolo</code> <span data-i18n="command-yolo-summary">Toggle proposal mode between review and accept.</span></li>
         <li data-command-name="stop"><code data-i18n="command-stop-usage">/stop</code> <span data-i18n="command-stop-summary">Request cancellation of this session's active work.</span></li>
         <li data-command-name="logout"><code data-i18n="command-logout-usage">/logout</code> <span data-i18n="command-logout-summary">Sign out of this browser session.</span></li>
     </ul>
@@ -117,7 +117,7 @@
         <dt><kbd>Shift+Enter</kbd> · <kbd>Ctrl+J</kbd></dt><dd data-i18n="shortcut-newline">Insert a newline in the message field.</dd>
         <dt><kbd>↑</kbd> / <kbd>↓</kbd></dt><dd data-i18n="shortcut-history">Cycle previous prompts and commands in the message field.</dd>
         <dt><kbd>Tab</kbd></dt><dd data-i18n="shortcut-suggestion">Accept the lead prompt suggestion or command completion in the message field.</dd>
-        <dt><kbd>Shift+Tab</kbd></dt><dd data-i18n="shortcut-yolo">Toggle session automatic approval (review / accept).</dd>
+        <dt><kbd>Shift+Tab</kbd></dt><dd data-i18n="shortcut-yolo">Toggle proposal mode between review and accept.</dd>
         <dt><kbd>Esc</kbd></dt><dd data-i18n="shortcut-escape">Leave message field, close open dialog, or request Stop.</dd>
         <dt><kbd>/</kbd> · <kbd>?</kbd></dt><dd data-i18n="shortcut-focus-help">Focus the message field or open this command and shortcut reference.</dd>
         <dt><kbd>Y</kbd> / <kbd>N</kbd> / <kbd>E</kbd> (<kbd>A</kbd> / <kbd>R</kbd>)</dt><dd data-i18n="shortcut-review">Select Accept, Reject, or Edit on a pending proposal; confirm with Enter.</dd>

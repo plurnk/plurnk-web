@@ -201,8 +201,8 @@ export function mountModelsSection(article, {
             const emptyMessage = hasFilter
                 ? "No matching configured models."
                 : activeScope === "service"
-                    ? "No catalog models match ready providers yet. Add a provider API key above or check configured aliases."
-                    : "No catalog models match ready providers yet. Configure provider API keys under Service › Models.";
+                    ? "No models from ready providers."
+                    : "No models from ready providers (configure keys in Service › Models).";
             const rangeStart = catalog.items.length === 0 ? 0 : catalog.offset + 1;
             const rangeEnd = catalog.offset + catalog.items.length;
             const rangeText = catalog.items.length === 0

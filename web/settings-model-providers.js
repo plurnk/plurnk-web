@@ -119,7 +119,7 @@ export function mountModelProvidersPanel(article, {
             "providers-filter-placeholder": `Search ${providers.length} providers or env keys…`,
             "providers-empty-message": needle
                 ? "No matching providers."
-                : "No ready providers yet. Search above or enable Show unconfigured to add an API key.",
+                : "No ready providers configured.",
             "providers-count": String(visible.length),
         });
         if (!autoOpenedProviders && !hasConfiguredModels) {

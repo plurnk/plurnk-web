@@ -376,11 +376,11 @@ export function createSchedulePreviewController(form, host) {
         dispose();
         const state = readTimingState(form);
         if (state.mode === "manual") {
-            the(form, "schedule-preview", "Manual trigger — runs only when triggered on demand and stays open.");
+            the(form, "schedule-preview", "Runs on demand.");
             return;
         }
         if (state.mode === "once") {
-            the(form, "schedule-preview", "Single-shot obligation — runs once on demand, then transitions open → done.");
+            the(form, "schedule-preview", "Runs once on demand, then marks itself done.");
             return;
         }
 

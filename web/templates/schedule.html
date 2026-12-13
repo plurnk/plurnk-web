@@ -29,9 +29,9 @@
                         <label>
                             <span data-i18n="ws-settings-schedule-mode-label">When to run</span>
                             <select name="scheduleMode" aria-label="Schedule timing">
-                                <option value="manual" data-i18n="ws-settings-schedule-mode-manual">Manual (reusable trigger)</option>
-                                <option value="once" data-i18n="ws-settings-schedule-mode-once">Run once (unscheduled obligation)</option>
-                                <option value="relative" data-i18n="ws-settings-schedule-mode-relative">In… (relative timer)</option>
+                                <option value="manual" data-i18n="ws-settings-schedule-mode-manual">Manual</option>
+                                <option value="once" data-i18n="ws-settings-schedule-mode-once">Once (on demand)</option>
+                                <option value="relative" data-i18n="ws-settings-schedule-mode-relative">After delay</option>
                                 <option value="at" data-i18n="ws-settings-schedule-mode-at">At date &amp; time</option>
                                 <option value="repeating" data-i18n="ws-settings-schedule-mode-repeating">Repeating</option>
                                 <option value="custom" data-i18n="ws-settings-schedule-mode-custom">Custom cron / RRULE</option>
@@ -102,7 +102,7 @@
                         </label>
                     </div>
                     <div data-schedule-preview-bar>
-                        <p role="status" data-schedule-preview-text data-text="schedule-preview">Manual trigger — runs only when triggered on demand and stays open.</p>
+                        <p role="status" data-schedule-preview-text data-text="schedule-preview">Runs on demand.</p>
                         <div data-schedule-preview-controls>
                             <label data-schedule-catchup-wrap>
                                 <span data-i18n="ws-settings-schedule-catchup">Catchup</span>
@@ -138,7 +138,7 @@
                     </div>
                     <div data-schedule-run-fields>
                         <div data-schedule-steps-header>
-                            <strong data-i18n="ws-settings-schedule-steps-heading">Tool steps (executed sequentially in _plurnk)</strong>
+                            <strong data-i18n="ws-settings-schedule-steps-heading">Tool steps (sequential)</strong>
                             <button type="button" data-schedule-add-step data-i18n="ws-settings-schedule-add-step">+ Add step</button>
                         </div>
                         <ol data-schedule-steps-list></ol>
