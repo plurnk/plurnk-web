@@ -402,6 +402,41 @@ export default async function observeWorkspaceWorkbench(tabs) {
         projectRoot: hasProjectRoot === true ? (projectLabel ?? currentWorkspaceName) : null,
     });
 
+    /** @param {string} name */
+    function applyWorkspaceRename(name) {
+        if (!name || name === currentWorkspaceName) return;
+        suggestionWorkspaces.delete(currentWorkspaceName);
+        currentWorkspaceName = name;
+        tabs.dataset.workspaceName = name;
+        knownWorkspaceNames.add(name);
+        if (tabs.dataset.workspaceArchived !== "true") {
+            suggestionWorkspaces.add(name);
+        }
+        cachedWorkspaces = cachedWorkspaces.map((ws) => (ws.id === workspaceId ? { ...ws, name } : ws));
+        for (const pane of panesBySession.values()) {
+            const nextSessionPath = directoryPath({ kind: "session", workspace: name, session: pane.sessionName })
+                ?? `/~/${encodeURIComponent(name)}#${encodeURIComponent(pane.sessionName)}`;
+            const connEl = $(pane.main, "#session-connection");
+            if (connEl) {
+                the(connEl, { "session-path": nextSessionPath });
+            }
+            the(pane.footer, {
+                "session-settings-path": settingsPath("sessions", { workspace: name, session: pane.sessionName }) ?? nextSessionPath,
+                "models-settings-path": settingsPath("models", { workspace: name, session: pane.sessionName }) ?? "/settings/models",
+            });
+        }
+        const nextDir = selectedSessionName !== null
+            ? directoryPath({ kind: "session", workspace: name, session: selectedSessionName })
+            : directoryPath({ kind: "workspace", workspace: name });
+        if (nextDir !== null && typeof history === "object") {
+            const hashIdx = nextDir.indexOf("#");
+            const nextPath = hashIdx >= 0 ? nextDir.slice(0, hashIdx) : nextDir;
+            const nextHash = hashIdx >= 0 ? nextDir.slice(hashIdx) : "";
+            history.replaceState(null, "", `${nextPath}${location.search}${nextHash}`);
+        }
+        workbenchUi.reconcileTabs();
+    }
+
     /** @param {string} sessionName @returns {Promise<PaneEntry>} */
     async function createSessionPane(sessionName) {
         const observeSession = await getObserveSession();
@@ -435,6 +470,7 @@ export default async function observeWorkspaceWorkbench(tabs) {
             main: nextMain,
             transport: "ws",
             onNavigate: navigateHref,
+            onWorkspaceRenamed: applyWorkspaceRename,
             getWorkbenchSnapshot,
         });
         const entry = {
@@ -702,20 +738,7 @@ export default async function observeWorkspaceWorkbench(tabs) {
                 workspaceId,
                 sessionsById,
                 onWorkspaceRenamed(name) {
-                    suggestionWorkspaces.delete(currentWorkspaceName);
-                    currentWorkspaceName = name;
-                    knownWorkspaceNames.add(name);
-                    suggestionWorkspaces.add(name);
-                    cachedWorkspaces = cachedWorkspaces.map((ws) => (ws.id === workspaceId ? { ...ws, name } : ws));
-                    const nextDir = selectedSessionName !== null
-                        ? directoryPath({ kind: "session", workspace: name, session: selectedSessionName })
-                        : directoryPath({ kind: "workspace", workspace: name });
-                    if (nextDir !== null && typeof history === "object") {
-                        const hashIdx = nextDir.indexOf("#");
-                        const nextPath = hashIdx >= 0 ? nextDir.slice(0, hashIdx) : nextDir;
-                        const nextHash = hashIdx >= 0 ? nextDir.slice(hashIdx) : "";
-                        history.replaceState(null, "", `${nextPath}${location.search}${nextHash}`);
-                    }
+                    applyWorkspaceRename(name);
                 },
                 onWorkspaceArchived(archived) {
                     if (archived) {
@@ -731,14 +754,24 @@ export default async function observeWorkspaceWorkbench(tabs) {
                     navigateHref("/settings/service");
                 },
                 onWorkspaceMetaFromSession(meta) {
-                    if (typeof meta.workspaceName === "string") {
-                        currentWorkspaceName = meta.workspaceName;
-                        knownWorkspaceNames.add(meta.workspaceName);
+                    let metaChanged = false;
+                    if (typeof meta.projectRoot === "string") {
+                        if (hasProjectRoot !== true) { hasProjectRoot = true; metaChanged = true; }
+                    } else if (meta.projectRoot === null) {
+                        if (hasProjectRoot !== false) { hasProjectRoot = false; metaChanged = true; }
                     }
-                    if (typeof meta.projectRoot === "string") hasProjectRoot = true;
-                    else if (meta.projectRoot === null) hasProjectRoot = false;
-                    if (typeof meta.projectLabel === "string") projectLabel = meta.projectLabel;
-                    else if (meta.projectLabel === null) projectLabel = null;
+                    if (typeof meta.projectLabel === "string") {
+                        if (projectLabel !== meta.projectLabel) { projectLabel = meta.projectLabel; metaChanged = true; }
+                    } else if (meta.projectLabel === null) {
+                        if (projectLabel !== null) { projectLabel = null; metaChanged = true; }
+                    }
+                    if (typeof meta.workspaceName === "string" && meta.workspaceName !== currentWorkspaceName) {
+                        applyWorkspaceRename(meta.workspaceName);
+                        return;
+                    }
+                    if (metaChanged) {
+                        syncHeaderControls();
+                    }
                 },
                 onSessionArchived(_sid, existing) {
                     if (!existing) return;
@@ -774,6 +807,15 @@ export default async function observeWorkspaceWorkbench(tabs) {
                 onResync() {
                     void (async () => {
                         try {
+                            const listed = parseWorkspaceList(
+                                await managementAction("workspace.list", { includeArchived: true }, "", pageLifetime.signal),
+                            );
+                            if (pageLifetime.signal.aborted) return;
+                            cachedWorkspaces = listed;
+                            const matched = listed.find((ws) => ws.id === workspaceId);
+                            if (matched && matched.name !== currentWorkspaceName) {
+                                applyWorkspaceRename(matched.name);
+                            }
                             await loadWorkbenchSessionsFromAcp(currentWorkspaceName, pageLifetime.signal, sessionsById);
                             if (!pageLifetime.signal.aborted) workbenchUi.reconcileTabs();
                         } catch {

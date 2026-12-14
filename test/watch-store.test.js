@@ -16,6 +16,7 @@ import {
     reduceWatchNotification,
     watchSessionKey,
 } from "../web/watch-store.js";
+import { applyWorkbenchNotification } from "../web/workspace-workbench-state.js";
 
 test("{§web-search} {§web-session-directory} watch-store classifies active lifecycles, materializes woken omitted sessions from loop/started.session, and flags resync on unknown omitted deltas", () => {
     assert.equal(isActiveLoopLifecycle("running"), true);
@@ -237,4 +238,60 @@ test("{§web-search} {§web-workspace-settings} {§web-page-shell} watch-store h
         "plurnk-20261206T030000Z.db",
     );
     assert.equal(parseShareFilename(null, "plurnk.db"), "plurnk.db");
+});
+
+test("{§web-workspace-tabs} {§web-session-observer} applyWorkbenchNotification propagates workspace name changes across both workspace/renamed and reconnect notifications/snapshot", () => {
+    const sessionsById = new Map();
+    /** @type {string[]} */
+    const renamed = [];
+    /** @type {Array<{ workspaceName?: string, projectRoot?: string | null, projectLabel?: string | null }>} */
+    const metas = [];
+    let reconciled = 0;
+    let synced = 0;
+    let resynced = 0;
+    const ctx = {
+        workspaceId: 7,
+        sessionsById,
+        onWorkspaceRenamed: (/** @type {string} */ name) => { renamed.push(name); },
+        onWorkspaceMetaFromSession: (/** @type {{ workspaceName?: string, projectRoot?: string | null, projectLabel?: string | null }} */ meta) => { metas.push(meta); },
+        onSessionDeleted: () => {},
+        onReconcileTabs: () => { reconciled += 1; },
+        onSyncHeaderControls: () => { synced += 1; },
+        onResync: () => { resynced += 1; },
+    };
+
+    applyWorkbenchNotification({
+        id: 10,
+        event: "notifications/snapshot",
+        workspaceId: null,
+        sessionId: null,
+        data: {
+            reason: "initial",
+            workspaces: [{ id: 7, name: "renamed-after-oidc", projectRoot: null, projectLabel: null }],
+            sessions: [],
+            proposals: [],
+            interactions: [],
+        },
+    }, ctx);
+    assert.deepEqual(metas, [{ workspaceName: "renamed-after-oidc", projectRoot: null, projectLabel: null }]);
+
+    applyWorkbenchNotification({
+        id: 11,
+        event: "workspace/renamed",
+        workspaceId: 7,
+        sessionId: null,
+        data: { id: 7, name: "renamed-live" },
+    }, ctx);
+    assert.deepEqual(renamed, ["renamed-live"]);
+    assert.equal(reconciled, 1);
+
+    applyWorkbenchNotification({
+        id: 12,
+        event: "notifications/snapshot",
+        workspaceId: null,
+        sessionId: null,
+        data: { reason: "overflow" },
+    }, ctx);
+    assert.equal(resynced, 1);
+    assert.equal(synced, 0);
 });
