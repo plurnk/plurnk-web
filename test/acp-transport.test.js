@@ -359,3 +359,204 @@ test("{§web-oidc} refreshOidcGrant decouples individual caller AbortSignal canc
     const hungRes = await refreshOidcGrant(hungGrant, undefined, () => new Promise(() => {}), 35);
     assert.equal(hungRes, null);
 });
+
+test("{§web-workspace-settings} {§web-workspace-tabs} 2-slot Web Locks semaphore prevents HTTP/1.1 socket exhaustion across 6 concurrent tabs", { timeout: 15_000 }, async (t) => {
+    const acp = createAcpServerFixture();
+    const server = createServer((req, res) => acp.handleHttp(req, res));
+    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const port = /** @type {import("node:net").AddressInfo} */ (server.address()).port;
+    const origin = `http://127.0.0.1:${port}`;
+    withDaemonOrigin(t, origin);
+    t.after(async () => {
+        await acp.close();
+        server.closeAllConnections();
+        await new Promise((resolve) => server.close(() => resolve(undefined)));
+    });
+
+    acp.onAcp(async (msg) => {
+        await new Promise((r) => {
+            const timer = setTimeout(r, 15);
+            void timer;
+        });
+        if (msg.method === "session/options") {
+            return { result: { configOptions: [] } };
+        }
+        return { result: { entries: [{ key: "PLURNK_SERVICE_PROPOSALS", value: "accept", origin: "host", editable: true }] } };
+    });
+
+    // W3C Web Locks coordinator supporting `ifAvailable`, FIFO queueing, and `AbortSignal` cancellation.
+    /** @type {Map<string, { held: boolean, queue: Array<{ signal?: AbortSignal, grant: () => void, reject: (err: unknown) => void }> }>} */
+    const lockTable = new Map();
+    const prevNavigator = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+    Object.defineProperty(globalThis, "navigator", {
+        configurable: true,
+        value: {
+            locks: {
+                /**
+                 * @template T
+                 * @param {string} name
+                 * @param {{ ifAvailable?: boolean, signal?: AbortSignal } | ((lock: { name: string } | null) => Promise<T>)} optionsOrCb
+                 * @param {(lock: { name: string } | null) => Promise<T>} [maybeCb]
+                 * @returns {Promise<T>}
+                 */
+                async request(name, optionsOrCb, maybeCb) {
+                    const opts = typeof optionsOrCb === "function" ? {} : optionsOrCb;
+                    const cb = typeof optionsOrCb === "function" ? optionsOrCb : /** @type {(lock: { name: string } | null) => Promise<T>} */ (maybeCb);
+                    let state = lockTable.get(name);
+                    if (!state) {
+                        state = { held: false, queue: [] };
+                        lockTable.set(name, state);
+                    }
+                    const entry = state;
+                    if (opts.ifAvailable) {
+                        if (entry.held) return await cb(null);
+                        entry.held = true;
+                    } else {
+                        opts.signal?.throwIfAborted();
+                        if (entry.held) {
+                            await new Promise((resolve, reject) => {
+                                const waiter = {
+                                    signal: opts.signal,
+                                    grant: () => {
+                                        opts.signal?.removeEventListener("abort", onAbort);
+                                        resolve(undefined);
+                                    },
+                                    reject,
+                                };
+                                const onAbort = () => {
+                                    const idx = entry.queue.indexOf(waiter);
+                                    if (idx >= 0) entry.queue.splice(idx, 1);
+                                    reject(opts.signal?.reason ?? new DOMException("Aborted", "AbortError"));
+                                };
+                                opts.signal?.addEventListener("abort", onAbort, { once: true });
+                                entry.queue.push(waiter);
+                            });
+                        } else {
+                            entry.held = true;
+                        }
+                    }
+                    try {
+                        return await cb({ name });
+                    } finally {
+                        let handedOff = false;
+                        while (entry.queue.length > 0) {
+                            const next = entry.queue.shift();
+                            if (next && !next.signal?.aborted) {
+                                handedOff = true;
+                                next.grant();
+                                break;
+                            }
+                        }
+                        if (!handedOff) entry.held = false;
+                    }
+                },
+            },
+        },
+    });
+    t.after(() => {
+        if (prevNavigator) Object.defineProperty(globalThis, "navigator", prevNavigator);
+        else Reflect.deleteProperty(globalThis, "navigator");
+    });
+
+    // Strict 5-socket HTTP/1.1 connection pool (6 per origin minus 1 held by the shared /notifications leader).
+    const maxHttpSockets = 5;
+    let activeSockets = 0;
+    let peakSockets = 0;
+    /** @type {Array<() => void>} */
+    const socketQueue = [];
+    const acquireSocket = async (/** @type {AbortSignal | null | undefined} */ sig) => {
+        sig?.throwIfAborted();
+        if (activeSockets >= maxHttpSockets) {
+            await new Promise((resolve, reject) => {
+                const wake = () => {
+                    sig?.removeEventListener("abort", onAbort);
+                    resolve(undefined);
+                };
+                const onAbort = () => {
+                    const idx = socketQueue.indexOf(wake);
+                    if (idx >= 0) socketQueue.splice(idx, 1);
+                    reject(sig?.reason ?? new DOMException("Aborted", "AbortError"));
+                };
+                sig?.addEventListener("abort", onAbort, { once: true });
+                socketQueue.push(wake);
+            });
+        }
+        activeSockets += 1;
+        if (activeSockets > peakSockets) peakSockets = activeSockets;
+        let released = false;
+        return () => {
+            if (released) return;
+            released = true;
+            activeSockets -= 1;
+            const next = socketQueue.shift();
+            if (next) next();
+        };
+    };
+
+    /** @type {typeof globalThis.fetch} */
+    const socketBoundedFetch = async (input, init) => {
+        const releaseSocket = await acquireSocket(init?.signal);
+        init?.signal?.addEventListener("abort", releaseSocket, { once: true });
+        try {
+            const response = await globalThis.fetch(input, init);
+            const ct = (response.headers.get("content-type") ?? "").toLowerCase();
+            if (ct.includes("text/event-stream") && response.body) {
+                const reader = response.body.getReader();
+                const proxied = new ReadableStream({
+                    async pull(ctrl) {
+                        try {
+                            const { done, value } = await reader.read();
+                            if (done) {
+                                releaseSocket();
+                                ctrl.close();
+                                return;
+                            }
+                            ctrl.enqueue(value);
+                        } catch (err) {
+                            releaseSocket();
+                            ctrl.error(err);
+                        }
+                    },
+                    cancel(reason) {
+                        releaseSocket();
+                        return reader.cancel(reason).catch(() => {});
+                    },
+                });
+                return new Response(proxied, {
+                    status: response.status,
+                    statusText: response.statusText,
+                    headers: response.headers,
+                });
+            }
+            const buf = await response.arrayBuffer();
+            releaseSocket();
+            return new Response(buf, {
+                status: response.status,
+                statusText: response.statusText,
+                headers: response.headers,
+            });
+        } catch (err) {
+            releaseSocket();
+            throw err;
+        }
+    };
+
+    const sig = new AbortController().signal;
+    // Simulate 6 follower tabs opening simultaneously, each opening both connection-scoped and session-scoped SSE streams.
+    const tabResults = await Promise.all(
+        Array.from({ length: 6 }, (_, idx) => Promise.all([
+            managementAction("service.config.list", {}, "", sig, { fetchImpl: socketBoundedFetch, crossTabLocks: true }),
+            managementAction("session.config.list", {}, `7#session${idx + 1}`, sig, {
+                workspaceId: 7,
+                fetchImpl: socketBoundedFetch,
+                crossTabLocks: true,
+            }),
+        ])),
+    );
+
+    assert.equal(tabResults.length, 6);
+    for (const [, sessCfg] of tabResults) {
+        assert.equal(/** @type {any} */ (sessCfg).entries[0].key, "PLURNK_SERVICE_PROPOSALS");
+    }
+    assert.ok(peakSockets <= maxHttpSockets, `peak sockets (${peakSockets}) stayed within 5-socket HTTP/1.1 budget`);
+});
