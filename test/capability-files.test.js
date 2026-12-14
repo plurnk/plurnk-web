@@ -1189,7 +1189,7 @@ test("{§web-workspace-files} {§web-arrival} {§web-configuration} {§web-diagr
 
         await structuredRow.locator("details[data-entity-disclosure] > summary").click();
         assert.equal(await structuredRow.locator("[data-family-schema-fact]").isVisible(), true);
-        assert.equal(await structuredRow.locator('[data-text="family-schema-full"]').textContent(), JSON.stringify(validSchema, null, 2));
+        assert.equal(await structuredRow.locator("pre[data-family-schema-preview]").textContent(), JSON.stringify(validSchema, null, 2));
 
         await structuredRow.locator("button[data-family-edit]").click();
         assert.equal(await schemaDisc.evaluate((el) => /** @type {HTMLDetailsElement} */ (el).open), true);

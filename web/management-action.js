@@ -22,7 +22,7 @@ import {
     readBodyBounded,
     settleAcceptedResponse,
 } from "./deadline.js";
-import { acpUrl, recordDaemonPolicy, recordDaemonSurfaces, recordServiceVersion, webVersion } from "./endpoints.js";
+import { acpOrigin, acpUrl, recordDaemonPolicy, recordDaemonSurfaces, recordServiceVersion, webVersion } from "./endpoints.js";
 import { recoverFromUnauthorized } from "./oidc.js";
 import { isPageUnloading, onPageSuspend, visitSignal } from "./page-lifetime.js";
 import { executeAgentAction } from "./session-rpc.js";
@@ -33,6 +33,8 @@ const ACP_READ_RPC_TIMEOUT_MS = 6_000;
 const ACP_MUTATION_RPC_TIMEOUT_MS = 30_000;
 const ACP_LONG_MUTATION_RPC_TIMEOUT_MS = 120_000;
 const ACP_ERROR_BODY_TIMEOUT_MS = 5_000;
+const CROSS_TAB_POOL_SLOTS = 2;
+const POOL_SLOT_RELEASE_MS = 250;
 
 const DAEMON_SCOPED_ACTIONS = new Set([
     "models.list",
@@ -126,6 +128,89 @@ onPageSuspend(() => {
 });
 
 /**
+ * {§web-workspace-settings} {§web-workspace-tabs} Acquire one of `CROSS_TAB_POOL_SLOTS` browser-wide Web Lock permits
+ * for `origin` so concurrent tabs sharing an HTTP/1.1 connection pool never open enough simultaneous `GET /acp` SSE
+ * streams (`<= 1 /notifications + 2 * 2 /acp = 5 < 6`) to starve `POST /acp` and `DELETE /acp` requests.
+ * @param {string} origin
+ * @param {AbortSignal} signal
+ * @returns {Promise<() => void>}
+ */
+async function acquireCrossTabPoolSlot(origin, signal) {
+    if (typeof navigator !== "object" || typeof navigator.locks?.request !== "function") {
+        return () => {};
+    }
+    signal.throwIfAborted();
+    const slotNames = Array.from(
+        { length: CROSS_TAB_POOL_SLOTS },
+        (_, index) => `plurnk:acp-pool:v1:${origin}:${index}`,
+    );
+
+    for (const slotName of slotNames) {
+        /** @type {(() => void) | null} */
+        let releaseFast = null;
+        const { promise: fastGranted, resolve: markFastResolved } = Promise.withResolvers();
+        void navigator.locks.request(slotName, { ifAvailable: true }, async (lock) => {
+            if (!lock || signal.aborted) {
+                markFastResolved(false);
+                return;
+            }
+            const { promise: hold, resolve: release } = Promise.withResolvers();
+            releaseFast = () => release(undefined);
+            markFastResolved(true);
+            await hold;
+        }).catch(() => {
+            markFastResolved(false);
+        });
+        if (await fastGranted && releaseFast !== null) {
+            const release = /** @type {() => void} */ (releaseFast);
+            if (signal.aborted) {
+                release();
+                signal.throwIfAborted();
+            }
+            return release;
+        }
+    }
+    signal.throwIfAborted();
+
+    return await new Promise((resolve, reject) => {
+        let settled = false;
+        const slotAborts = slotNames.map(() => new AbortController());
+        const abortAll = () => {
+            for (const ctrl of slotAborts) ctrl.abort();
+        };
+        const offCaller = on.target(signal, "abort", () => {
+            if (settled) return;
+            settled = true;
+            abortAll();
+            reject(abortReasonAsError(signal));
+        }, { once: true });
+
+        let pendingSlots = slotNames.length;
+        for (let i = 0; i < slotNames.length; i += 1) {
+            const ctrl = slotAborts[i];
+            void navigator.locks.request(slotNames[i], { signal: ctrl.signal }, async () => {
+                if (settled || signal.aborted) return;
+                settled = true;
+                offCaller();
+                for (let j = 0; j < slotAborts.length; j += 1) {
+                    if (j !== i) slotAborts[j].abort();
+                }
+                const { promise: hold, resolve: release } = Promise.withResolvers();
+                resolve(() => release(undefined));
+                await hold;
+            }).catch((err) => {
+                pendingSlots -= 1;
+                if (!settled && (signal.aborted || pendingSlots === 0)) {
+                    settled = true;
+                    offCaller();
+                    reject(signal.aborted ? abortReasonAsError(signal) : err);
+                }
+            });
+        }
+    });
+}
+
+/**
  * Create a ref-counted pooled HTTP ACP session for `(endpoint, authKey)`.
  * Concurrent management actions multiplex over one `initialize` + SDK-managed SSE receiver(s)
  * and close immediately (`conn.close()` -> abort `GET /acp` + `DELETE /acp`) when `inFlight` hits `0`.
@@ -136,17 +221,24 @@ onPageSuspend(() => {
  * @param {{
  *   fetchImpl: typeof globalThis.fetch,
  *   sharePool: boolean,
+ *   useCrossTabLocks: boolean,
  *   sseOpenTimeoutMs: number,
  *   postOpenTimeoutMs: number,
  * }} config
  * @returns {ManagedAcpPool}
  */
 function createPooledConnection(poolKey, endpoint, headers, config) {
-    const { fetchImpl, sharePool, sseOpenTimeoutMs, postOpenTimeoutMs } = config;
+    const { fetchImpl, sharePool, useCrossTabLocks, sseOpenTimeoutMs, postOpenTimeoutMs } = config;
+    const poolOrigin = new URL(endpoint, acpOrigin()).origin;
     const poolAbort = new AbortController();
     let connected = false;
     let deleteSent = false;
     let transportDead = false;
+    /** @type {(() => void) | null} */
+    let releaseCrossTabSlot = null;
+    /** @type {ReturnType<typeof setTimeout> | null} */
+    let slotReleaseTimer = null;
+    let slotReleased = false;
     /** @type {ReturnType<typeof createHttpStream> | null} */
     let activeStream = null;
     /** @type {ReturnType<ReturnType<typeof client>["connect"]> | null} */
@@ -159,6 +251,18 @@ function createPooledConnection(poolKey, endpoint, headers, config) {
     let connSseInit;
     /** @type {Promise<Response | null> | null} */
     let connSseReady = null;
+
+    const releaseSlotOnce = () => {
+        if (slotReleased) return;
+        slotReleased = true;
+        if (slotReleaseTimer !== null) {
+            clearTimeout(slotReleaseTimer);
+            slotReleaseTimer = null;
+        }
+        const release = releaseCrossTabSlot;
+        releaseCrossTabSlot = null;
+        release?.();
+    };
 
     const closeConnSseController = () => {
         if (connSseController !== null) {
@@ -173,10 +277,16 @@ function createPooledConnection(poolKey, endpoint, headers, config) {
         }
         if (!pool.closing) {
             pool.closing = true;
+            const awaitingDelete = connected && !deleteSent && !transportDead;
             poolAbort.abort();
             closeConnSseController();
             void activeStream?.writable.abort().catch(() => {});
             activeConn?.close();
+            if (awaitingDelete) {
+                slotReleaseTimer = setTimeout(releaseSlotOnce, POOL_SLOT_RELEASE_MS);
+            } else {
+                releaseSlotOnce();
+            }
         }
     };
 
@@ -337,6 +447,7 @@ function createPooledConnection(poolKey, endpoint, headers, config) {
         if (init?.method === "DELETE") {
             if (deleteSent || !connected || transportDead) {
                 poolAbort.abort();
+                releaseSlotOnce();
                 return new Response(null, { status: 204 });
             }
             deleteSent = true;
@@ -344,6 +455,7 @@ function createPooledConnection(poolKey, endpoint, headers, config) {
                 return await executeAcpDelete(input, init, { fetchImpl });
             } finally {
                 poolAbort.abort();
+                releaseSlotOnce();
             }
         }
         const reqHeaders = new Headers(init?.headers);
@@ -544,6 +656,14 @@ function createPooledConnection(poolKey, endpoint, headers, config) {
     }).catch(() => {});
 
     pool.initPromise = (async () => {
+        if (useCrossTabLocks) {
+            const acquiredRelease = await acquireCrossTabPoolSlot(poolOrigin, poolAbort.signal);
+            if (pool.closing || poolAbort.signal.aborted || slotReleased) {
+                acquiredRelease();
+                throw abortReasonAsError(poolAbort.signal);
+            }
+            releaseCrossTabSlot = acquiredRelease;
+        }
         const initRes = /** @type {unknown} */ (await conn.agent.request(methods.agent.initialize, {
             protocolVersion: PROTOCOL_VERSION,
             info: { name: "@plurnk/plurnk-web", version: webVersion() },
@@ -564,6 +684,7 @@ function createPooledConnection(poolKey, endpoint, headers, config) {
     })();
     void pool.initPromise.catch(() => {
         pool.invalidate();
+        if (pool.inFlight === 0) closePoolNow();
     });
 
     return pool;
@@ -584,6 +705,7 @@ function createPooledConnection(poolKey, endpoint, headers, config) {
  *   redirectOn401?: boolean,
  *   returnTo?: string,
  *   fetchImpl?: typeof globalThis.fetch,
+ *   crossTabLocks?: boolean,
  *   initTimeoutMs?: number,
  *   rpcTimeoutMs?: number,
  *   sseOpenTimeoutMs?: number,
@@ -594,6 +716,7 @@ function createPooledConnection(poolKey, endpoint, headers, config) {
 export default async function managementAction(kind, params, sessionId, signal, options = {}) {
     const fetchImpl = options.fetchImpl ?? ((input, init) => globalThis.fetch(input, init));
     const sharePool = options.fetchImpl === undefined;
+    const useCrossTabLocks = options.crossTabLocks ?? sharePool;
     const initTimeoutMs = options.initTimeoutMs ?? ACP_INIT_TIMEOUT_MS;
     const rpcTimeoutMs = options.rpcTimeoutMs ?? resolveActionTimeoutMs(kind);
     const sseOpenTimeoutMs = options.sseOpenTimeoutMs ?? ACP_SSE_OPEN_TIMEOUT_MS;
@@ -726,6 +849,7 @@ export default async function managementAction(kind, params, sessionId, signal, 
             pool = createPooledConnection(poolKey, endpoint, headers, {
                 fetchImpl,
                 sharePool,
+                useCrossTabLocks,
                 sseOpenTimeoutMs,
                 postOpenTimeoutMs,
             });
