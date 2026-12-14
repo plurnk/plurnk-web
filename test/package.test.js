@@ -46,6 +46,7 @@ test("{§web-package} the package exports its native module, ships root defaults
     assert.ok(manifest.files.includes("types/module.d.ts"));
     assert.ok(manifest.files.includes("dist/"));
     const defaults = await readFile(new URL("../.env.defaults", import.meta.url), "utf8");
+    assert.match(defaults, /^PLURNK_WEB_ENABLED=1$/mu);
     assert.match(defaults, /^PLURNK_WEB_OVERVIEW_SESSIONS=200$/mu);
 });
 

@@ -41,6 +41,7 @@ import { isRecord } from "./workspace-records.js";
  */
 
 const PREVIEW_DEBOUNCE_MS = 120;
+const LIVE_MODE_FLUSH_WAIT_MS = 2_000;
 const IMAGE_FETCH_TIMEOUT_MS = 20_000;
 const IMAGE_ERROR_BODY_TIMEOUT_MS = 5_000;
 
@@ -140,7 +141,12 @@ export function mountWorkspaceFileEditor(panel, {
     let draftText = "";
     /** @type {EditorConflict | null} */
     let conflict = null;
-    let previewOpen = true;
+    /** @type {"read" | "edit" | "split"} */
+    let editorMode = "read";
+    /** @type {string | null} */
+    let editorMountedForPath = null;
+    /** @type {Set<() => void>} */
+    const pendingFlushWaiters = new Set();
     let saving = false;
     let manualSavePending = false;
     let liveFlushFailed = false;
@@ -168,6 +174,19 @@ export function mountWorkspaceFileEditor(panel, {
         return markdownLoader;
     };
 
+    function notifyFlushSettled() {
+        for (const resolve of [...pendingFlushWaiters]) {
+            pendingFlushWaiters.delete(resolve);
+            resolve();
+        }
+    }
+
+    function closeLiveSession() {
+        editorMountedForPath = null;
+        liveEditor?.close();
+        notifyFlushSettled();
+    }
+
     const editorSurface = $(panel, "[data-file-editor-surface]");
     const editorHost = $(panel, "[data-file-editor]");
     const editorPreview = $(panel, "[data-file-preview]");
@@ -180,7 +199,10 @@ export function mountWorkspaceFileEditor(panel, {
     const collaboratorsList = $(panel, "ul[data-file-collaborators]");
     const conflictBanner = $(panel, "[data-file-conflict-banner]");
     const conflictDiffPre = $(panel, "[data-file-conflict-diff]");
-    const previewToggleBtn = $(panel, "button[data-editor-preview-toggle]");
+    const modeControls = $(panel, "[data-editor-mode-controls]");
+    const modeReadBtn = $(panel, 'button[data-editor-mode-btn="read"]');
+    const modeEditBtn = $(panel, 'button[data-editor-mode-btn="edit"]');
+    const modeSplitBtn = $(panel, 'button[data-editor-mode-btn="split"]');
 
     function isWideEditorSurface() {
         const widthPx = panel.getBoundingClientRect().width || (typeof window !== "undefined" ? window.innerWidth : 1024);
@@ -257,14 +279,16 @@ export function mountWorkspaceFileEditor(panel, {
         const previewOnly = readOnly || isImage;
         const canEdit = !previewOnly && openWritable;
         const markdownCapable = !isImage && isMarkdownFile(openPath, openMimetype);
+        const wideSurface = isWideEditorSurface();
         const unflushed = hasUnflushedEdits();
         const dirty = isDirty();
-        const liveActive = !previewOnly && Boolean(liveEditor?.isLive());
+        const resolvedMode = !canEdit || editorMode === "read"
+            ? "read"
+            : (editorMode === "split" && markdownCapable && wideSurface ? "split" : "edit");
+        const inEditSurface = canEdit && resolvedMode !== "read";
+        const liveActive = inEditSurface && Boolean(liveEditor?.isLive());
         const liveState = liveEditor?.getState() ?? (openLiveCapable ? "connecting" : "offline");
-        const showManualSave = !previewOnly && (!openLiveCapable || liveState === "offline" || liveFlushFailed || conflict !== null);
-        const resolvedMode = previewOnly
-            ? "preview"
-            : (!markdownCapable || !previewOpen ? "edit" : (isWideEditorSurface() ? "split" : "preview"));
+        const showManualSave = inEditSurface && (!openLiveCapable || liveState === "offline" || liveFlushFailed || conflict !== null);
         the(panel, {
             "editor-path": openPath,
             "editor-dirty": dirty ? "Unsaved changes" : "",
@@ -280,7 +304,7 @@ export function mountWorkspaceFileEditor(panel, {
             editorDirtyBadge.hidden = previewOnly || !dirty;
         }
         if (editorHost instanceof HTMLElement) {
-            editorHost.hidden = previewOnly;
+            editorHost.hidden = !inEditSurface;
         }
         if (editorSaveBtn instanceof HTMLButtonElement) {
             editorSaveBtn.hidden = !showManualSave;
@@ -295,12 +319,17 @@ export function mountWorkspaceFileEditor(panel, {
             editorDownloadLink.href = buildDownloadHref(openPath);
             editorDownloadLink.download = openPath.split("/").pop() || "file";
         }
-        if (previewToggleBtn instanceof HTMLButtonElement) {
-            previewToggleBtn.hidden = previewOnly || !markdownCapable;
-            previewToggleBtn.setAttribute("aria-pressed", previewOpen ? "true" : "false");
-            const label = previewOpen ? "Hide Markdown preview" : "Show Markdown preview";
-            previewToggleBtn.setAttribute("aria-label", label);
-            previewToggleBtn.title = previewOpen ? "Hide preview" : "Show preview";
+        if (modeControls instanceof HTMLElement) {
+            modeControls.hidden = !canEdit;
+        }
+        if (modeEditBtn instanceof HTMLButtonElement) {
+            modeEditBtn.hidden = !canEdit || resolvedMode === "edit";
+        }
+        if (modeReadBtn instanceof HTMLButtonElement) {
+            modeReadBtn.hidden = !canEdit || resolvedMode === "read";
+        }
+        if (modeSplitBtn instanceof HTMLButtonElement) {
+            modeSplitBtn.hidden = !canEdit || resolvedMode !== "edit" || !markdownCapable || !wideSurface;
         }
         if (editorPreview instanceof HTMLElement) {
             editorPreview.setAttribute(
@@ -372,6 +401,7 @@ export function mountWorkspaceFileEditor(panel, {
                 }
                 syncEditorControls();
                 onFileSaved?.(openPath, baseRevision, openMimetype, sizeBytes);
+                notifyFlushSettled();
             },
             onFlushError(problem) {
                 if (openPath === null) return;
@@ -383,6 +413,7 @@ export function mountWorkspaceFileEditor(panel, {
                 setSyncStatus(message);
                 setFeedback(false, message, formatted.recovery, "error");
                 syncEditorControls();
+                notifyFlushSettled();
             },
             onExternalChange({ event: eventName, source, actor, revision, nextPath }) {
                 if (openPath === null) return;
@@ -394,6 +425,7 @@ export function mountWorkspaceFileEditor(panel, {
                 }
                 if (eventName === "move" && typeof nextPath === "string" && nextPath !== "") {
                     openPath = nextPath;
+                    if (editorMountedForPath !== null) editorMountedForPath = nextPath;
                     liveEditor?.followMovedPath(nextPath);
                     setSyncStatus(`Moved to ${nextPath} by ${formatSourceLabel(source, actor)}.`);
                     syncEditorControls();
@@ -475,17 +507,16 @@ export function mountWorkspaceFileEditor(panel, {
             previewTimer = null;
         }
         if (openPath === null || openKind === "image") return;
+        const previewVisible = isReadOnlyMode() || !openWritable || editorMode === "read" || editorMode === "split";
+        if (!previewVisible) return;
         if (isMarkdownFile(openPath, openMimetype)) {
-            if (!isReadOnlyMode() && !previewOpen) return;
             previewTimer = setTimeout(() => {
                 previewTimer = null;
                 void renderMarkdownPreview();
             }, PREVIEW_DEBOUNCE_MS);
             return;
         }
-        if (isReadOnlyMode()) {
-            renderCodeOrTextPreview();
-        }
+        renderCodeOrTextPreview();
     }
 
     async function renderMarkdownPreview() {
@@ -571,7 +602,7 @@ export function mountWorkspaceFileEditor(panel, {
             throw new Error(`Unsupported or invalid raster image: ${cleanPath}.`);
         }
         const dataUrl = `data:${detectedMime};base64,${bytesToBase64(bytes)}`;
-        liveEditor?.close();
+        closeLiveSession();
         openPath = cleanPath;
         openMimetype = detectedMime;
         openKind = "image";
@@ -584,7 +615,7 @@ export function mountWorkspaceFileEditor(panel, {
         liveFlushFailed = false;
         activeCollaborators = [];
         fileEol = "\n";
-        previewOpen = true;
+        editorMode = "read";
         syncViewMode();
         syncEditorControls();
         if (editorPreview instanceof HTMLElement) {
@@ -613,7 +644,7 @@ export function mountWorkspaceFileEditor(panel, {
         const cleanPath = path.trim().replace(/^\/+/u, "");
         if (!cleanPath) return;
         if (openPath === cleanPath && !force) {
-            if (!isReadOnlyMode() && openKind !== "image") {
+            if (!isReadOnlyMode() && openKind !== "image" && editorMode !== "read") {
                 liveEditor?.focus();
             }
             return;
@@ -648,6 +679,7 @@ export function mountWorkspaceFileEditor(panel, {
             const textKind = markdown ? "markdown" : prose ? "prose" : "code";
 
             const framed = splitTrailingEol(raw.content);
+            closeLiveSession();
             openPath = resolvedPath;
             openMimetype = resolvedMime;
             openWritable = writable;
@@ -661,34 +693,16 @@ export function mountWorkspaceFileEditor(panel, {
             liveFlushFailed = false;
             manualSavePending = false;
             activeCollaborators = [];
-            previewOpen = !writable ? true : (markdown && isWideEditorSurface());
-
-            if (writable) {
-                const editor = await ensureLiveEditor();
-                if (seq !== openSeq || getContext().signal.aborted) return;
-                editor?.open({
-                    workspaceId: getContext().workspaceId,
-                    path: resolvedPath,
-                    content: framed.logical,
-                    kind: textKind,
-                    prose,
-                    live: liveCapable,
-                });
-            } else {
-                liveEditor?.close();
-            }
+            editorMode = "read";
 
             setSyncStatus("");
             syncViewMode();
             syncEditorControls();
             onFileChange?.(openPath);
-            if (markdown && previewOpen) {
+            if (markdown) {
                 void renderMarkdownPreview();
-            } else if (!writable) {
+            } else {
                 renderCodeOrTextPreview();
-            }
-            if (writable) {
-                liveEditor?.focus();
             }
         } catch (error) {
             if (seq !== openSeq || getContext().signal.aborted) return;
@@ -704,7 +718,7 @@ export function mountWorkspaceFileEditor(panel, {
             return false;
         }
         openSeq += 1;
-        liveEditor?.close();
+        closeLiveSession();
         openPath = null;
         openKind = "prose";
         openLiveCapable = false;
@@ -713,6 +727,7 @@ export function mountWorkspaceFileEditor(panel, {
         baseRevision = null;
         draftText = "";
         conflict = null;
+        editorMode = "read";
         liveFlushFailed = false;
         manualSavePending = false;
         activeCollaborators = [];
@@ -920,6 +935,87 @@ export function mountWorkspaceFileEditor(panel, {
         }
     }
 
+    /**
+     * @param {"read" | "edit" | "split"} nextMode
+     */
+    async function setEditorMode(nextMode) {
+        if (openPath === null || isReadOnlyMode() || !openWritable || openKind === "image") return;
+        const markdown = isMarkdownFile(openPath, openMimetype);
+        if (nextMode === "split" && (!markdown || !isWideEditorSurface())) return;
+
+        if (nextMode === "read") {
+            if (conflict !== null) {
+                setSyncStatus("Resolve conflict above before switching to Read.");
+                return;
+            }
+            if (hasUnflushedEdits() || liveFlushFailed) {
+                const targetPath = openPath;
+                if (liveEditor?.isLive() && !liveFlushFailed) {
+                    const flushedPromise = new Promise((resolve) => {
+                        const timer = setTimeout(() => {
+                            pendingFlushWaiters.delete(done);
+                            resolve(false);
+                        }, LIVE_MODE_FLUSH_WAIT_MS);
+                        const done = () => {
+                            clearTimeout(timer);
+                            resolve(true);
+                        };
+                        pendingFlushWaiters.add(done);
+                    });
+                    if (liveEditor.requestFlush()) {
+                        await flushedPromise;
+                    }
+                }
+                if (openPath !== targetPath || getContext().signal.aborted) return;
+                if (hasUnflushedEdits() || liveFlushFailed) {
+                    await saveOpenFile({ forceHttp: true });
+                }
+                if (openPath !== targetPath || getContext().signal.aborted) return;
+                if (hasUnflushedEdits() || liveFlushFailed || conflict !== null) {
+                    return;
+                }
+            }
+            closeLiveSession();
+            activeCollaborators = [];
+            editorMode = "read";
+            syncEditorControls();
+            if (isMarkdownFile(openPath, openMimetype)) {
+                void renderMarkdownPreview();
+            } else {
+                renderCodeOrTextPreview();
+            }
+            return;
+        }
+
+        const targetPath = openPath;
+        const targetSeq = openSeq;
+        const currentEditorMode = () => editorMode;
+        editorMode = nextMode;
+        syncEditorControls();
+        if (nextMode === "split" && markdown) {
+            void renderMarkdownPreview();
+        }
+        if (editorMountedForPath !== targetPath) {
+            const editor = await ensureLiveEditor();
+            if (targetSeq !== openSeq || openPath !== targetPath || currentEditorMode() === "read" || getContext().signal.aborted) {
+                return;
+            }
+            if (editor !== null) {
+                editorMountedForPath = targetPath;
+                editor.open({
+                    workspaceId: getContext().workspaceId,
+                    path: targetPath,
+                    content: draftText,
+                    kind: openKind,
+                    prose: isProseFile(targetPath, openMimetype),
+                    live: openLiveCapable,
+                });
+            }
+            syncEditorControls();
+        }
+        liveEditor?.focus();
+    }
+
     const offs = [
         on(panel, "click", "[data-file-back]", () => {
             closeEditor();
@@ -929,13 +1025,18 @@ export function mountWorkspaceFileEditor(panel, {
         }),
         onBeforePageLeave(() => confirmDiscardIfDirty()),
         ...(typeof window !== "undefined" && typeof window.addEventListener === "function"
-            ? [on.target(window, "beforeunload", (event) => {
-                if (!isDirty() || isPageLeaveConfirmed()) return;
-                event.preventDefault();
-                if (typeof BeforeUnloadEvent === "function" && event instanceof BeforeUnloadEvent) {
-                    event.returnValue = "";
-                }
-            })]
+            ? [
+                on.target(window, "beforeunload", (event) => {
+                    if (!isDirty() || isPageLeaveConfirmed()) return;
+                    event.preventDefault();
+                    if (typeof BeforeUnloadEvent === "function" && event instanceof BeforeUnloadEvent) {
+                        event.returnValue = "";
+                    }
+                }),
+                on.target(window, "resize", () => {
+                    if (openPath !== null) syncEditorControls();
+                }),
+            ]
             : []),
         on(panel, "click", "[data-file-revert]", () => {
             if (openPath === null) return;
@@ -947,14 +1048,11 @@ export function mountWorkspaceFileEditor(panel, {
             syncEditorControls();
             scheduleMarkdownPreview();
         }),
-        on(panel, "click", "[data-editor-preview-toggle]", () => {
-            if (openPath === null || isReadOnlyMode() || !isMarkdownFile(openPath, openMimetype)) return;
-            previewOpen = !previewOpen;
-            syncEditorControls();
-            if (previewOpen) {
-                void renderMarkdownPreview();
-            } else {
-                liveEditor?.focus();
+        on(panel, "click", "[data-editor-mode-btn]", (_event, btn) => {
+            if (!(btn instanceof HTMLButtonElement)) return;
+            const requested = btn.dataset.editorModeBtn;
+            if (requested === "read" || requested === "edit" || requested === "split") {
+                void setEditorMode(requested);
             }
         }),
         on(panel, "click", "[data-conflict-action]", (_event, btn) => {

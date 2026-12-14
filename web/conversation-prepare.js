@@ -432,7 +432,9 @@ export function prepareConversationBlocks(messages, gapStarts) {
             return [];
         }
         const operations = message.role === "assistant" ? message.toolCalls ?? [] : [];
-        const hasContent = Array.isArray(message.content) ? message.content.length > 0 : Boolean(message.content);
+        const hasContent = Array.isArray(message.content)
+            ? message.content.length > 0
+            : (Boolean(message.content) || message._meta?.plurnk?.data !== undefined);
         /** @type {Entry[]} */
         const content = hasContent || !operations.length ? [{ message }] : [];
         return [...content, ...operations.map((call) => ({ message, call }))];

@@ -1,6 +1,7 @@
 import { $, the } from "on_the_money";
 import bodyReferences from "./body-references.js";
 import card, { nameCard } from "./card.js";
+import highlightCode from "./code-highlight.js";
 import {
     extractActorInfo,
     extractToolImageParts,
@@ -47,6 +48,14 @@ export default function conversation(root, readBody) {
         }
     }
 
+    /** @param {Element} outlet @param {string} formatted */
+    function jsonBlock(outlet, formatted) {
+        const pre = $.clone(outlet, "#conversation-json-block");
+        const code = $(pre, "code");
+        if (code) code.textContent = formatted;
+        void highlightCode(outlet).catch(reportError);
+    }
+
     /** @param {Element} outlet @param {string} encoded @param {string | undefined} label */
     function directImage(outlet, encoded, label) {
         const holder = $.clone(outlet, "#conversation-image-reference");
@@ -65,12 +74,12 @@ export default function conversation(root, readBody) {
         );
     }
 
-    /** @param {Element | null} outlet @param {unknown} content @param {boolean} rich @param {string} scope */
-    function body(outlet, content, rich, scope) {
+    /** @param {Element | null} outlet @param {unknown} content @param {"rich" | "literal" | "json"} mode @param {string} scope */
+    function body(outlet, content, mode, scope) {
         if (!outlet) return;
         const revision = typeof content === "string"
-            ? `${rich ? "1" : "0"}:${content}`
-            : JSON.stringify([content, rich]);
+            ? `${mode}:${content}`
+            : JSON.stringify([content, mode]);
         if (painted.get(outlet) === revision) return;
         const summary = $(outlet, ":scope > summary");
         const header = $(outlet, ":scope > header");
@@ -78,7 +87,10 @@ export default function conversation(root, readBody) {
         for (const node of Array.from(outlet.childNodes)) {
             if (node !== summary && node !== header && node !== replies) node.remove();
         }
-        if (Array.isArray(content)) {
+        const rich = mode === "rich";
+        if (mode === "json" && typeof content === "string") {
+            if (content) jsonBlock(outlet, content);
+        } else if (Array.isArray(content)) {
             for (const [index, part] of content.entries()) {
                 if (part?.type === "text" && typeof part.text === "string") text(outlet, part.text, rich, `${scope}-part-${index}`);
                 else if (part?.type === "resource_link" && typeof part.uri === "string") reference.append(outlet, part);
@@ -193,9 +205,15 @@ export default function conversation(root, readBody) {
             throw new TypeError("Reasoning body reference must supply its URL and MIME type.");
         }
         const problemDisclosure = summarized && !conversational ? problemDisclosureOf(receipt, status, error) : "";
+        const structuredData = conversational && message.role !== "user"
+            ? (facts?.data !== undefined ? facts.data : ownResult?._meta?.plurnk?.data)
+            : undefined;
+        const hasStructuredJson = structuredData !== undefined;
         /** @type {string | readonly MessagePart[] | undefined} */
         let content;
-        if (call) {
+        if (hasStructuredJson) {
+            content = JSON.stringify(structuredData, null, 2);
+        } else if (call) {
             const authored = bodyOf(args, op);
             const combinedText = [authored, problemDisclosure].filter(Boolean).join("\n\n");
             const toolImages = !isReplyOp(op)
@@ -219,13 +237,14 @@ export default function conversation(root, readBody) {
         const rich = call ? isReplyOp(operation?.name)
             : message.role === "tool" ? isReplyOp(facts?.op)
             : message.role !== "reasoning" && message.role !== "activity";
+        const bodyMode = hasStructuredJson ? "json" : (rich ? "rich" : "literal");
         const hasBody = typeof content === "string" ? Boolean(content) : Array.isArray(content) && content.some((part) =>
             part?.type === "text" && typeof part.text === "string" && Boolean(part.text)
             || part?.type === "resource_link" && typeof part.uri === "string" && Boolean(part.uri)
             || part?.type === "image" && typeof part.mimeType === "string" && SAFE_RASTER_IMAGE_MIMES.has(part.mimeType.toLowerCase()) && typeof part.data === "string" && Boolean(part.data));
         const frame = card(row, hasBody, !conversational);
         if (frame.removedDisclosure && frame.body) painted.delete(frame.body);
-        body(frame.body, content, rich, call ? `call-${call.toolCallId}` : `message-${message.id}`);
+        body(frame.body, content, bodyMode, call ? `call-${call.toolCallId}` : `message-${message.id}`);
         const showOperationSummary = summarized && (!conversational || (!hasBody && message.role !== "user"));
         if (showOperationSummary) {
             painted.delete(frame.header);

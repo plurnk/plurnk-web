@@ -117,10 +117,10 @@ export function mountWorkspaceAndSessionSettings(article, {
         });
         const page = paginateLocalCollection(filtered, sessCollectionBar);
         $.cloneEach(tbody, "#session-directory-row", page, (item, row) => {
-            const label = row.title ? `${row.title} (#${row.name})` : `#${row.name}`;
+            const label = row.title ? `${row.title} (${row.name})` : row.name;
             const details = [
                 row.kind !== "root" ? row.kind : "",
-                row.parentName ? `parent: #${row.parentName}` : "",
+                row.parentName ? `parent: ${row.parentName}` : "",
             ].filter(Boolean).join(" · ") || "root";
             const sessPath = directoryPath({ kind: "session", workspace: ctx.workspaceName, session: row.name }) ?? "/";
             const badgeTone = row.archived
@@ -240,7 +240,7 @@ export function mountWorkspaceAndSessionSettings(article, {
         if (activeRow !== null) {
             if (headingHandle instanceof HTMLElement) {
                 headingHandle.hidden = false;
-                the(headingHandle, "session-heading-code", `#${activeRow.name}`);
+                the(headingHandle, "session-heading-code", activeRow.name);
             }
             if (noSessionNote instanceof HTMLElement) noSessionNote.hidden = true;
             if (modeForm instanceof HTMLFormElement && modeSelect instanceof HTMLSelectElement) {
@@ -360,7 +360,7 @@ export function mountWorkspaceAndSessionSettings(article, {
                 ? directoryPath({ kind: "session", workspace: ctx.workspaceName, session: freshName })
                 : directoryPath({ kind: "workspace", workspace: ctx.workspaceName });
             navigateTo(dest ?? "/");
-            return freshName ? `Created #${freshName}.` : "Session created.";
+            return freshName ? `Created ${freshName}.` : "Session created.";
         });
     });
 
@@ -467,7 +467,7 @@ export function mountWorkspaceAndSessionSettings(article, {
                 { workspaceId: ctx.workspaceId },
             );
             await refreshWorkspacesSection();
-            return `#${targetSession}  ${operation === "archive" ? "archived" : "unarchived"}`;
+            return `${targetSession}  ${operation === "archive" ? "archived" : "unarchived"}`;
         });
     });
 
@@ -508,7 +508,7 @@ export function mountWorkspaceAndSessionSettings(article, {
                 const dest = directoryPath({ kind: "session", workspace: ctx.workspaceName, session: forkedName });
                 if (dest !== null) {
                     navigateTo(dest);
-                    return `Forked #${forkedName}.`;
+                    return `Forked ${forkedName}.`;
                 }
             }
             return "Session forked.";

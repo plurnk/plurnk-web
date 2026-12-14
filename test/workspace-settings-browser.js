@@ -74,8 +74,7 @@ export default async function verifyWorkspaceSettings({ t, withDaemon }) {
             const liveStorageCard = settingsArticle.locator('[data-settings-panel="service"] [data-service-storage]');
             if (await liveStorageCard.isVisible()) {
                 assert.match(await liveStorageCard.locator('[data-text="storage-usage"]').textContent(), /\b(?:B|KiB|MiB|GiB)\b/u);
-                await liveStorageCard.locator("[data-storage-reclaim]").click();
-                await page.waitForFunction(() => /Reclaimed|No reclaimable free space/u.test(document.querySelector('#workspace-settings [data-text="ws-settings-message"]')?.textContent ?? ""));
+                assert.equal(await liveStorageCard.locator("[data-storage-reclaim]").count(), 0);
             }
             await page.locator("header select[data-scope-workspace-select]").selectOption(workspace);
             await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null);
@@ -541,10 +540,17 @@ export default async function verifyWorkspaceSettings({ t, withDaemon }) {
                     }
                 };
 
-                // 2. Open bylaws.md in Tab A (live Yjs Split mode) and Tab B (offline WS fallback to verify dirty-draft navigation confirmation + 3-way SSE merge).
+                // 2. Open bylaws.md in Tab A (read-first default -> Edit -> Split live Yjs mode) and Tab B (read-first -> Edit offline WS fallback to verify dirty-draft navigation confirmation + 3-way SSE merge).
                 await tabA.locator('#workspace-settings li[data-file-row][data-file-path="bylaws.md"] button[data-file-open]').click();
+                await tabA.locator("#workspace-settings article[data-file-preview] h1").waitFor({ state: "visible" });
+                assert.equal(await tabA.locator("#workspace-settings [data-file-editor-surface]").getAttribute("data-editor-mode"), "read", "Files opens in read mode by default");
+                assert.equal(await tabA.locator('#workspace-settings button[data-editor-mode-btn="edit"]').isVisible(), true);
+                assert.equal(await tabA.locator('#workspace-settings button[data-editor-mode-btn="read"]').isVisible(), false);
+                assert.equal(await tabA.locator('#workspace-settings button[data-editor-mode-btn="split"]').isVisible(), false);
+                await tabA.locator('#workspace-settings button[data-editor-mode-btn="edit"]').click();
                 await tabA.locator('#workspace-settings [data-file-editor] [role="textbox"]').waitFor({ state: "visible" });
-                assert.equal(await tabA.locator("#workspace-settings button[data-editor-preview-toggle]").getAttribute("aria-pressed"), "true", "Full-width Files activates Split preview toggle");
+                assert.equal(await tabA.locator("#workspace-settings [data-file-editor-surface]").getAttribute("data-editor-mode"), "edit");
+                await tabA.locator('#workspace-settings button[data-editor-mode-btn="split"]').click();
                 assert.equal(await tabA.locator("#workspace-settings [data-file-editor-surface]").getAttribute("data-editor-mode"), "split");
                 await tabA.waitForFunction(() => document.querySelector("#workspace-settings [data-file-editor]")?.getAttribute("data-live-state") === "live");
                 assert.equal(await tabA.locator("#workspace-settings button[data-file-save]").isVisible(), false, "Live editor hides redundant manual Save button");
@@ -553,6 +559,8 @@ export default async function verifyWorkspaceSettings({ t, withDaemon }) {
                     ws.close({ code: 1000, reason: "test-offline-fallback" });
                 });
                 await tabB.goto(new URL(`/settings/members?workspace=${encodeURIComponent(workspace)}&file=bylaws.md`, base).href);
+                await tabB.locator("article[data-file-preview] h1").waitFor({ state: "visible" });
+                await tabB.locator('button[data-editor-mode-btn="edit"]').click();
                 await tabB.locator('[data-file-editor] [role="textbox"]').waitFor({ state: "visible" });
                 await tabB.waitForFunction(() => document.querySelector("[data-file-editor]")?.getAttribute("data-live-state") === "offline");
                 assert.equal(await tabB.locator("button[data-file-save]").isVisible(), true, "Offline fallback reveals floppy Save button");

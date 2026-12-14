@@ -222,6 +222,9 @@ function buildOtmEditorTheme(kind) {
             padding: "calc(var(--otm-spacing) * 0.75)",
             caretColor: "var(--otm-color)",
         },
+        ".cm-cursor, .cm-dropCursor": {
+            borderLeftColor: "var(--otm-color)",
+        },
         ".cm-gutters": {
             backgroundColor: "var(--plurnk-surface-subtle)",
             color: "var(--otm-muted-color)",

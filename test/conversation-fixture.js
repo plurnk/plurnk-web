@@ -72,7 +72,7 @@ export function buildPreseededSessionDocument(documents, template, {
         return `<li data-tab-id="${workspaceId}:${item.id}" data-session-kind="${item.kind}">`
             + `<a href="/~/${encodedWs}#${encodeURIComponent(item.name)}" data-workspace-route="session" data-tab-session="${item.name}"${current}>`
             + `<span data-lifecycle="${item.lifecycle}" aria-hidden="true"></span>`
-            + `<span data-tab-label>#${item.name}</span></a></li>`;
+            + `<span data-tab-label>${item.name}</span></a></li>`;
     }).join("");
 
     const shell = documents.session(workspaceName).toString()

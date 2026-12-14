@@ -76,16 +76,13 @@
         max-inline-size: 100%;
     }
 
-    body > header [data-scope-segment]:not([hidden], :has(> [data-scope-link]:not([hidden]))) {
-        flex: 0 1 16rem;
-    }
-
     body > header [data-scope-link]:not([hidden]) {
         display: inline-flex;
-        flex: 0 0 auto;
+        flex: 0 1 auto;
         align-items: center;
         gap: 0.3rem;
         min-inline-size: 0;
+        max-inline-size: 100%;
         min-block-size: 2rem;
         padding: 0.2rem 0.6rem;
         border: var(--otm-border-width) solid var(--otm-muted-border-color);
@@ -103,7 +100,8 @@
     }
 
     body > header [data-scope-link] > :is([data-text="scope-workspace-label"], [data-text="scope-session-label"]) {
-        max-inline-size: min(22ch, 42vw);
+        min-inline-size: 0;
+        max-inline-size: 100%;
         overflow: hidden;
         text-overflow: ellipsis;
     }
@@ -122,10 +120,10 @@
     }
 
     body > header :is([data-scope-workspace-select], [data-scope-session-select]) {
-        flex: 1 1 auto;
+        flex: 0 1 auto;
         inline-size: auto;
         min-inline-size: 0;
-        max-inline-size: min(18rem, 60vw);
+        max-inline-size: 100%;
         min-block-size: 2rem;
         margin: 0;
         padding: 0.25rem 0.7rem;

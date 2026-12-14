@@ -70,7 +70,7 @@ export default async function verifySessionObserve(t) {
                     const checkBrowser = browserDiagnostics(context);
                     const page = await context.newPage();
 
-                    await t.test("{§web-session-input} {§web-session-status} {§web-session-approval} {§web-session-commands} Shift+Tab toggles durable session approval mode in composer and settles pending proposals", async () => {
+                    await t.test("{§web-session-input} {§web-session-status} {§web-session-approval} {§web-session-commands} empty-composer submit button and Shift+Tab toggle durable session approval mode and settle pending proposals", async () => {
                         let currentMode = "review";
                         let pendingGateRequestId = null;
                         const modeConfigOptions = () => [
@@ -130,13 +130,43 @@ export default async function verifySessionObserve(t) {
                         await page.goto(fixture.url);
                         await page.waitForFunction(() => document.querySelector("#session-status")?.dataset.connection === "connected");
                         const draft = page.getByRole("textbox", { name: "Message", exact: true });
+                        const composeBtn = page.locator('button[form="session-compose"]');
                         const sendBtn = page.getByRole("button", { name: "Send", exact: true });
                         const statusFooter = page.locator("#session-status");
                         const statusLine = page.locator("#session-status > [data-status-line]");
 
                         assert.equal(await statusLine.isVisible(), true, "connected session keeps steady status row visible without focus jump");
+                        assert.equal(await statusFooter.getAttribute("data-approval-mode"), "review");
+                        assert.equal(await composeBtn.getAttribute("aria-label"), "Switch to auto-accept proposals");
+                        assert.equal(await composeBtn.getAttribute("title"), "Switch to auto-accept proposals");
+                        assert.match(await composeBtn.evaluate((el) => getComputedStyle(el, "::before").content), /🐹/u);
+
+                        // Empty or whitespace-only Enter / Ctrl+Enter keydowns are a no-op (neither submit nor flip YOLO).
+                        await draft.focus();
+                        await draft.press("Enter");
+                        await draft.press("Control+Enter");
+                        await draft.fill("   ");
+                        await draft.press("Enter");
+                        await draft.fill("");
+                        assert.equal(await statusFooter.getAttribute("data-approval-mode"), "review");
+
+                        // Clicking the 🐹 / 🔥 button while the composer is empty toggles durable session mode cleanly.
+                        await composeBtn.click();
+                        await page.waitForFunction(() => document.querySelector("#session-status")?.dataset.approvalMode === "accept");
+                        assert.equal(await composeBtn.getAttribute("aria-label"), "Switch to review proposals");
+                        assert.equal(await composeBtn.getAttribute("title"), "Switch to review proposals");
+                        assert.match(await composeBtn.evaluate((el) => getComputedStyle(el, "::before").content), /🔥/u);
+
+                        await composeBtn.click();
+                        await page.waitForFunction(() => document.querySelector("#session-status")?.dataset.approvalMode === "review");
+                        assert.equal(await composeBtn.getAttribute("aria-label"), "Switch to auto-accept proposals");
+                        assert.equal(await composeBtn.getAttribute("title"), "Switch to auto-accept proposals");
+                        assert.match(await composeBtn.evaluate((el) => getComputedStyle(el, "::before").content), /🐹/u);
+
                         await draft.focus();
                         await draft.fill("Draft stays intact.");
+                        assert.equal(await composeBtn.getAttribute("aria-label"), "Send");
+                        assert.match(await composeBtn.getAttribute("title") ?? "", /^Send \(/u);
                         assert.equal(await statusLine.isVisible(), true);
                         assert.equal(await statusFooter.getAttribute("data-approval-mode"), "review");
                         assert.match(await sendBtn.evaluate((el) => getComputedStyle(el, "::before").content), /🐹/u);

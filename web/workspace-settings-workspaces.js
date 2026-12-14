@@ -308,20 +308,6 @@ export function mountWorkspacesSettingsController(article, {
         });
     });
 
-    on(article, "click", "[data-storage-reclaim]", () => {
-        void runMutation(async (mutSignal) => {
-            const res = await managementAction("service.storage.reclaim", {}, "", mutSignal);
-            const reclaimed = isRecord(res) && typeof res.reclaimedBytes === "number" ? res.reclaimedBytes : 0;
-            if (isRecord(res) && isRecord(res.status)) {
-                renderStorageSummary(res.status, { allowHide: false });
-            } else {
-                const refreshed = await fetchStorageStatus(mutSignal);
-                renderStorageSummary(refreshed.status, { allowHide: refreshed.unsupported });
-            }
-            return reclaimed > 0 ? `Reclaimed ${formatBytes(reclaimed)}.` : "No reclaimable free space.";
-        });
-    });
-
     on(article, "click", "[data-export-service]", (_event, button) => {
         if (!(button instanceof HTMLButtonElement)) return;
         const rawFormat = button.dataset.exportService;

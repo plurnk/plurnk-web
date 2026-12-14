@@ -39,6 +39,10 @@ function visibleKeysForProvider(provider) {
  * @returns {string}
  */
 function formatProviderKeySource(keyInfo) {
+    if (keyInfo.configured && keyInfo.origin === "host") {
+        const label = keyInfo.editable ? "Set in host environment" : "Set in host environment (locked)";
+        return !keyInfo.secret && keyInfo.value ? `${keyInfo.value} · ${label}` : label;
+    }
     if (!keyInfo.editable) {
         return keyInfo.configured ? `(locked · ${keyInfo.origin ?? "host"})` : "(read-only)";
     }
@@ -73,13 +77,14 @@ export function mountModelProvidersPanel(article, {
     /** @type {{ provider: string, key: string } | null} */
     let editingProviderKey = null;
     let autoOpenedProviders = false;
+    let userToggledProviders = false;
+    let applyingAutoOpen = false;
 
     /**
      * @param {readonly ModelProviderSummary[] | null} providers
-     * @param {boolean} hasConfiguredModels
      * @param {boolean} [focusEdited]
      */
-    function renderProvidersList(providers, hasConfiguredModels, focusEdited = false) {
+    function renderProvidersList(providers, focusEdited = false) {
         lastProviders = providers;
         const modelsPanel = $(article, '[data-settings-panel="models"]');
         const disclosure = modelsPanel ? $(modelsPanel, "details[data-providers-disclosure]") : null;
@@ -122,9 +127,12 @@ export function mountModelProvidersPanel(article, {
                 : "No ready providers configured.",
             "providers-count": String(visible.length),
         });
-        if (!autoOpenedProviders && !hasConfiguredModels) {
+        if (!autoOpenedProviders && !userToggledProviders) {
             autoOpenedProviders = true;
-            disclosure.open = true;
+            if (readyCount === 0) {
+                applyingAutoOpen = true;
+                disclosure.open = true;
+            }
         }
         const openProviders = new Set(
             Array.from(tbody.querySelectorAll("li[data-provider-id]"))
@@ -161,11 +169,7 @@ export function mountModelProvidersPanel(article, {
             const keysBox = $(row, "[data-provider-keys]");
             if (!keysBox) return;
             $.cloneEach(keysBox, "#provider-key-item", keys, (itemEl, keyInfo) => {
-                const atService = keyInfo.configured && keyInfo.origin === "service";
-                const settable = !keyInfo.configured && keyInfo.editable;
-                const overridable = keyInfo.configured && !atService && keyInfo.editable;
-                const editableHere = atService && keyInfo.editable;
-                const resettable = atService && keyInfo.editable;
+                const clearable = keyInfo.configured && keyInfo.origin === "service" && keyInfo.editable;
                 const isEditing = editingProviderKey !== null
                     && editingProviderKey.provider === provider.provider
                     && editingProviderKey.key === keyInfo.key
@@ -177,14 +181,12 @@ export function mountModelProvidersPanel(article, {
                     "provider-key-provider": provider.provider,
                     "provider-key-name": keyInfo.key,
                     "provider-key-source": formatProviderKeySource(keyInfo),
+                    "provider-key-action-label": keyInfo.configured ? "Change" : "Set",
                     "provider-key-aria": `${provider.providerName} ${keyInfo.key}`,
                     "provider-key-placeholder": placeholder,
                     "key-configured": keyInfo.configured ? "true" : "false",
                     "key-editable": keyInfo.editable ? "true" : "false",
-                    "key-settable": settable ? "true" : "false",
-                    "key-overridable": overridable ? "true" : "false",
-                    "key-editable-here": editableHere ? "true" : "false",
-                    "key-resettable": resettable ? "true" : "false",
+                    "key-clearable": clearable ? "true" : "false",
                     "key-editing": isEditing ? "true" : "false",
                 });
                 if (isEditing) {
@@ -200,17 +202,24 @@ export function mountModelProvidersPanel(article, {
     }
 
     const offs = [
+        on(article, "toggle", "details[data-providers-disclosure]", () => {
+            if (applyingAutoOpen) {
+                applyingAutoOpen = false;
+                return;
+            }
+            userToggledProviders = true;
+        }),
         on(article, "input", "input[data-providers-filter]", (_event, input) => {
             if (!(input instanceof HTMLInputElement)) return;
             providersFilterQuery = input.value;
             editingProviderKey = null;
-            renderProvidersList(lastProviders, true);
+            renderProvidersList(lastProviders);
         }),
         on(article, "change", "input[data-providers-show-unconfigured]", (_event, input) => {
             if (!(input instanceof HTMLInputElement)) return;
             providersShowUnconfigured = input.checked;
             editingProviderKey = null;
-            renderProvidersList(lastProviders, true);
+            renderProvidersList(lastProviders);
         }),
         on(article, "submit", "[data-provider-key-actions]", (event, form) => {
             event.preventDefault();
@@ -221,9 +230,9 @@ export function mountModelProvidersPanel(article, {
             const provider = String(data.get("provider") ?? "").trim();
             const key = String(data.get("key") ?? "").trim();
             if (!provider || !key) return;
-            if (operation === "set" || operation === "override" || operation === "edit") {
+            if (operation === "set") {
                 editingProviderKey = { provider, key };
-                renderProvidersList(lastProviders, true, true);
+                renderProvidersList(lastProviders, true);
                 return;
             }
             if (operation === "unset") {
@@ -233,20 +242,20 @@ export function mountModelProvidersPanel(article, {
                     editingProviderKey = null;
                     invalidateModelCache();
                     await onRefreshModels();
-                    return `Reset ${key}.`;
+                    return `Cleared ${key}.`;
                 });
             }
         }),
         on(article, "click", "[data-provider-key-cancel]", () => {
             if (editingProviderKey === null) return;
             editingProviderKey = null;
-            renderProvidersList(lastProviders, true);
+            renderProvidersList(lastProviders);
         }),
         on(article, "keydown", "input[data-provider-key-input]", (event) => {
             if (event instanceof KeyboardEvent && event.key === "Escape" && editingProviderKey !== null) {
                 event.preventDefault();
                 editingProviderKey = null;
-                renderProvidersList(lastProviders, true);
+                renderProvidersList(lastProviders);
             }
         }),
         on(article, "submit", "[data-provider-key-form]", (event, form) => {

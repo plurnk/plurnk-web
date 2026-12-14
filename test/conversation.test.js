@@ -870,6 +870,91 @@ test("{§web-session-conversation} {§web-conversation-content} native conversat
                         assert.equal(await row("inbound-schedule").getAttribute("data-actor"), "schedule:nightly-audit");
                         assert.equal(await row("inbound-schedule").locator("[data-message-actor]").textContent(), "schedule:nightly-audit");
                     });
+
+                    await t.test("{§web-session-conversation} {§web-conversation-content} structured JSON replies render syntax-highlighted json code blocks without feeding raw JSON through Markdown", async () => {
+                        const payload = {
+                            status: "ok",
+                            markdownLike: "# Not a heading\n\n**not bold** <script>window.jsonPwned = true</script>",
+                            items: [1, true, null],
+                        };
+                        const formatted = JSON.stringify(payload, null, 2);
+                        const updates = [
+                            {
+                                sessionUpdate: "user_message_chunk",
+                                messageId: "json-prompt",
+                                content: { type: "text", text: "Return structured JSON." },
+                                _meta: { plurnk: { id: 1, coordinate: "1/1/1", loopId: 1, origin: "operator", receipt: { status: 200, resource: "message://user/1" } } },
+                            },
+                            {
+                                sessionUpdate: "agent_message_chunk",
+                                messageId: "json-reply",
+                                content: { type: "text", text: JSON.stringify(payload) },
+                                _meta: {
+                                    plurnk: {
+                                        id: 2,
+                                        op: "done",
+                                        coordinate: "1/1/2",
+                                        loopId: 1,
+                                        data: payload,
+                                        receipt: { status: 200, completion: 200, repliedTo: ["message://user/1"] },
+                                    },
+                                },
+                            },
+                        ];
+                        const projected = await page.evaluate((u) => {
+                            const next = window.projectUpdates(u, []);
+                            window.present(next);
+                            return next;
+                        }, updates);
+                        const replyArticle = row("json-reply").locator("article");
+                        assert.equal(await replyArticle.locator("pre > code[data-code-lang='json']").count(), 1);
+                        assert.equal(await replyArticle.locator("pre > code[data-code-lang='json']").textContent(), formatted);
+                        await replyArticle.locator("pre > code[data-code-lang='json'][data-code-highlighted]").waitFor();
+                        assert.equal(await page.evaluate(() => CSS.highlights.size > 0), true, "JSON tokens register CSS Custom Highlight ranges");
+                        assert.equal(await replyArticle.locator("h1, strong, p, script").count(), 0, "structured JSON never passes through Markdown");
+                        assert.equal(await page.evaluate(() => window.jsonPwned), undefined);
+
+                        // Re-presenting identical structured JSON preserves the mounted <pre> node.
+                        await page.evaluate((snapshot) => {
+                            window.savedJsonPre = document.querySelector("[data-message-id='json-reply'] pre");
+                            window.present(structuredClone(snapshot));
+                        }, projected);
+                        assert.equal(
+                            await page.evaluate(() => window.savedJsonPre === document.querySelector("[data-message-id='json-reply'] pre")),
+                            true,
+                            "unchanged structured JSON preserves its mounted DOM node",
+                        );
+
+                        // Tool-call done entries and primitive/null _meta.plurnk.data payloads also render structured JSON blocks cleanly.
+                        await present([
+                            {
+                                id: "done-json-call",
+                                role: "assistant",
+                                content: "",
+                                toolCalls: [{
+                                    toolCallId: "done-json-1",
+                                    name: "done",
+                                    rawInput: { body: { raw: '{"count":2}' } },
+                                    _meta: {
+                                        plurnk: {
+                                            op: "done",
+                                            coordinate: "2/1/2",
+                                            data: { count: 2 },
+                                            receipt: { status: 200, completion: 200 },
+                                        },
+                                    },
+                                }],
+                            },
+                            {
+                                id: "null-json-msg",
+                                role: "assistant",
+                                content: "null",
+                                _meta: { plurnk: { data: null } },
+                            },
+                        ]);
+                        assert.equal(await row("done-json-call").locator("pre > code[data-code-lang='json']").textContent(), JSON.stringify({ count: 2 }, null, 2));
+                        assert.equal(await row("null-json-msg").locator("pre > code[data-code-lang='json']").textContent(), "null");
+                    });
                     checkBrowser();
                 } finally { await browser.close(); }
             });

@@ -294,7 +294,6 @@ export function populateEnvPanel(panel, res, listScope, {
  *   readonly getScope: () => EnvScope,
  *   readonly invoke: (kind: string, params?: Record<string, unknown>, opts?: { requireSession?: boolean, signal?: AbortSignal }) => Promise<unknown>,
  *   readonly runMutation: (work: (signal: AbortSignal) => Promise<string>) => Promise<void>,
- *   readonly setFeedback: (busy: boolean, message?: string, recovery?: string, level?: "idle" | "info" | "success" | "warning" | "error") => void,
  *   readonly isBusy: () => boolean,
  *   readonly onRefreshEnv: () => Promise<void>,
  * }} host
@@ -305,7 +304,6 @@ export function mountEnvSectionController(article, {
     getScope,
     invoke,
     runMutation,
-    setFeedback,
     isBusy,
     onRefreshEnv,
 }) {
@@ -506,27 +504,6 @@ export function mountEnvSectionController(article, {
         }
     }
 
-    /**
-     * Prefill `[data-env-set-form]` when adding a discovered `env` candidate.
-     * @param {string} alias
-     * @param {Record<string, unknown>} definition
-     */
-    function fillCandidate(alias, definition) {
-        const envForm = $(article, "form[data-env-set-form]");
-        const aliasInput = envForm ? $(envForm, 'input[name="alias"]') : null;
-        const valueInput = envForm ? $(envForm, 'input[name="value"]') : null;
-        if (aliasInput instanceof HTMLInputElement) {
-            aliasInput.value = alias;
-            aliasInput.setCustomValidity("");
-        }
-        if (valueInput instanceof HTMLInputElement) {
-            const defaultVal = typeof definition.value === "string" ? definition.value : "";
-            valueInput.value = defaultVal;
-            valueInput.focus();
-        }
-        setFeedback(false, `Filled ${alias}; enter a value and click Set.`, "", "info");
-    }
-
     const offs = [
         on(article, "input", "input[data-env-filter]", (_event, input) => {
             if (!(input instanceof HTMLInputElement)) return;
@@ -704,7 +681,6 @@ export function mountEnvSectionController(article, {
 
     return {
         loadEnvSection,
-        fillCandidate,
         dispose() {
             envLookup?.abort();
             for (const off of offs) off();

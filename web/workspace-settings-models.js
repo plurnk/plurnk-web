@@ -316,9 +316,9 @@ export function mountModelsSection(article, {
             }
 
             if (activeScope === "service") {
-                providersPanel.renderProvidersList(providerStatuses, aliases.length > 0 || catalog.total > 0);
+                providersPanel.renderProvidersList(providerStatuses);
             } else {
-                providersPanel.renderProvidersList(null, true);
+                providersPanel.renderProvidersList(null);
             }
             const preserveActiveEdit = !isBusy();
             if (activeScope === "service" || activeScope === "workspace") {

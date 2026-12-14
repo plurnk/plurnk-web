@@ -206,6 +206,28 @@ export default function observeSession(element, { main: suppliedMain = $("#main"
         isDisposed: () => disposed,
         onAvailabilityChange: () => availability(),
         onRunCommand: (text) => runCommand(text, resources.signal),
+        onToggleYolo: async () => {
+            const visitSignal = resources.signal;
+            try {
+                const enabled = await toggleYolo();
+                if (!visitSignal.aborted) {
+                    the(feedback, {
+                        "message-status": `Approval policy: ${enabled ? "accept" : "review"}.`,
+                        "command-error": "",
+                    });
+                    slate.sync();
+                }
+            } catch (error) {
+                if (!visitSignal.aborted) {
+                    const { message, recovery } = await describeFailure(error);
+                    the(feedback, {
+                        "message-status": "",
+                        "command-error": [message, recovery].filter(Boolean).join(" "),
+                    });
+                    slate.sync();
+                }
+            }
+        },
         onSubmitPrompt: ({ source, sourceKey, prompt, forceReview, openPaths, attachments: queuedAttachments, attachmentIds }) => {
             const message = pending?.sourceKey === sourceKey
                 ? pending.message

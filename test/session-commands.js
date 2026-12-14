@@ -113,10 +113,18 @@ export default async function verifySessionCommands({ t, withDaemon }) {
         inputPage(withDaemon, async ({ page, model, checkBrowser }) => {
             const { field, submit, send } = composer(page);
             const statusFooter = page.locator("#session-status");
-            const sendBtn = page.getByRole("button", { name: "Send", exact: true });
+            const sendBtn = page.locator('button[form="session-compose"]');
             await field.focus();
             assert.equal(await statusFooter.getAttribute("data-approval-mode"), "review");
+            assert.equal(await sendBtn.getAttribute("aria-label"), "Switch to auto-accept proposals");
             assert.match(await sendBtn.evaluate((el) => getComputedStyle(el, "::before").content), /🐹/u);
+            await sendBtn.click();
+            await page.waitForFunction(() => document.querySelector("#session-status")?.dataset.approvalMode === "accept");
+            assert.equal(await sendBtn.getAttribute("aria-label"), "Switch to review proposals");
+            assert.match(await sendBtn.evaluate((el) => getComputedStyle(el, "::before").content), /🔥/u);
+            await sendBtn.click();
+            await page.waitForFunction(() => document.querySelector("#session-status")?.dataset.approvalMode === "review");
+            assert.equal(await sendBtn.getAttribute("aria-label"), "Switch to auto-accept proposals");
             await field.fill("Keep my unsent draft.");
             await field.press("Shift+Tab");
             await page.waitForFunction(() => document.querySelector("#session-status")?.dataset.approvalMode === "accept");

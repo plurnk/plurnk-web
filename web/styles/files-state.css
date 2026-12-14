@@ -389,10 +389,10 @@
         block-size: 1rem;
     }
 
-    button[data-editor-preview-toggle][aria-pressed="true"] {
-        border-color: var(--otm-primary);
-        background-color: var(--plurnk-user-surface);
-        color: var(--otm-primary);
+    [data-editor-mode-controls]:where(:not([hidden])) {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.35rem;
     }
 
     [data-file-sync-status] {
@@ -471,22 +471,43 @@
         overflow: auto;
     }
 
+    [data-file-editor-surface][data-editor-mode="read"] > [data-file-editor] {
+        display: none;
+    }
+
     [data-file-editor-surface][data-editor-mode="edit"] > article[data-file-preview] {
         display: none;
     }
 
-    [data-file-editor-surface]:is([data-editor-mode="preview"], [data-editor-mode="split"]) > [data-file-editor] {
-        display: none;
+    /* {§web-workspace-files} Narrow viewports (< 52rem) hide Split and collapse Split layout to single-column Edit. */
+    @media (width < 52rem) {
+        [data-file-editor-actions] button[data-editor-mode-btn="split"] {
+            display: none;
+        }
+
+        [data-file-editor-surface][data-editor-mode="split"] > article[data-file-preview] {
+            display: none;
+        }
     }
 
-    /* {§web-workspace-files} Wide settings surface upgrades Markdown preview toggle into side-by-side [Edit | Preview]. */
+    @container settings (width < 52rem) {
+        [data-file-editor-actions] button[data-editor-mode-btn="split"] {
+            display: none;
+        }
+
+        [data-file-editor-surface][data-editor-mode="split"] > article[data-file-preview] {
+            display: none;
+        }
+    }
+
+    /* {§web-workspace-files} Wide settings surface (>= 52rem) renders side-by-side [Edit | Preview] in Split mode. */
     @container settings (width >= 52rem) {
-        [data-file-editor-surface]:is([data-editor-mode="split"], [data-editor-mode="preview"]:not(:has(> [data-file-editor][hidden]))) {
+        [data-file-editor-surface][data-editor-mode="split"] {
             grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
             align-items: stretch;
         }
 
-        [data-file-editor-surface]:is([data-editor-mode="split"], [data-editor-mode="preview"]:not(:has(> [data-file-editor][hidden]))) > [data-file-editor]:not([hidden]) {
+        [data-file-editor-surface][data-editor-mode="split"] > [data-file-editor]:not([hidden]) {
             display: flex;
         }
 
