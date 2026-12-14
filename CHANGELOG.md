@@ -1,5 +1,16 @@
 # @plurnk/plurnk-web
 
+## 13.0.0
+
+> Bare `#N` issue citations reference our development forge rather than GitHub issues; open bug reports and questions on [GitHub issues](https://github.com/plurnk/plurnk/issues).
+
+### Major Changes
+
+- **Lockstep `v13.0.0` Platform Alignment:** Align `@plurnk/plurnk-web` to the `13.0.0` platform train (`@plurnk/plurnk-meta@^13.0.0`, `@plurnk/plurnk-acp@^13.0.0`, `@plurnk/plurnk-contracts@^13.0.0`, `@plurnk/plurnk-modules@^13.0.0`), add `PLURNK_WEB_ENABLED` opt-out support, and align candidate clone peer ranges across major bumps (`#251`, `#253`).
+- **Live Collaborative Files & Read-First Workbench:** Add lazy CodeMirror 6 + Yjs live collaborative file editing with idle room resting, switch Files to read-first preview with clean `[edit]`/`[read]`/`[split]` controls, refine native header selects and membership rule links, and sync workspace renames across ACP `state_update` and SSE snapshots (`#248`, `#249`, `#251`).
+- **ACPv2 `session/rewind`, Structured Output & Settings UX:** Adopt ACPv2 point-in-time `session/rewind` and unified `ProblemDetails` presentation (`#245`), support persona JSON `outputSchema` editing and structured output previews, reorder Service tabs with Workspaces first, remove manual storage-reclaim clutter, and project `/settings/help` from `INTERACTIVE_COMMANDS` (`#246`, `#247`, `#251`, `#252`).
+- **OTM `0.22` & Build Modernization:** Adopt `on_the_money` `^0.22.0` boolean bindings and plain HTML shells, migrate bundling to `esbuild`, enforce self-expiring waiver predicates in `deps:drift`, and add npm discovery metadata (`#250`, `#252`).
+
 ## 6.4.0
 
 > Bare `#N` issue citations reference our development forge rather than GitHub issues; open bug reports and questions on [GitHub issues](https://github.com/plurnk/plurnk/issues).
