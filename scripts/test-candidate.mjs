@@ -1,5 +1,5 @@
 import { execFile, spawn } from "node:child_process";
-import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -68,6 +68,7 @@ await git(["clone", "--quiet", "--shared", "--no-checkout", checkout, clone], ch
 await git(["checkout", "--quiet", "--detach", head], clone);
 try {
     await npm(["ci", "--no-audit", "--no-fund"], clone);
+    await npm(["run", "deps:check"], clone);
     // Candidate public declarations, authorization specimens and substrate archives beside the locked registry graph.
     const substrateArchives = (await readdir(resolvedDirectory))
         .filter((name) => /^on_the_money-[^/]*\.tgz$/u.test(name))
@@ -76,6 +77,32 @@ try {
         ...archives.filter((path) => /\/plurnk-plurnk-(?:acp|contracts|meta|mimetypes|modules|parser|schemes|spec-check)-/u.test(path)),
         ...substrateArchives,
     ];
+    // Align the throwaway clone's @plurnk/* dependency and peer ranges to the candidate archive majors
+    // so cross-major service release trains can gate against single-major peer contracts before publication.
+    const candidateVersions = new Map();
+    for (const archivePath of peerArchives) {
+        const { stdout } = await runExec("tar", ["-xOf", archivePath, "package/package.json"], { maxBuffer: 4 * 1024 * 1024 });
+        const pkg = JSON.parse(stdout);
+        if (typeof pkg.name === "string" && pkg.name.startsWith("@plurnk/") && typeof pkg.version === "string") {
+            candidateVersions.set(pkg.name, pkg.version);
+        }
+    }
+    const cloneManifestPath = join(clone, "package.json");
+    const cloneManifest = JSON.parse(await readFile(cloneManifestPath, "utf8"));
+    let manifestChanged = false;
+    for (const section of ["dependencies", "peerDependencies"]) {
+        const entries = cloneManifest[section];
+        if (!entries || typeof entries !== "object") continue;
+        for (const [name, version] of candidateVersions) {
+            if (Object.hasOwn(entries, name) && entries[name] !== `^${version}`) {
+                entries[name] = `^${version}`;
+                manifestChanged = true;
+            }
+        }
+    }
+    if (manifestChanged) {
+        await writeFile(cloneManifestPath, `${JSON.stringify(cloneManifest, null, 4)}\n`);
+    }
     await npm(["install", "--ignore-scripts", "--no-audit", "--no-fund", "--no-save", ...peerArchives], clone);
     await npm(["test"], clone);
 
