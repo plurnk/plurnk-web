@@ -177,9 +177,10 @@ export async function inputPage(withDaemon, verify, { authenticated = false, hos
 export default async function verifySessionInput({ t, withDaemon }) {
     await t.test("{§web-session-input} Enter, Ctrl+Enter, and Meta+Enter use native submission while Shift+Enter and Ctrl+J edit multiline drafts", () => inputPage(withDaemon, async ({ page, model, checkBrowser }) => {
         const field = page.getByRole("textbox", { name: "Message", exact: true });
+        const composeBtn = page.locator('button[form="session-compose"]');
         const send = page.getByRole("button", { name: "Send", exact: true });
-        assert.equal(await send.getAttribute("aria-keyshortcuts"), "Enter Control+Enter Meta+Enter");
-        assert.equal(await send.getAttribute("title"), "Send (Enter · Ctrl+Enter)");
+        assert.equal(await composeBtn.getAttribute("aria-keyshortcuts"), "Enter Control+Enter Meta+Enter");
+        assert.match(await composeBtn.getAttribute("aria-label") ?? "", /^Switch to (?:auto-accept|review) proposals$/u);
         const inputs = [];
         onAcpSent(page, (body) => {
             if (body !== null && body.method !== "initialize" && body.params?._meta?.plurnk?.control !== false) {
@@ -187,13 +188,12 @@ export default async function verifySessionInput({ t, withDaemon }) {
             }
         });
         await field.press("Enter");
-        assert.equal(await field.evaluate((element) => element.validity.valueMissing), true);
         await field.fill(" \n ");
         await field.press("Control+Enter");
-        assert.equal(await field.evaluate((element) => element.validity.customError), true, "the ordinary submit handler rejects whitespace");
         assert.equal(await page.locator('[aria-label="Message feedback"] [role="status"]').isVisible(), false);
-        assert.equal(inputs.length, 0);
+        assert.equal(inputs.length, 0, "empty and whitespace-only Enter shortcuts neither submit nor toggle YOLO");
         await field.fill("Lifecycle fixture: keyboard-input.");
+        assert.equal(await send.getAttribute("title"), "Send (Enter · Ctrl+Enter)");
         await field.press("End");
         await field.press("Shift+Enter");
         await field.pressSequentially("Keep this second line.");
@@ -238,11 +238,12 @@ export default async function verifySessionInput({ t, withDaemon }) {
     }));
     await t.test("{§web-session-input} Apple keycap hints and coarse-pointer virtual keyboards preserve Enter newline while keeping Cmd/Ctrl+Enter submission", () => inputPage(withDaemon, async ({ page, model, checkBrowser }) => {
         const field = page.getByRole("textbox", { name: "Message", exact: true });
+        const composeBtn = page.locator('button[form="session-compose"]');
         const send = page.getByRole("button", { name: "Send", exact: true });
         assert.equal(await page.evaluate(() => matchMedia("(pointer: coarse)").matches), true);
-        assert.equal(await send.getAttribute("aria-keyshortcuts"), "Control+Enter Meta+Enter");
-        assert.equal(await send.getAttribute("title"), "Send (⌘+Enter)");
+        assert.equal(await composeBtn.getAttribute("aria-keyshortcuts"), "Control+Enter Meta+Enter");
         await field.fill("Lifecycle fixture: coarse-input.");
+        assert.equal(await send.getAttribute("title"), "Send (⌘+Enter)");
         await field.press("End");
         await field.press("Enter");
         await field.pressSequentially("Touch second line.");
@@ -307,23 +308,23 @@ export default async function verifySessionInput({ t, withDaemon }) {
         });
         assert.equal(await page.getByRole("textbox", { name: "Message", exact: true }).count(), 1);
         const text = page.getByRole("textbox", { name: "Message", exact: true });
+        const composeBtn = page.locator('button[form="session-compose"]');
         const send = page.getByRole("button", { name: "Send", exact: true });
         const stop = page.getByRole("button", { name: "Stop", exact: true });
-        assert.equal(await send.isEnabled(), true);
+        assert.equal(await composeBtn.isEnabled(), true);
         assert.equal(await stop.count(), 0, "idle work has no Stop in the accessible controls");
         assert.equal(model.requests.length, 0, "opening a composer remains passive");
         await text.fill("   \n   ");
-        await send.click();
-        assert.equal(await text.evaluate((element) => element.validity.customError), true);
+        await text.press("Control+Enter");
         assert.equal(await page.locator('[aria-label="Message feedback"] [role="status"]').isVisible(), false);
-        assert.equal(inputs.length, 0, "whitespace-only messages are not submitted");
+        assert.equal(inputs.length, 0, "whitespace-only Enter shortcut is a no-op");
 
         const body = "  Lifecycle fixture: held-input.\nKeep this exact text.  ";
         await text.fill(body);
         await send.click();
         await page.locator('[data-prompt-work][data-work-running="true"] [data-operation-tally="reasoning"]').last().waitFor({ state: "attached" });
         assert.equal(await text.inputValue(), "", "daemon admission clears the submitted draft");
-        assert.equal(await send.isEnabled(), true, "a running session can receive a follow-up");
+        assert.equal(await composeBtn.isEnabled(), true, "a running session can receive a follow-up");
         assert.equal(await stop.isEnabled(), true);
         assert.equal(inputs[0].params.prompt[0].text, body);
         assert.equal(inputs[0].params._meta.plurnk.reasoning, "link");
@@ -333,7 +334,7 @@ export default async function verifySessionInput({ t, withDaemon }) {
         await text.fill("Lifecycle fixture: follow-up.");
         await send.click();
         await page.waitForFunction(() => /** @type {HTMLTextAreaElement} */ (document.querySelector("#session-message"))?.value === "", undefined, { timeout: 1000 });
-        assert.equal(await send.isEnabled(), true, "accepted input is acknowledged before the next model turn");
+        assert.equal(await composeBtn.isEnabled(), true, "accepted input is acknowledged before the next model turn");
         assert.equal(model.requests.length, 1, "handoff neither restarts nor cancels the running inference");
         assert.equal(JSON.stringify(inputs[1].params.prompt).includes("Considering held-input."), false);
         assert.equal(await page.locator('#session-status [data-text="inbox"]').textContent(), "1");
@@ -413,13 +414,14 @@ export default async function verifySessionInput({ t, withDaemon }) {
 
     await t.test("{§web-session-input} a manual approval stays pending; Stop and a subsequent message need no approval-state workaround", () => inputPage(withDaemon, async ({ page, model, checkBrowser }) => {
         const text = page.getByRole("textbox", { name: "Message", exact: true });
+        const composeBtn = page.locator('button[form="session-compose"]');
         const send = page.getByRole("button", { name: "Send", exact: true });
         const stop = page.getByRole("button", { name: "Stop", exact: true });
         await text.fill("Lifecycle fixture: approval-input.");
         await send.click();
         await page.waitForFunction(() => document.querySelector("#session-status")?.dataset.connection === "interrupted");
         assert.equal(await text.inputValue(), "");
-        assert.equal(await send.isDisabled(), true);
+        assert.equal(await composeBtn.isDisabled(), true);
         assert.equal(await stop.isEnabled(), true);
         assert.equal(await page.getByRole("form", { name: "Review requests", exact: true }).isVisible(), true);
         assert.equal(await page.locator('[data-requests] input:checked').count(), 0, "only the user can choose a decision");
@@ -813,7 +815,7 @@ export default async function verifySessionInput({ t, withDaemon }) {
         const accepted = await page.locator('[data-message-role="user"]').evaluateAll((nodes) => nodes.map((node) => node.dataset.messageId));
         assert.equal(accepted.length, 2);
         assert.equal(await text.inputValue(), "");
-        assert.equal(await text.evaluate((field) => field.checkValidity()), false, "the empty required message cannot be submitted");
+        assert.match(await page.locator('button[form="session-compose"]').getAttribute("aria-label") ?? "", /^Switch to (?:auto-accept|review) proposals$/u);
         await page.getByRole("button", { name: "Stop", exact: true }).click();
         await page.waitForFunction(() => document.querySelector('#session-status [data-status-field="lifecycle"]')?.getAttribute("aria-label") === "cancelled"
             && document.querySelector("#session-status")?.dataset.connection === "connected");

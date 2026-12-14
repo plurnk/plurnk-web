@@ -118,18 +118,22 @@ test("{§web-workspace-settings} {§web-workspace-files} {§web-workspace-creati
     assert.doesNotMatch(wsHtml, /id="session-create"|data-workspaces-rows|data-about-section/u);
     assert.doesNotMatch(wsHtml, /method="post"/iu);
 
-    // Service scope (`service` entity tab) hides session segment, unselects workspace, and includes Help
+    // Service scope (`service` entity tab) hides session segment, unselects workspace, orders Workspaces -> Storage -> Export without Reclaim free space, and includes Help
     const svcHtml = documents.settings("service", { from: "search" }).toString();
     assert.match(svcHtml, /<title data-text="page-title">Service — Plurnk<\/title>/u);
     assert.match(svcHtml, /<a href="\/search" data-settings-close/u, "from=search routes Close back to /search");
     assert.match(svcHtml, /<section id="service" data-settings-panel="service" aria-label="Service"/u);
     assert.match(svcHtml, /<section data-service-storage aria-label="Storage" hidden>/u);
-    assert.match(svcHtml, /data-storage-reclaim/u);
+    assert.doesNotMatch(svcHtml, /data-storage-reclaim/u);
     assert.match(svcHtml, /<section data-service-export aria-label="Export">/u);
     assert.match(svcHtml, /data-export-service="sqlite"/u);
     assert.match(svcHtml, /data-export-service="digest-tar"/u);
     assert.match(svcHtml, /unredacted prompts and outputs/u);
     assert.match(svcHtml, /<ul data-entity-list="flat" data-workspaces-rows><\/ul>/u);
+    const wsRowsPos = svcHtml.indexOf("data-workspaces-rows");
+    const storagePos = svcHtml.indexOf("data-service-storage");
+    const exportPos = svcHtml.indexOf("data-service-export");
+    assert.ok(wsRowsPos > 0 && storagePos > wsRowsPos && exportPos > storagePos, "Service panel orders Workspaces before Storage before Export");
     assert.match(svcHtml, /data-scope-segment="session" data-scope-active="false" hidden/u);
     assert.doesNotMatch(svcHtml, /<dl\b|id="workspace-create"|data-active-workspace-card/u);
     const svcSubnavMatch = /<ul data-service-subnav>([\s\S]*?)<\/ul>/u.exec(svcHtml);
@@ -150,9 +154,13 @@ test("{§web-workspace-settings} {§web-workspace-files} {§web-workspace-creati
     assert.match(newSessHtml, /<form id="session-create" data-session-create-form>/u);
     assert.match(newSessHtml, /data-service-subnav-wrap hidden/u);
 
-    // Session scope (`sessions` entity tab) projects Session, Models, Personas, and Environment sub-tabs
+    // Session scope (`sessions` entity tab) projects Session, Models, Personas, and Environment sub-tabs and omits leading # on session labels
     const sessHtml = documents.settings("sessions", { workspace: "alpha", session: "session1" }).toString();
     assert.match(sessHtml, /<title data-text="page-title">alpha · Session — Plurnk<\/title>/u);
+    assert.match(sessHtml, /<span data-text="scope-session-label">session1<\/span>/u);
+    assert.match(sessHtml, /<select data-scope-session-select[^>]*>[\s\S]*?<option value="session1">session1<\/option>/u);
+    assert.doesNotMatch(sessHtml, /#session1<\/option>|#session1<\/span>/u);
+    assert.match(sessHtml, /<a href="\/~\/alpha#session1" data-settings-close/u);
     const sessSubnavMatch = /<ul data-service-subnav>([\s\S]*?)<\/ul>/u.exec(sessHtml);
     assert.ok(sessSubnavMatch);
     assert.deepEqual(

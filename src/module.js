@@ -184,6 +184,18 @@ export default function createModule(assets = productionAssets()) {
             return null;
         }
     };
+    const enabled = contain(() => Knob.flag("PLURNK_WEB_ENABLED"));
+    if (enabled !== true) {
+        return {
+            mounts: [],
+            contained: Object.freeze(contained),
+            setup() {},
+            async start() {},
+            async reload() {},
+            stop() {},
+            async close() {},
+        };
+    }
     const brand = parseBrandConfig(process.env);
     const auth = parseAuthConfig(process.env);
     const acpEndpoint = contain(() => parseAcpEndpoint(process.env.PLURNK_ACP_URL));

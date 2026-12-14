@@ -58,7 +58,7 @@ export function createWorkbenchTabs({
         const choices = [
             ...visible.map((session) => {
                 const titleText = typeof session.title === "string" && session.title.trim() !== "" ? session.title.trim() : null;
-                const label = titleText !== null ? `${titleText} (#${session.name})` : `#${session.name}`;
+                const label = titleText !== null ? `${titleText} (${session.name})` : session.name;
                 const suffix = session.archived ? " (archived)" : "";
                 return {
                     value: session.name,
@@ -118,8 +118,8 @@ export function createWorkbenchTabs({
                         : sessionHash;
                     if (link.getAttribute("href") !== nextHref) link.setAttribute("href", nextHref);
                     const baseHoverTitle = titleText !== null
-                        ? `${titleText} (#${session.name} · ${session.lifecycle})`
-                        : `#${session.name} (${session.lifecycle})`;
+                        ? `${titleText} (${session.name} · ${session.lifecycle})`
+                        : `${session.name} (${session.lifecycle})`;
                     const hoverTitle = session.name === selectedSessionName
                         ? `${baseHoverTitle} — click for session settings`
                         : baseHoverTitle;
@@ -132,7 +132,7 @@ export function createWorkbenchTabs({
                         lifecycleEl.setAttribute("data-lifecycle", session.lifecycle);
                     }
                     const labelEl = $(link, "[data-tab-label]");
-                    const tabText = titleText ?? `#${session.name}`;
+                    const tabText = titleText ?? session.name;
                     if (labelEl && labelEl.textContent !== tabText) labelEl.textContent = tabText;
 
                     let gatesBadge = $(link, "[data-session-gates]");
@@ -155,7 +155,7 @@ export function createWorkbenchTabs({
                 }
                 if (archiveBtn instanceof HTMLButtonElement) {
                     archiveBtn.dataset.tabArchive = session.name;
-                    const label = `Archive #${session.name}`;
+                    const label = `Archive ${session.name}`;
                     if (archiveBtn.getAttribute("aria-label") !== label) archiveBtn.setAttribute("aria-label", label);
                     archiveBtn.hidden = session.archived || workspaceArchived;
                 }

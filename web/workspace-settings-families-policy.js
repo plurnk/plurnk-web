@@ -4,11 +4,11 @@ import { MCP_SAVE_SPEC } from "./settings-mcp.js";
 
 /** @typedef {"mcp" | "skills" | "schedule" | "personas" | "members"} WorkspaceFamily */
 /** @typedef {WorkspaceFamily | "env"} BrowsableFamily */
-/** @typedef {"mcp" | "skills" | "personas" | "env"} DiscoverableFamily */
+/** @typedef {"mcp" | "skills" | "personas"} DiscoverableFamily */
 /** @typedef {"service" | "workspace" | "session"} FamilyScope */
 
 export const FAMILIES = /** @type {const} */ (["mcp", "skills", "schedule", "personas", "members"]);
-export const DISCOVERABLE_FAMILIES = /** @type {const} */ (["mcp", "skills", "personas", "env"]);
+export const DISCOVERABLE_FAMILIES = /** @type {const} */ (["mcp", "skills", "personas"]);
 export const DEFAULT_FAMILY_SCOPES = /** @type {Readonly<Record<BrowsableFamily, readonly FamilyScope[]>>} */ ({
     mcp: ["service", "workspace"],
     skills: ["service", "workspace"],
@@ -89,9 +89,11 @@ export function formatFamilyDetails(family, item) {
     if (def) {
         const desc = typeof def.description === "string" ? def.description
             : typeof def.source === "string" ? def.source : provSource;
+        const hasOutputSchema = isRecord(def.outputSchema) || (isRecord(item.detail) && isRecord(item.detail.outputSchema));
         const defaults = [
             typeof def.model === "string" ? def.model : "",
             typeof def.effort === "string" ? def.effort : "",
+            hasOutputSchema ? "#json" : "",
         ].filter((part) => part.length > 0).join(", ");
         return defaults ? `${desc} [${defaults}]` : desc;
     }
@@ -176,6 +178,47 @@ export function extractFamilyBody(family, item) {
 }
 
 /**
+ * Extract formatted `outputSchema` JSON for display inside an expanded Persona disclosure row.
+ * @param {WorkspaceFamily} family
+ * @param {Record<string, unknown>} item
+ * @returns {string}
+ */
+export function extractFamilyOutputSchema(family, item) {
+    if (family !== "personas") return "";
+    const def = isRecord(item.definition) ? item.definition : null;
+    if (def && isRecord(def.outputSchema)) {
+        return JSON.stringify(def.outputSchema, null, 2);
+    }
+    const detail = isRecord(item.detail) ? item.detail : null;
+    if (detail && isRecord(detail.outputSchema)) {
+        return JSON.stringify(detail.outputSchema, null, 2);
+    }
+    return "";
+}
+
+/**
+ * Parse and validate optional Persona `outputSchema` textarea input as a non-null, non-array JSON object.
+ * @param {string} raw
+ * @returns {Record<string, unknown> | undefined}
+ */
+export function parsePersonaOutputSchema(raw) {
+    const trimmed = raw.trim();
+    if (!trimmed) return undefined;
+    /** @type {unknown} */
+    let parsed;
+    try {
+        parsed = JSON.parse(trimmed);
+    } catch (error) {
+        const detail = error instanceof Error ? error.message : String(error);
+        throw new Error(`Output schema must be valid JSON: ${detail}`, { cause: error });
+    }
+    if (!isRecord(parsed)) {
+        throw new Error("Output schema must be a JSON Schema object.");
+    }
+    return parsed;
+}
+
+/**
  * {§web-workspace-settings} Table-driven Functionality save contracts across workspace families.
  * @type {readonly {
  *   readonly family: WorkspaceFamily,
@@ -222,6 +265,7 @@ export const FAMILY_SAVE_SPECS = [
             const alias = String(data.get("alias") ?? "").trim();
             const model = String(data.get("model") ?? "").trim();
             const effort = String(data.get("effort") ?? "").trim();
+            const outputSchema = parsePersonaOutputSchema(String(data.get("outputSchema") ?? ""));
             if (!alias) throw new Error("Enter a persona name.");
             if (mode === "source") {
                 const source = String(data.get("source") ?? "").trim();
@@ -233,6 +277,7 @@ export const FAMILY_SAVE_SPECS = [
                         source,
                         ...(model ? { model } : {}),
                         ...(effort ? { effort } : {}),
+                        ...(outputSchema !== undefined ? { outputSchema } : {}),
                     },
                 };
             }
@@ -249,6 +294,7 @@ export const FAMILY_SAVE_SPECS = [
                     body,
                     ...(model ? { model } : {}),
                     ...(effort ? { effort } : {}),
+                    ...(outputSchema !== undefined ? { outputSchema } : {}),
                 },
             };
         },
@@ -258,6 +304,8 @@ export const FAMILY_SAVE_SPECS = [
             }
             const effortField = $(form, 'select[name="effort"]');
             if (effortField instanceof HTMLSelectElement) effortField.value = "";
+            const schemaDetails = $(form, "details[data-persona-output-schema-disclosure]");
+            if (schemaDetails instanceof HTMLDetailsElement) schemaDetails.open = false;
         },
     },
     {

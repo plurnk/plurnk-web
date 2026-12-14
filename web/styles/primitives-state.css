@@ -130,7 +130,7 @@
         [form="session-archive"],
         [form="session-unarchive"],
         [data-env-reset],
-        [data-provider-key-reset],
+        [data-provider-key-clear],
         [data-live-submit]
     ),
     :is([data-family-discover-form], [data-models-search-form]) button[type="submit"] {
@@ -158,7 +158,7 @@
         [form="session-archive"],
         [form="session-unarchive"],
         [data-env-reset],
-        [data-provider-key-reset],
+        [data-provider-key-clear],
         [data-live-submit]
     ):is(:hover, :active),
     :is([data-family-discover-form], [data-models-search-form]) button[type="submit"]:is(:hover, :active) {
@@ -178,7 +178,7 @@
         [data-models-catalog-wrap] tbody,
         [data-candidate-add-form],
         form[data-inline-unarchive]
-    ) button[type="submit"]:not([data-env-reset], [data-provider-key-reset], [data-family-remove], [data-model-remove-alias], [data-env-unset], [data-ws-row-delete]) {
+    ) button[type="submit"]:not([data-env-reset], [data-provider-key-clear], [data-family-remove], [data-model-remove-alias], [data-env-unset], [data-ws-row-delete]) {
         --otm-primary-background: transparent;
         --otm-primary-hover-background: var(--plurnk-surface-hover);
         --otm-primary-inverse: var(--otm-color);
@@ -193,7 +193,7 @@
         [data-models-catalog-wrap] tbody,
         [data-candidate-add-form],
         form[data-inline-unarchive]
-    ) button[type="submit"]:not([data-env-reset], [data-provider-key-reset], [data-family-remove], [data-model-remove-alias], [data-env-unset], [data-ws-row-delete]):is(:hover, :active) {
+    ) button[type="submit"]:not([data-env-reset], [data-provider-key-clear], [data-family-remove], [data-model-remove-alias], [data-env-unset], [data-ws-row-delete]):is(:hover, :active) {
         border-color: var(--otm-secondary-hover-border);
         color: var(--otm-color);
     }

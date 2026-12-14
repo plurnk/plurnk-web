@@ -17,10 +17,58 @@ import verifyStaticAssets from "./static-assets.js";
 
 after(() => closeSharedBrowsers());
 
-test("{§web-host} {§web-configuration} installed module claims root on the assembled floor", () => {
+test("{§web-host} {§web-configuration} installed module claims root on the assembled floor and PLURNK_WEB_ENABLED=0 opts out cleanly", async (t) => {
+    const original = process.env.PLURNK_WEB_ENABLED;
+    t.after(() => {
+        if (original === undefined) delete process.env.PLURNK_WEB_ENABLED;
+        else process.env.PLURNK_WEB_ENABLED = original;
+    });
+
     const enabled = createModule();
     assert.deepEqual(enabled.mounts, ["/"]);
     assert.deepEqual(enabled.contained, []);
+
+    delete process.env.PLURNK_WEB_ENABLED;
+    assert.throws(createModule, { message: "PLURNK_WEB_ENABLED is missing from the assembled environment floor." });
+
+    process.env.PLURNK_WEB_ENABLED = "0";
+    let assetsStarted = false;
+    let routeRegistered = false;
+    const disabled = createModule({
+        async start() { assetsStarted = true; },
+        async snapshot() { throw new Error("disabled module must never snapshot assets"); },
+    });
+    assert.deepEqual(disabled.mounts, []);
+    assert.deepEqual(disabled.contained, []);
+    await disabled.setup?.({});
+    await disabled.start?.({
+        registerHttpRoute() { routeRegistered = true; },
+    });
+    await disabled.reload();
+    disabled.stop?.();
+    await disabled.close?.();
+    assert.equal(assetsStarted, false);
+    assert.equal(routeRegistered, false);
+
+    for (const invalid of ["", "2", "-1", "true", "false", "yes"]) {
+        process.env.PLURNK_WEB_ENABLED = invalid;
+        let invalidAssetsStarted = false;
+        let invalidRouteRegistered = false;
+        const mod = createModule({
+            async start() { invalidAssetsStarted = true; },
+            async snapshot() { throw new Error("invalid PLURNK_WEB_ENABLED must withhold asset snapshots"); },
+        });
+        assert.deepEqual(mod.mounts, []);
+        assert.equal(mod.contained?.length, 1, `PLURNK_WEB_ENABLED=${invalid}`);
+        assert.equal(mod.contained?.[0]?.key, "PLURNK_WEB_ENABLED");
+        assert.match(mod.contained?.[0]?.message ?? "", /must be 0 or 1/u);
+        await mod.start?.({
+            registerHttpRoute() { invalidRouteRegistered = true; },
+        });
+        await mod.close?.();
+        assert.equal(invalidAssetsStarted, false);
+        assert.equal(invalidRouteRegistered, false);
+    }
 });
 
 test("{§web-configuration} missing and invalid limits never select code defaults", (t) => {

@@ -35,6 +35,7 @@ import {
     applyFamilyDaemonPolicy,
     collapseEnclosingDisclosure,
     extractFamilyBody,
+    extractFamilyOutputSchema,
     formatFamilyDetails,
     formatFamilyDetailsFull,
     isDiscoverableFamily,
@@ -181,7 +182,6 @@ export function mountFamilyAndEnvSections(article, {
         getScope: () => resolvedScopeFor("env"),
         invoke,
         runMutation,
-        setFeedback,
         isBusy,
         onRefreshEnv: () => onRefreshSection("env"),
     });
@@ -344,7 +344,7 @@ export function mountFamilyAndEnvSections(article, {
                 && hasSession
                 && state !== "disabled"
                 && !isSelectedSessionPersona;
-            const editableRow = scope !== "session" && (family === "personas" || family === "mcp" || family === "skills");
+            const editableRow = scope !== "session" && origin === scope && (family === "personas" || family === "mcp" || family === "skills");
             const secretInfo = family === "mcp" ? mcpController.getServerSecretInfo(alias) : undefined;
             const localKeyCount = secretInfo?.keys.length ?? 0;
             const inheritedKeyCount = secretInfo?.inheritedKeys.length ?? 0;
@@ -356,6 +356,7 @@ export function mountFamilyAndEnvSections(article, {
             const detailsSummary = formatFamilyDetails(family, item);
             const detailsFull = formatFamilyDetailsFull(family, item);
             const bodyFull = extractFamilyBody(family, item);
+            const schemaFull = extractFamilyOutputSchema(family, item);
             the(rowEl, {
                 "family-alias": alias,
                 "family-origin": origin,
@@ -364,6 +365,8 @@ export function mountFamilyAndEnvSections(article, {
                 "family-details-full": detailsFull || "—",
                 "family-has-body": bodyFull ? "true" : "false",
                 "family-body-full": bodyFull,
+                "family-has-schema": schemaFull ? "true" : "false",
+                "family-schema-full": schemaFull,
                 "family-has-problem": problemDetail ? "true" : "false",
                 "family-problem-detail": problemDetail,
                 "family-status": statusText,
@@ -498,6 +501,7 @@ export function mountFamilyAndEnvSections(article, {
         const def = isRecord(item.definition) ? item.definition : {};
         const detail = isRecord(item.detail) ? item.detail : {};
         const origin = typeof item.origin === "string" ? item.origin : scope;
+        if (origin !== scope) return;
         const disclosure = $(article, `details[data-family-disclosure="${family}"]`);
         if (disclosure instanceof HTMLDetailsElement) {
             disclosure.hidden = false;
@@ -535,6 +539,16 @@ export function mountFamilyAndEnvSections(article, {
             if (modelInput instanceof HTMLInputElement) modelInput.value = model;
             personaEffortSync.sync(model, effort);
             if (effortSelect instanceof HTMLSelectElement) effortSelect.value = effort;
+            const schemaInput = $(form, 'textarea[name="outputSchema"]');
+            const schemaDisclosure = $(form, "details[data-persona-output-schema-disclosure]");
+            const rawSchema = isRecord(def.outputSchema)
+                ? def.outputSchema
+                : isRecord(detail.outputSchema)
+                    ? detail.outputSchema
+                    : null;
+            const formattedSchema = rawSchema !== null ? JSON.stringify(rawSchema, null, 2) : "";
+            if (schemaInput instanceof HTMLTextAreaElement) schemaInput.value = formattedSchema;
+            if (schemaDisclosure instanceof HTMLDetailsElement) schemaDisclosure.open = formattedSchema.length > 0;
             form.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
             const focusTarget = mode === "inline" && bodyInput instanceof HTMLElement
                 ? bodyInput
@@ -687,6 +701,13 @@ export function mountFamilyAndEnvSections(article, {
         }
     });
 
+    on(article, "reset", "[data-personas-save-form]", (_event, form) => {
+        if (!(form instanceof HTMLFormElement)) return;
+        form.dataset.personaMode = "inline";
+        const schemaDisclosure = $(form, "details[data-persona-output-schema-disclosure]");
+        if (schemaDisclosure instanceof HTMLDetailsElement) schemaDisclosure.open = false;
+    });
+
     on(article, "submit", "[data-family-row-form]", (event, form) => {
         event.preventDefault();
         if (!(form instanceof HTMLFormElement)) return;
@@ -741,7 +762,7 @@ export function mountFamilyAndEnvSections(article, {
         const data = new FormData(form);
         /** @type {Record<string, unknown>} */
         const baseParams = {};
-        if (family === "mcp" || family === "env") {
+        if (family === "mcp") {
             const query = String(data.get("query") ?? "").trim();
             if (query) baseParams.query = query;
         } else {
@@ -760,10 +781,6 @@ export function mountFamilyAndEnvSections(article, {
         if (!(form instanceof HTMLFormElement)) return;
         const meta = candidateData.get(form);
         if (!meta) return;
-        if (meta.family === "env") {
-            envController.fillCandidate(meta.alias, meta.definition);
-            return;
-        }
         const targetFamily = meta.family;
         const targetScope = resolvedScopeFor(targetFamily);
         void runMutation(async () => {

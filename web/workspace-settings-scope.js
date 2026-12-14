@@ -188,7 +188,7 @@ export function populateScopeSessionSelect(scopeBar, sessions, {
             .map((row) => {
                 const titlePart = typeof row.title === "string" && row.title.trim() !== "" ? ` — ${row.title.trim()}` : "";
                 const archPart = row.archived ? " (archived)" : "";
-                return { value: row.name, label: `#${row.name}${titlePart}${archPart}`, hidden: false, disabled: false };
+                return { value: row.name, label: `${row.name}${titlePart}${archPart}`, hidden: false, disabled: false };
             }),
         ...(!workspaceArchived ? [{ value: "__new__", label: "+ New session…", hidden: false, disabled: false }] : []),
     ];

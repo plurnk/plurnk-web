@@ -228,7 +228,7 @@ test("{§web-workspace-settings} {§web-session-commands} Models catalog, aliase
                         await page.locator("header select[data-scope-session-select]").selectOption("ops");
                         await page.waitForURL((url) => new URL(url).pathname === "/settings/sessions" && new URL(url).searchParams.get("session") === "ops");
                         await page.waitForLoadState("load");
-                        assert.equal(await page.locator('header [data-scope-link="session"] [data-text="scope-session-label"]').textContent(), "#ops");
+                        assert.equal(await page.locator('header [data-scope-link="session"] [data-text="scope-session-label"]').textContent(), "ops");
                         await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null);
                         assert.equal(await sessionPanel.locator("#session-mode-select").inputValue(), "accept");
                         await page.locator("header select[data-scope-session-select]").selectOption("user");
@@ -428,8 +428,9 @@ test("{§web-workspace-settings} {§web-session-commands} Models catalog, aliase
                         const alibabaRow = providersDisc.locator('li[data-provider-id="alibaba"]');
                         await alibabaRow.waitFor({ state: "visible" });
                         await alibabaRow.locator("details[data-entity-disclosure] > summary").click();
-                        assert.equal(await alibabaRow.locator("[data-provider-key-override]").isVisible(), true);
-                        assert.equal(await alibabaRow.locator("[data-provider-key-reset]").isVisible(), false);
+                        assert.equal(await alibabaRow.locator('[data-text="provider-key-source"]').textContent(), "Set in host environment");
+                        assert.equal(await alibabaRow.locator("[data-provider-key-set]").textContent(), "Change");
+                        assert.equal(await alibabaRow.locator("[data-provider-key-clear]").isVisible(), false);
 
                         const openaiRow = providersDisc.locator('li[data-provider-id="openai"]');
                         await openaiRow.locator("details[data-entity-disclosure] > summary").click();
@@ -447,6 +448,7 @@ test("{§web-workspace-settings} {§web-session-commands} Models catalog, aliase
                         const openrouterRow = providersDisc.locator('li[data-provider-id="openrouter"]');
                         await openrouterRow.waitFor({ state: "visible" });
                         assert.equal(await openrouterRow.locator("details[data-entity-disclosure]").evaluate((el) => /** @type {HTMLDetailsElement} */ (el).open), true);
+                        assert.equal(await openrouterRow.locator("[data-provider-key-set]").textContent(), "Set");
                         await openrouterRow.locator("[data-provider-key-set]").click();
                         const openrouterForm = openrouterRow.locator("form[data-provider-key-form]");
                         await openrouterForm.waitFor({ state: "visible" });
@@ -454,10 +456,10 @@ test("{§web-workspace-settings} {§web-session-commands} Models catalog, aliase
                         await openrouterForm.getByRole("button", { name: "Save", exact: true }).click();
                         await page.waitForFunction(() => (document.querySelector("#workspace-settings [data-text='ws-settings-message']")?.textContent ?? "").includes("Saved OPENROUTER_API_KEY"));
                         assert.equal(await openrouterRow.locator('[data-text="provider-status"]').textContent(), "Ready");
-                        assert.equal(await openrouterRow.locator("[data-provider-key-edit]").isVisible(), true);
-                        assert.equal(await openrouterRow.locator("[data-provider-key-reset]").isVisible(), true);
-                        await openrouterRow.locator("[data-provider-key-reset]").click();
-                        await page.waitForFunction(() => (document.querySelector("#workspace-settings [data-text='ws-settings-message']")?.textContent ?? "").includes("Reset OPENROUTER_API_KEY"));
+                        assert.equal(await openrouterRow.locator("[data-provider-key-set]").textContent(), "Change");
+                        assert.equal(await openrouterRow.locator("[data-provider-key-clear]").isVisible(), true);
+                        await openrouterRow.locator("[data-provider-key-clear]").click();
+                        await page.waitForFunction(() => (document.querySelector("#workspace-settings [data-text='ws-settings-message']")?.textContent ?? "").includes("Cleared OPENROUTER_API_KEY"));
                         await providersDisc.locator("input[data-providers-filter]").fill("");
                         await providersDisc.locator("> summary").click();
 

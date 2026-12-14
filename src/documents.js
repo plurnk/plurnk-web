@@ -459,11 +459,17 @@ export default class Documents {
      */
     #servicePanel() {
         return '<section id="service" data-settings-panel="service" aria-label="Service" data-collection-count="0">'
+            + '<header data-section-header>'
+            + '<h3 data-i18n="workspaces">Workspaces</h3>'
+            + '<a href="/settings/workspaces?new=1" role="button" data-new-workspace-link data-i18n="ws-settings-new-workspace">+ New workspace</a>'
+            + "</header>"
+            + '<div data-collection-bar-outlet></div>'
+            + '<p data-workspaces-empty data-i18n="no-workspaces">No matching workspaces.</p>'
+            + '<ul data-entity-list="flat" data-workspaces-rows></ul>'
             + '<section data-service-storage aria-label="Storage" hidden>'
             + '<header data-service-storage-header>'
             + '<h3 data-i18n="storage">Storage</h3>'
             + '<span data-badge="muted" data-bind="data-badge:storage-badge" data-text="storage-state">Unlimited</span>'
-            + '<button type="button" data-storage-reclaim data-bind="disabled:ws-settings-busy" data-i18n="reclaim-free-space">Reclaim free space</button>'
             + "</header>"
             + '<p data-service-storage-usage data-mono data-text="storage-usage">0 B</p>'
             + '<p data-service-storage-breakdown data-mono data-text="storage-breakdown"></p>'
@@ -478,13 +484,6 @@ export default class Documents {
             + "</header>"
             + '<small data-export-notice data-i18n="share-unredacted-notice">Exports contain unredacted prompts and outputs; review before sharing.</small>'
             + "</section>"
-            + '<header data-section-header>'
-            + '<h3 data-i18n="workspaces">Workspaces</h3>'
-            + '<a href="/settings/workspaces?new=1" role="button" data-new-workspace-link data-i18n="ws-settings-new-workspace">+ New workspace</a>'
-            + "</header>"
-            + '<div data-collection-bar-outlet></div>'
-            + '<p data-workspaces-empty data-i18n="no-workspaces">No matching workspaces.</p>'
-            + '<ul data-entity-list="flat" data-workspaces-rows></ul>'
             + "</section>";
     }
 
@@ -606,7 +605,7 @@ export default class Documents {
         const sessOptions = creatingSession
             ? '<option value="" disabled data-i18n="ws-settings-select-session">Session…</option><option value="__new__" selected data-i18n="ws-settings-new-session-option">+ New session…</option>'
             : sessParam !== null
-                ? `<option value="" selected hidden></option><option value="${escapeHtml(sessParam)}">#${escapeHtml(sessParam)}</option><option value="__new__" data-i18n="ws-settings-new-session-option">+ New session…</option>`
+                ? `<option value="" selected hidden></option><option value="${escapeHtml(sessParam)}">${escapeHtml(sessParam)}</option><option value="__new__" data-i18n="ws-settings-new-session-option">+ New session…</option>`
                 : '<option value="" selected disabled data-i18n="ws-settings-select-session">Session…</option><option value="__new__" data-i18n="ws-settings-new-session-option">+ New session…</option>';
 
         const wsSelectLabel = wsParam !== null ? "Switch workspace" : "Select workspace";
@@ -621,7 +620,7 @@ export default class Documents {
             + "</div>"
             + `<span aria-hidden="true" data-scope-sep data-scope-session-sep${showSessionSegment ? "" : " hidden"}>›</span>`
             + `<div data-scope-segment="session" data-scope-active="${sessSegmentActive ? "true" : "false"}"${showSessionSegment ? "" : " hidden"}>`
-            + `<a href="${escapeHtml(sessionHref)}" data-scope-link="session" data-bind="href:scope-session-href"${sessCurrent}${sessParam !== null ? "" : " hidden"} title="Session scope"><span data-text="scope-session-label">${sessParam !== null ? `#${escapeHtml(sessParam)}` : ""}</span></a>`
+            + `<a href="${escapeHtml(sessionHref)}" data-scope-link="session" data-bind="href:scope-session-href"${sessCurrent}${sessParam !== null ? "" : " hidden"} title="Session scope"><span data-text="scope-session-label">${sessParam !== null ? escapeHtml(sessParam) : ""}</span></a>`
             + `<select data-scope-session-select aria-label="${sessSelectLabel}" data-bind="aria-label:scope-session-select-label">${sessOptions}</select>`
             + "</div>"
             + "</nav>";

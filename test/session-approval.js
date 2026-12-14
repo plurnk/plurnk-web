@@ -37,10 +37,12 @@ export default async function verifySessionApproval({ t, withDaemon: startDaemon
     await t.test("{§web-session-approval} session accept mode settles proposals on the daemon without a review interrupt", { timeout: 60_000 }, () => inputPage(startDaemon, async ({ page, model, checkBrowser }) => {
         page.setDefaultTimeout(10_000);
         const requests = requestsFrom(page);
+        const composeBtn = page.locator('button[form="session-compose"]');
         const sendBtn = page.getByRole("button", { name: "Send", exact: true });
         await page.getByRole("textbox", { name: "Message", exact: true }).focus();
         assert.equal(await page.locator("#session-status").getAttribute("data-approval-mode"), "accept");
-        assert.match(await sendBtn.evaluate((element) => getComputedStyle(element, "::before").content), /🔥/u);
+        assert.equal(await composeBtn.getAttribute("aria-label"), "Switch to review proposals");
+        assert.match(await composeBtn.evaluate((element) => getComputedStyle(element, "::before").content), /🔥/u);
         await page.getByRole("textbox", { name: "Message", exact: true }).fill("Lifecycle fixture: approval-automatic.");
         await sendBtn.click();
         await page.getByText("Completed approval-automatic.", { exact: true }).waitFor();
@@ -55,9 +57,11 @@ export default async function verifySessionApproval({ t, withDaemon: startDaemon
     await t.test("{§web-session-approval} {§web-session-input} leading ? narrows a single loop to manual review even when session mode is accept", { timeout: 60_000 }, () => inputPage(startDaemon, async ({ page, model, checkBrowser }) => {
         page.setDefaultTimeout(10_000);
         const requests = requestsFrom(page);
+        const composeBtn = page.locator('button[form="session-compose"]');
         const sendBtn = page.getByRole("button", { name: "Send", exact: true });
         assert.equal(await page.locator("#session-status").getAttribute("data-approval-mode"), "accept");
-        assert.match(await sendBtn.evaluate((element) => getComputedStyle(element, "::before").content), /🔥/u);
+        assert.equal(await composeBtn.getAttribute("aria-label"), "Switch to review proposals");
+        assert.match(await composeBtn.evaluate((element) => getComputedStyle(element, "::before").content), /🔥/u);
         await page.getByRole("textbox", { name: "Message", exact: true }).fill("? Lifecycle fixture: approval-automatic.");
         await sendBtn.click();
         await interrupted(page);

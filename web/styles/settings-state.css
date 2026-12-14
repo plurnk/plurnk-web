@@ -612,6 +612,17 @@
         margin-block: var(--otm-spacing) calc(var(--otm-spacing) * 0.5);
     }
 
+    #workspace-settings [data-settings-panel] > [data-section-header]:first-child,
+    #workspace-settings [data-workspace-sessions-section] > [data-section-header]:first-child {
+        margin-block-start: 0;
+    }
+
+    #workspace-settings [data-active-workspace-card] {
+        margin-block-start: calc(var(--otm-spacing) * 1.25);
+        padding-block-start: var(--otm-spacing);
+        border-block-start: var(--otm-border-width) solid var(--otm-muted-border-color);
+    }
+
     #workspace-settings [data-section-header] > :where(h3) {
         margin: 0;
     }
@@ -638,6 +649,32 @@
         line-height: 1.45;
         white-space: pre-wrap;
         overflow-wrap: anywhere;
+    }
+
+    #workspace-settings details[data-persona-output-schema-disclosure] {
+        margin: 0;
+        padding: calc(var(--otm-spacing) * 0.45) calc(var(--otm-spacing) * 0.65);
+        border: var(--otm-border-width) solid var(--otm-muted-border-color);
+        border-radius: var(--otm-border-radius);
+        background-color: var(--otm-card-background-color);
+    }
+
+    #workspace-settings details[data-persona-output-schema-disclosure] > :where(summary) {
+        margin-block-end: 0;
+        font-size: 0.9rem;
+    }
+
+    #workspace-settings details[data-persona-output-schema-disclosure]:not([open]) > :where(summary) {
+        border-block-end: 0;
+    }
+
+    #workspace-settings details[data-persona-output-schema-disclosure][open] > :where(summary) {
+        margin-block-end: calc(var(--otm-spacing) * 0.55);
+    }
+
+    #workspace-settings details[data-persona-output-schema-disclosure] textarea {
+        font-family: var(--otm-font-family-monospace);
+        font-size: 0.85rem;
     }
 
     #workspace-settings [data-models-more-hint]:not(:empty)::before {
@@ -890,10 +927,7 @@
     #workspace-settings [data-provider-key-item][data-key-editing="false"] [data-provider-key-form],
     #workspace-settings [data-provider-key-item][data-key-editing="true"] [data-provider-key-actions],
     #workspace-settings [data-provider-key-item][data-key-editable="false"] [data-provider-key-actions],
-    #workspace-settings [data-provider-key-item][data-key-settable="false"] [data-provider-key-set],
-    #workspace-settings [data-provider-key-item][data-key-overridable="false"] [data-provider-key-override],
-    #workspace-settings [data-provider-key-item][data-key-editable-here="false"] [data-provider-key-edit],
-    #workspace-settings [data-provider-key-item][data-key-resettable="false"] [data-provider-key-reset],
+    #workspace-settings [data-provider-key-item][data-key-clearable="false"] [data-provider-key-clear],
     #workspace-settings [data-settings-panel="personas"][data-panel-scope="session"] > details[data-family-disclosure="personas"],
     #workspace-settings [data-settings-panel="personas"][data-panel-scope="session"] :is([data-family-edit], [data-family-enable], [data-family-retry], [data-family-disable], [data-family-remove]),
     #workspace-settings [data-family-count="0"] > [data-family-rows],
@@ -905,6 +939,7 @@
     #workspace-settings li[data-family-state="disabled"] [data-family-disable],
     #workspace-settings li[data-family-editable="false"] [data-family-edit],
     #workspace-settings li[data-family-has-body="false"] [data-family-body-fact],
+    #workspace-settings li[data-family-has-schema="false"] [data-family-schema-fact],
     #workspace-settings li[data-family-removable="false"] [data-family-remove],
     #workspace-settings li[data-family-auth="false"] [data-family-authorize],
     #workspace-settings li[data-family-secrets-capable="false"] [data-family-secrets],
@@ -1049,9 +1084,9 @@
         display: none;
     }
 
-    /* {§web-workspace-settings} Service storage usage summary and reclaim card. */
+    /* {§web-workspace-settings} Quiet read-only service storage usage summary card. */
     #workspace-settings [data-service-storage] {
-        margin-block: 0 var(--otm-spacing);
+        margin-block: var(--otm-spacing) 0;
         padding: calc(var(--otm-spacing) * 0.65) calc(var(--otm-spacing) * 0.85);
         border: var(--otm-border-width) solid var(--otm-muted-border-color);
         border-radius: var(--otm-border-radius);
@@ -1069,18 +1104,6 @@
     #workspace-settings [data-service-storage-header] > :where(h3) {
         margin: 0;
         font-size: 0.95rem;
-    }
-
-    #workspace-settings [data-storage-reclaim] {
-        flex: 0 0 auto;
-        inline-size: auto;
-        min-block-size: 2rem;
-        margin: 0 0 0 auto;
-        padding: 0.2rem 0.65rem;
-        font-size: 0.8125rem;
-        font-weight: 500;
-        line-height: 1.35;
-        white-space: nowrap;
     }
 
     #workspace-settings [data-service-storage-usage] {
@@ -1102,7 +1125,7 @@
 
     /* {§web-workspace-settings} Consistent database and workspace digest export cards. */
     #workspace-settings [data-service-export] {
-        margin-block: 0 var(--otm-spacing);
+        margin-block: var(--otm-spacing) 0;
         padding: calc(var(--otm-spacing) * 0.65) calc(var(--otm-spacing) * 0.85);
         border: var(--otm-border-width) solid var(--otm-muted-border-color);
         border-radius: var(--otm-border-radius);

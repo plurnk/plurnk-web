@@ -161,12 +161,18 @@ test("{§web-workspace-settings} Service tab, storage quota, workspace delete, m
                         await headerStorageBadge.waitFor({ state: "visible" });
                         assert.equal(await headerStorageBadge.getAttribute("data-badge"), "warn");
                         assert.equal(await headerStorageBadge.getAttribute("href"), "/settings/service");
-
-                        await storageCard.locator("[data-storage-reclaim]").click();
-                        await page.waitForFunction(() =>
-                            document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null
-                            && /Reclaimed|No reclaimable free space/u.test(document.querySelector('#workspace-settings [data-text="ws-settings-message"]')?.textContent ?? ""),
-                        );
+                        assert.equal(await storageCard.locator("[data-storage-reclaim]").count(), 0);
+                        const svcOrderOk = await svcPanel.evaluate((panel) => {
+                            const wsRows = panel.querySelector("[data-workspaces-rows]");
+                            const storage = panel.querySelector("[data-service-storage]");
+                            const exp = panel.querySelector("[data-service-export]");
+                            return Boolean(
+                                wsRows && storage && exp
+                                && (wsRows.compareDocumentPosition(storage) & Node.DOCUMENT_POSITION_FOLLOWING)
+                                && (storage.compareDocumentPosition(exp) & Node.DOCUMENT_POSITION_FOLLOWING),
+                            );
+                        });
+                        assert.equal(svcOrderOk, true, "Service panel orders Workspaces -> Storage -> Export");
 
                         const serviceExportCard = svcPanel.locator("[data-service-export]");
                         await serviceExportCard.waitFor({ state: "visible" });
@@ -287,11 +293,8 @@ test("{§web-workspace-settings} Service tab, storage quota, workspace delete, m
                         const envDisclosure = envSection.locator('details[data-family-disclosure="env"]');
                         await envDisclosure.locator("> summary").click();
                         assert.equal(await envDisclosure.locator('input[name="secret"]').count(), 0);
-                        await envDisclosure.locator("[data-family-discover-form]").getByRole("button", { name: "Discover", exact: true }).click();
-                        await envDisclosure.locator("[data-candidate-rows] li").first().waitFor({ state: "visible" });
-                        const firstCandidateAlias = await envDisclosure.locator("[data-candidate-rows] li [data-text='candidate-alias']").first().textContent();
-                        await envDisclosure.locator("[data-candidate-rows] li").first().getByRole("button", { name: "Add", exact: true }).click();
-                        assert.equal(await envDisclosure.locator('[data-env-set-form] input[name="alias"]').inputValue(), firstCandidateAlias?.trim());
+                        assert.equal(await envDisclosure.locator("[data-family-discover-form]").count(), 0);
+                        assert.equal(await envDisclosure.locator("form[data-env-set-form]").isVisible(), true);
 
                         await page.locator('header [data-scope-link="service"]').click();
                         await page.waitForURL((url) => new URL(url).pathname === "/settings/env" && new URL(url).search === "");
@@ -341,7 +344,7 @@ test("{§web-workspace-settings} Service tab, storage quota, workspace delete, m
                         const sessStateSelect = wsPanel.locator('[data-collection-filter-form] select[name="state"]');
                         await sessStateSelect.selectOption("archived");
                         await page.waitForFunction(() => document.querySelectorAll("#workspace-settings [data-sessions-rows] > li").length === 1);
-                        assert.match(await wsPanel.locator("[data-sessions-rows] > li").first().textContent() ?? "", /#old-sess/u);
+                        assert.match(await wsPanel.locator("[data-sessions-rows] > li").first().textContent() ?? "", /\bold-sess\b/u);
                         await wsPanel.locator("[data-sessions-rows] > li").first().getByRole("button", { name: "Unarchive", exact: true }).click();
                         await page.waitForFunction(() => document.querySelectorAll("#workspace-settings [data-sessions-rows] > li").length === 0);
                         await sessStateSelect.selectOption("active");

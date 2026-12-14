@@ -208,7 +208,7 @@ export function renderScopeBarDom(hostEl, scopeBar, {
         ...(sessParam !== null
             ? {
                 "scope-session-href": projected.sessionHref,
-                "scope-session-label": `#${sessParam}`,
+                "scope-session-label": sessParam,
             }
             : {}),
         "scope-session-select-label": projected.sessParam !== null ? "Switch session" : "Select session",

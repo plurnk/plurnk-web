@@ -316,7 +316,7 @@ export default async function verifyWorkspaceTabs({ t, withDaemon }) {
             assert.equal(await tabs.locator('a[data-tab-session="chord-session"]').getAttribute("aria-current"), "true");
             assert.equal(await tabs.locator('a[data-tab-session="chord-session"] [data-tab-label]').textContent(), "Chord title");
 
-            // Clicking inline × on the active chord-session tab archives it cleanly, switches back to the neighboring tab, and surfaces #chord-session in Workspace Sessions directory under Archived state filter!
+            // Clicking inline × on the active chord-session tab archives it cleanly, switches back to the neighboring tab, and surfaces chord-session in Workspace Sessions directory under Archived state filter!
             await tabs.locator('button[data-tab-archive="chord-session"]').click();
             await page.waitForFunction(() => document.querySelector('#workspace-tabs a[data-tab-session="chord-session"]') === null);
             await waitConnectedSession(page, "branch");
@@ -327,7 +327,7 @@ export default async function verifyWorkspaceTabs({ t, withDaemon }) {
             await page.locator('#workspace-settings [data-sessions-rows] > li').first().waitFor({ state: "visible" });
             await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null);
             await page.locator('#workspace-settings [data-settings-panel="workspaces"] [data-collection-filter-form] select[name="state"]').selectOption("archived");
-            const archivedRow = page.locator('#workspace-settings [data-sessions-rows] > li', { hasText: "#chord-session" });
+            const archivedRow = page.locator('#workspace-settings [data-sessions-rows] > li', { hasText: "chord-session" });
             await archivedRow.waitFor({ state: "visible" });
             assert.equal(await archivedRow.getByRole("button", { name: "Unarchive", exact: true }).isVisible(), true);
             checkBrowser();
@@ -363,7 +363,7 @@ export default async function verifyWorkspaceTabs({ t, withDaemon }) {
             await mobilePage.locator('header [data-scope-link="workspace"]').click();
             await mobilePage.waitForURL((url) => new URL(url).pathname === "/settings/workspaces");
             await mobilePage.locator("#workspace-settings [data-sessions-rows] > li").first().waitFor({ state: "visible" });
-            await mobilePage.locator('#workspace-settings [data-sessions-rows] a[data-session-link]', { hasText: "#user" }).click();
+            await mobilePage.locator('#workspace-settings [data-sessions-rows] a[data-session-link]', { hasText: "user" }).click();
             await waitConnectedSession(mobilePage, "user");
             assert.equal(await mobileSessionSelect.inputValue(), "user");
             checkMobile();

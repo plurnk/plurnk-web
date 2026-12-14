@@ -59,6 +59,9 @@ async function startCapabilityFixture(t, options = {}) {
             return { result: { sessions: options.sessions ?? [] } };
         }
 
+        if (msg.method === "providers/list") {
+            return { result: { providers: [] } };
+        }
         if (msg.method !== "_plurnk/action") return { result: {} };
         const actionParams = typeof paramsRec.params === "object" && paramsRec.params !== null ? paramsRec.params : {};
         const wsId = typeof paramsRec.workspaceId === "number"
@@ -345,6 +348,7 @@ test("{§web-workspace-files} {§web-arrival} {§web-configuration} {§web-diagr
             filesByWorkspace: {
                 1: {
                     "notes.md": { content: "# Notes\n\nLine 1.\nLine 2.\n", mimetype: "text/markdown", editable: true, writable: true, hash: "rw-1" },
+                    "src/index.js": { content: "export const answer = 42;\n", mimetype: "text/javascript", editable: true, writable: true, hash: "rw-js-1" },
                 },
                 2: {
                     "README.md": {
@@ -417,18 +421,67 @@ test("{§web-workspace-files} {§web-arrival} {§web-configuration} {§web-diagr
         assert.equal(switcherValues.includes("__new__"), false, "Files-only switcher omits + New workspace…");
         assert.deepEqual(switcherValues.filter(Boolean), ["docs-rw", "docs-ro"]);
 
-        // 3. Open notes.md on RW workspace and verify lazy CodeMirror 6 mount + ephemeral actor attribution in clean update + conflict banner without HTML injection.
+        // 3. Open notes.md on RW workspace: verify read-first default (0 KB CodeMirror/Yjs), mode buttons ([edit] / [read] / [split]) across desktop & mobile, dark-mode cursor contrast, and safe actor attribution.
         /** @type {string[]} */
-        const rwAssetUrls = [];
-        const onRwRequest = (/** @type {import("playwright").Request} */ req) => { rwAssetUrls.push(req.url()); };
-        page.on("request", onRwRequest);
+        const rwReadUrls = [];
+        const onRwReadReq = (/** @type {import("playwright").Request} */ req) => { rwReadUrls.push(req.url()); };
+        page.on("request", onRwReadReq);
         await page.locator('button[data-file-open="notes.md"]').click();
+        await page.locator("article[data-file-preview] h1").waitFor({ state: "visible" });
+        page.off("request", onRwReadReq);
+        assert.equal(rwReadUrls.some((u) => u.includes("live-collab-editor")), false, "Default read mode loads 0 KB of CodeMirror/Yjs");
+        assert.equal(await page.locator("[data-file-editor-surface]").getAttribute("data-editor-mode"), "read");
+        assert.equal(await page.locator("[data-file-editor]").isVisible(), false);
+        assert.equal(await page.locator('button[data-editor-mode-btn="edit"]').isVisible(), true);
+        assert.equal(await page.locator('button[data-editor-mode-btn="read"]').isVisible(), false);
+        assert.equal(await page.locator('button[data-editor-mode-btn="split"]').isVisible(), false);
+
+        /** @type {string[]} */
+        const rwEditUrls = [];
+        const onRwEditReq = (/** @type {import("playwright").Request} */ req) => { rwEditUrls.push(req.url()); };
+        page.on("request", onRwEditReq);
+        await page.locator('button[data-editor-mode-btn="edit"]').click();
         const editor = page.locator('[data-file-editor] [role="textbox"]');
         await editor.waitFor({ state: "visible" });
-        page.off("request", onRwRequest);
-        assert.equal(rwAssetUrls.some((u) => u.includes("live-collab-editor")), true, "files:write lazy-loads live-collab-editor chunk on demand");
+        page.off("request", onRwEditReq);
+        assert.equal(rwEditUrls.some((u) => u.includes("live-collab-editor")), true, "Switching to edit mode lazy-loads live-collab-editor chunk");
+        assert.equal(await page.locator("[data-file-editor-surface]").getAttribute("data-editor-mode"), "edit");
+        assert.equal(await page.locator('button[data-editor-mode-btn="edit"]').isVisible(), false);
+        assert.equal(await page.locator('button[data-editor-mode-btn="read"]').isVisible(), true);
+        assert.equal(await page.locator('button[data-editor-mode-btn="split"]').isVisible(), true);
         assert.equal(await page.locator("button[data-file-save]").isVisible(), true);
         assert.equal(await page.locator("button[data-file-revert]").isVisible(), true);
+
+        // Dark-mode synthetic CodeMirror cursor uses theme foreground token rather than @codemirror/view default black.
+        await page.emulateMedia({ colorScheme: "dark" });
+        await editor.click();
+        const darkCursorColor = await page.evaluate(() => {
+            const cursor = document.querySelector("[data-file-editor] .cm-cursor");
+            return {
+                cursorBorder: cursor ? getComputedStyle(cursor).borderLeftColor : null,
+                themeColor: getComputedStyle(document.body).color,
+            };
+        });
+        assert.notEqual(darkCursorColor.cursorBorder, "rgb(0, 0, 0)", "Dark-mode CodeMirror cursor is never black");
+        if (darkCursorColor.cursorBorder !== null) {
+            assert.equal(darkCursorColor.cursorBorder, darkCursorColor.themeColor);
+        }
+        await page.emulateMedia({ colorScheme: "light" });
+
+        // Desktop Split mode shows [read] and [edit]; narrow (< 52rem) viewport hides [split] and collapses to single-column edit with [read] only.
+        await page.locator('button[data-editor-mode-btn="split"]').click();
+        assert.equal(await page.locator("[data-file-editor-surface]").getAttribute("data-editor-mode"), "split");
+        assert.equal(await page.locator("article[data-file-preview]").isVisible(), true);
+        assert.equal(await page.locator('button[data-editor-mode-btn="read"]').isVisible(), true);
+        assert.equal(await page.locator('button[data-editor-mode-btn="edit"]').isVisible(), true);
+        assert.equal(await page.locator('button[data-editor-mode-btn="split"]').isVisible(), false);
+
+        await page.setViewportSize({ width: 375, height: 700 });
+        await page.waitForFunction(() => document.querySelector("[data-file-editor-surface]")?.getAttribute("data-editor-mode") === "edit");
+        assert.equal(await page.locator('button[data-editor-mode-btn="split"]').isVisible(), false);
+        assert.equal(await page.locator('button[data-editor-mode-btn="read"]').isVisible(), true);
+        assert.equal(await page.locator('button[data-editor-mode-btn="edit"]').isVisible(), false);
+        await page.setViewportSize({ width: 1280, height: 800 });
 
         const xssActor = "Alice <img src=x onerror=alert(1)>";
         fx.setFile(1, "notes.md", {
@@ -459,9 +512,24 @@ test("{§web-workspace-files} {§web-arrival} {§web-configuration} {§web-diagr
         assert.match(bannerText, /Conflict with Bob <b>Admin<\/b>'s edit/u);
         assert.equal(await conflictBanner.locator("b").count(), 0, "Actor text never injects HTML into conflict banner");
 
-        // Discard changes so switching workspace proceeds cleanly.
+        // Discard changes, switch back to Read mode, and verify non-Markdown code file mode controls on desktop ([edit] in Read, [read] only in Edit).
         await conflictBanner.locator('button[data-conflict-action="load-latest"]').click();
         await conflictBanner.waitFor({ state: "hidden" });
+        await page.locator('button[data-editor-mode-btn="read"]').click();
+        assert.equal(await page.locator("[data-file-editor-surface]").getAttribute("data-editor-mode"), "read");
+        assert.match(await page.locator("article[data-file-preview]").textContent() ?? "", /Line 2 Bob edit/u);
+        await page.locator("button[data-file-back]").click();
+        await page.locator('details[data-files-dir][data-dir-path="src"] > summary').click();
+        await page.locator('button[data-file-open="src/index.js"]').click();
+        await page.locator('article[data-file-preview] pre[data-file-code-preview] code[data-code-lang="js"]').waitFor({ state: "visible" });
+        assert.equal(await page.locator("article[data-file-preview] code").textContent(), "export const answer = 42;", "Read-mode code preview strips POSIX trailing newline without extra blank line");
+        assert.equal(await page.locator('button[data-editor-mode-btn="edit"]').isVisible(), true);
+        assert.equal(await page.locator('button[data-editor-mode-btn="split"]').isVisible(), false);
+        await page.locator('button[data-editor-mode-btn="edit"]').click();
+        await editor.waitFor({ state: "visible" });
+        assert.equal(await page.locator('button[data-editor-mode-btn="read"]').isVisible(), true);
+        assert.equal(await page.locator('button[data-editor-mode-btn="split"]').isVisible(), false, "Non-Markdown code files omit [split] on desktop");
+        assert.equal(await page.locator('button[data-editor-mode-btn="edit"]').isVisible(), false);
 
         // 4. Switch to RO workspace docs-ro via workspace switcher.
         await page.locator("header select[data-header-workspace-select]").selectOption("docs-ro");
@@ -620,6 +688,7 @@ test("{§web-workspace-files} {§web-arrival} {§web-configuration} {§web-diagr
         });
         await page.goto(`${writeRefusedFx.base}/~/docs-rw`);
         await page.locator('button[data-file-open="notes.md"]').click();
+        await page.locator('button[data-editor-mode-btn="edit"]').click();
         await replaceFileEditorText(page, "updated\n");
         await page.locator("button[data-file-save]").click();
         await page.waitForFunction(() => (document.querySelector('[data-text="ws-settings-message"]')?.textContent ?? "").includes("files:write:1"));
@@ -824,5 +893,308 @@ test("{§web-workspace-files} {§web-arrival} {§web-configuration} {§web-diagr
             await page.locator('[data-schedule-receipt] [data-text="receipt-summary"]').textContent(),
             "Macro execution refused. — lock held by worker-2 Wait for active macro lock to clear.",
         );
+    });
+
+    await t.test("{§web-workspace-settings} {§web-workspace-tabs} Workspace Sessions ordering, unprefixed session names, Providers readyCount=0 auto-open and Set/Change/Clear, Environment without discovery, scope-owned Edit guard, and Persona outputSchema", async (t) => {
+        /** @type {Array<{ alias: string, origin: string, state: string, definition: Record<string, unknown>, detail?: Record<string, unknown> }>} */
+        let personasStore = [
+            {
+                alias: "inherited-persona",
+                origin: "service",
+                state: "active",
+                definition: { description: "Service persona", body: "Service instructions." },
+            },
+        ];
+        let openrouterStored = false;
+        let providersReadyZero = true;
+        /** @type {Array<{ kind: string, params: Record<string, unknown> }>} */
+        const mutations = [];
+
+        const fx = await startCapabilityFixture(t, {
+            policy: {
+                projectRoot: "unrestricted",
+                families: ["members", "env", "mcp", "skills", "personas", "schedule"],
+                familyScopes: {
+                    members: ["workspace"],
+                    env: ["service", "workspace", "session"],
+                    mcp: ["service", "workspace"],
+                    skills: ["service", "workspace"],
+                    personas: ["service", "workspace"],
+                    schedule: ["workspace"],
+                },
+            },
+            workspaces: [
+                { id: 7, name: "ux-ws", projectRoot: null, projectLabel: null, archivedAt: null },
+            ],
+            sessions: [
+                { id: 1, sessionId: "7#session1", name: "session1", origin: "model", workspaceId: 7, workspaceName: "ux-ws", kind: "root", lifecycle: "idle", archivedAt: null },
+            ],
+            onFileAction(kind, _wsId, params) {
+                if (kind === "models.providers") {
+                    if (providersReadyZero) {
+                        return {
+                            result: {
+                                providers: [
+                                    {
+                                        provider: "openrouter",
+                                        providerName: "OpenRouter",
+                                        ready: false,
+                                        readiness: { ready: false, causes: [{ alternatives: [["OPENROUTER_API_KEY"]] }] },
+                                        credentialKeys: [
+                                            { key: "OPENROUTER_API_KEY", secret: true, configured: false, editable: true },
+                                        ],
+                                    },
+                                ],
+                            },
+                        };
+                    }
+                    return {
+                        result: {
+                            providers: [
+                                {
+                                    provider: "anthropic",
+                                    providerName: "Anthropic",
+                                    ready: true,
+                                    readiness: { ready: true },
+                                    credentialKeys: [
+                                        { key: "ANTHROPIC_API_KEY", secret: true, configured: true, origin: "host", editable: true },
+                                    ],
+                                },
+                                {
+                                    provider: "openrouter",
+                                    providerName: "OpenRouter",
+                                    ready: openrouterStored,
+                                    readiness: openrouterStored
+                                        ? { ready: true }
+                                        : { ready: false, causes: [{ alternatives: [["OPENROUTER_API_KEY"]] }] },
+                                    credentialKeys: [
+                                        {
+                                            key: "OPENROUTER_API_KEY",
+                                            secret: true,
+                                            configured: openrouterStored,
+                                            ...(openrouterStored ? { origin: "service" } : {}),
+                                            editable: true,
+                                        },
+                                    ],
+                                },
+                            ],
+                        },
+                    };
+                }
+                if (kind === "models.list") {
+                    return { result: { items: [], total: 0, offset: 0, providers: ["anthropic", "openrouter"] } };
+                }
+                if (kind === "service.config.list" || kind === "workspace.config.list") {
+                    return { result: { entries: [] } };
+                }
+                if (kind === "service.config.set") {
+                    mutations.push({ kind, params });
+                    if (params.key === "OPENROUTER_API_KEY") {
+                        openrouterStored = true;
+                        providersReadyZero = false;
+                    }
+                    return { result: {} };
+                }
+                if (kind === "service.config.unset") {
+                    mutations.push({ kind, params });
+                    if (params.key === "OPENROUTER_API_KEY") {
+                        openrouterStored = false;
+                    }
+                    return { result: {} };
+                }
+                if (kind === "workspace.env.list") {
+                    return { result: { definitions: [], total: 0, offset: 0, limit: 50 } };
+                }
+                if (kind === "workspace.skills.list") {
+                    return {
+                        result: {
+                            definitions: [
+                                {
+                                    alias: "plurnk",
+                                    origin: "host",
+                                    state: "active",
+                                    definition: { description: "Built-in Plurnk skill" },
+                                },
+                                {
+                                    alias: "svc-skill",
+                                    origin: "service",
+                                    state: "active",
+                                    definition: { source: "https://example.invalid/svc-skill.git" },
+                                },
+                                {
+                                    alias: "ws-skill",
+                                    origin: "workspace",
+                                    state: "active",
+                                    definition: { source: "https://example.invalid/ws-skill.git" },
+                                },
+                            ],
+                            total: 3,
+                            offset: 0,
+                            limit: 10,
+                        },
+                    };
+                }
+                if (kind === "workspace.personas.list") {
+                    return {
+                        result: {
+                            definitions: personasStore,
+                            total: personasStore.length,
+                            offset: 0,
+                            limit: 10,
+                        },
+                    };
+                }
+                if (kind === "workspace.personas.replace") {
+                    mutations.push({ kind, params });
+                    const alias = String(params.alias ?? "");
+                    personasStore = [
+                        ...personasStore.filter((item) => !(item.alias === alias && item.origin === "workspace")),
+                        {
+                            alias,
+                            origin: "workspace",
+                            state: "active",
+                            definition: {
+                                ...(typeof params.description === "string" ? { description: params.description } : {}),
+                                ...(typeof params.body === "string" ? { body: params.body } : {}),
+                                ...(params.outputSchema !== undefined ? { outputSchema: params.outputSchema } : {}),
+                            },
+                        },
+                    ];
+                    return { result: { status: 201 } };
+                }
+                return undefined;
+            },
+        });
+
+        const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+        t.after(async () => { await context.close(); });
+        const checkBrowser = browserDiagnostics(context);
+        const page = await context.newPage();
+
+        // 1. Workspace panel orders Sessions above Current workspace card and renders session names without '#'.
+        await page.goto(`${fx.base}/settings/workspaces?workspace=ux-ws`);
+        await page.locator('#workspace-settings [data-sessions-rows] > li').first().waitFor({ state: "visible" });
+        const wsOrdering = await page.evaluate(() => {
+            const sessions = document.querySelector("#workspace-settings [data-sessions-rows]");
+            const wsCard = document.querySelector("#workspace-settings [data-active-workspace-card]");
+            return Boolean(sessions && wsCard && (sessions.compareDocumentPosition(wsCard) & Node.DOCUMENT_POSITION_FOLLOWING));
+        });
+        assert.equal(wsOrdering, true, "Workspace panel places Sessions above Current workspace Rename/Export/Archive card");
+        assert.equal(await page.locator('#workspace-settings [data-sessions-rows] a[data-session-link]').first().textContent(), "session1");
+        assert.equal(await page.locator('#workspace-settings [data-sessions-rows] a[data-session-link]').first().getAttribute("href"), "/~/ux-ws#session1");
+
+        // 2. Service › Models auto-opens Providers & API keys when readyCount === 0, respects manual toggle, and simplifies actions to Set/Change + Clear.
+        await page.goto(`${fx.base}/settings/models`);
+        const providersDisc = page.locator("details[data-providers-disclosure]");
+        await providersDisc.waitFor({ state: "visible" });
+        await page.waitForFunction(() => document.querySelector('[data-text="providers-ready-summary"]')?.textContent === "(0 ready)");
+        assert.equal(await providersDisc.evaluate((el) => /** @type {HTMLDetailsElement} */ (el).open), true, "Providers disclosure auto-opens when 0 providers are ready");
+        assert.equal(await providersDisc.locator("[data-provider-key-override], [data-provider-key-edit], [data-provider-key-reset]").count(), 0);
+
+        await providersDisc.locator("input[data-providers-show-unconfigured]").check();
+        const openrouterRow = providersDisc.locator('li[data-provider-id="openrouter"]');
+        await openrouterRow.waitFor({ state: "visible" });
+        await openrouterRow.locator("details[data-entity-disclosure] > summary").click();
+        assert.equal(await openrouterRow.locator("[data-provider-key-set]").textContent(), "Set");
+        assert.equal(await openrouterRow.locator("[data-provider-key-clear]").isVisible(), false);
+        await openrouterRow.locator("[data-provider-key-set]").click();
+        await openrouterRow.locator("input[data-provider-key-input]").fill("sk-or-unit-key");
+        await openrouterRow.locator('form[data-provider-key-form] button[type="submit"]').click();
+        await page.waitForFunction(() => (document.querySelector('[data-text="ws-settings-message"]')?.textContent ?? "").includes("Saved OPENROUTER_API_KEY"));
+
+        const anthropicRow = providersDisc.locator('li[data-provider-id="anthropic"]');
+        await anthropicRow.waitFor({ state: "visible" });
+        await anthropicRow.locator("details[data-entity-disclosure] > summary").click();
+        assert.equal(await anthropicRow.locator('[data-text="provider-key-source"]').textContent(), "Set in host environment");
+        assert.equal(await anthropicRow.locator("[data-provider-key-set]").textContent(), "Change");
+        assert.equal(await anthropicRow.locator("[data-provider-key-clear]").isVisible(), false, "Host-inherited key omits Clear");
+
+        if (!(await openrouterRow.locator("details[data-entity-disclosure]").evaluate((el) => /** @type {HTMLDetailsElement} */ (el).open))) {
+            await openrouterRow.locator("details[data-entity-disclosure] > summary").click();
+        }
+        assert.equal(await openrouterRow.locator("[data-provider-key-set]").textContent(), "Change");
+        assert.equal(await openrouterRow.locator("[data-provider-key-clear]").isVisible(), true);
+        await openrouterRow.locator("[data-provider-key-clear]").click();
+        await page.waitForFunction(() => (document.querySelector('[data-text="ws-settings-message"]')?.textContent ?? "").includes("Cleared OPENROUTER_API_KEY"));
+
+        // Manual close of Providers disclosure is respected across subsequent refreshes even when readyCount === 0.
+        providersReadyZero = true;
+        await providersDisc.locator("> summary").click();
+        assert.equal(await providersDisc.evaluate((el) => /** @type {HTMLDetailsElement} */ (el).open), false);
+        const aliasDisc = page.locator('details[data-family-disclosure="model-alias"]');
+        await aliasDisc.locator("> summary").click();
+        await aliasDisc.locator('input[name="alias"]').fill("fast");
+        await aliasDisc.locator('input[name="route"]').fill("anthropic/claude-sonnet-4-6");
+        await aliasDisc.locator('input[name="route"]').press("Escape");
+        await aliasDisc.locator('form[data-model-alias-save-form] button[type="submit"]').click();
+        await page.waitForFunction(() => document.querySelector('[data-text="providers-ready-summary"]')?.textContent === "(0 ready)");
+        assert.equal(await providersDisc.evaluate((el) => /** @type {HTMLDetailsElement} */ (el).open), false);
+
+        // 3. Environment panel omits Discover declared variables RPC form while preserving + Set variable.
+        await page.goto(`${fx.base}/settings/env?workspace=ux-ws`);
+        await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null);
+        const envDisc = page.locator('#workspace-settings [data-settings-panel="env"] details[data-family-disclosure="env"]');
+        await envDisc.waitFor({ state: "visible" });
+        assert.equal(await page.locator('#workspace-settings [data-settings-panel="env"] [data-family-discover-form]').count(), 0);
+        await envDisc.locator("> summary").click();
+        assert.equal(await envDisc.locator("form[data-env-set-form]").isVisible(), true);
+
+        // 4. Skills panel shows Edit ONLY on scope-owned rows (origin === scope), withholding Edit on built-in plurnk and inherited rows.
+        await page.goto(`${fx.base}/settings/skills?workspace=ux-ws`);
+        await page.locator('#workspace-settings [data-settings-panel="skills"] li[data-family-alias="plurnk"]').waitFor({ state: "visible" });
+        for (const [alias, expectedEditable] of /** @type {const} */ ([["plurnk", false], ["svc-skill", false], ["ws-skill", true]])) {
+            const skillRow = page.locator(`#workspace-settings [data-settings-panel="skills"] li[data-family-alias="${alias}"]`);
+            await skillRow.locator("details[data-entity-disclosure] > summary").click();
+            assert.equal(await skillRow.locator("button[data-family-edit]").isVisible(), expectedEditable, `skill ${alias} edit visibility`);
+        }
+
+        // 5. Personas panel validates optional Output schema JSON Schema object, saves it, renders it in details, and pre-fills formatted JSON on Edit.
+        await page.goto(`${fx.base}/settings/personas?workspace=ux-ws`);
+        const personasPanel = page.locator('#workspace-settings [data-settings-panel="personas"]');
+        await personasPanel.locator('li[data-family-alias="inherited-persona"]').waitFor({ state: "visible" });
+        await personasPanel.locator('li[data-family-alias="inherited-persona"] details[data-entity-disclosure] > summary').click();
+        assert.equal(await personasPanel.locator('li[data-family-alias="inherited-persona"] button[data-family-edit]').isVisible(), false, "Inherited service persona withholds Edit at workspace scope");
+
+        const personaDisc = personasPanel.locator('details[data-family-disclosure="personas"]');
+        await personaDisc.locator("> summary").click();
+        await personaDisc.locator('input[name="alias"]').fill("structured-bot");
+        await personaDisc.locator('input[name="description"]').fill("Returns structured JSON");
+        await personaDisc.locator('textarea[name="body"]').fill("Reply strictly conforming to schema.");
+        const schemaDisc = personaDisc.locator("details[data-persona-output-schema-disclosure]");
+        await schemaDisc.locator("> summary").click();
+        const schemaField = schemaDisc.locator('textarea[name="outputSchema"]');
+
+        const beforeSaveCount = mutations.filter((m) => m.kind === "workspace.personas.replace").length;
+        await schemaField.fill("{bad json");
+        await personaDisc.getByRole("button", { name: "Save persona", exact: true }).click();
+        assert.match(await page.locator('[data-text="ws-settings-message"]').textContent() ?? "", /Output schema must be valid JSON/u);
+        assert.equal(mutations.filter((m) => m.kind === "workspace.personas.replace").length, beforeSaveCount);
+
+        await schemaField.fill("[1, 2, 3]");
+        await personaDisc.getByRole("button", { name: "Save persona", exact: true }).click();
+        assert.match(await page.locator('[data-text="ws-settings-message"]').textContent() ?? "", /Output schema must be a JSON Schema object/u);
+        assert.equal(mutations.filter((m) => m.kind === "workspace.personas.replace").length, beforeSaveCount);
+
+        const validSchema = {
+            type: "object",
+            required: ["verdict"],
+            properties: { verdict: { type: "string" } },
+            additionalProperties: false,
+        };
+        await schemaField.fill(JSON.stringify(validSchema));
+        await personaDisc.getByRole("button", { name: "Save persona", exact: true }).click();
+        const structuredRow = personasPanel.locator('li[data-family-alias="structured-bot"]');
+        await structuredRow.waitFor({ state: "visible" });
+        assert.deepEqual(mutations.at(-1)?.params?.outputSchema, validSchema);
+
+        await structuredRow.locator("details[data-entity-disclosure] > summary").click();
+        assert.equal(await structuredRow.locator("[data-family-schema-fact]").isVisible(), true);
+        assert.equal(await structuredRow.locator('[data-text="family-schema-full"]').textContent(), JSON.stringify(validSchema, null, 2));
+
+        await structuredRow.locator("button[data-family-edit]").click();
+        assert.equal(await schemaDisc.evaluate((el) => /** @type {HTMLDetailsElement} */ (el).open), true);
+        assert.equal(await schemaField.inputValue(), JSON.stringify(validSchema, null, 2));
+
+        checkBrowser();
     });
 });

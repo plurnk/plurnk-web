@@ -14,7 +14,7 @@
 plurnk web # or open http://localhost:1066/
 ```
 
-To omit the web client on a headless server, install the daemon with `npm install --omit=optional`.
+To disable the web client on a headless server, set `PLURNK_WEB_ENABLED=0` at runtime (or omit the package at install time with `npm install --omit=optional`).
 
 ## Hosting & authentication
 

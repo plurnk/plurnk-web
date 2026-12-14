@@ -72,9 +72,9 @@
     }
 
     body > header > select {
-        flex: 1 1 12rem;
+        flex: 0 1 auto;
         inline-size: auto;
-        max-inline-size: min(26rem, 100%);
+        max-inline-size: 100%;
         min-inline-size: 0;
         min-block-size: 2rem;
         margin-block: 0;

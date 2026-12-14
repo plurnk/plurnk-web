@@ -42,6 +42,7 @@ const COMPOSER_MODEL_DEBOUNCE_MS = 100;
  *   readonly isDisposed: () => boolean,
  *   readonly onAvailabilityChange: () => void,
  *   readonly onRunCommand: (text: string) => Promise<boolean>,
+ *   readonly onToggleYolo: () => Promise<void>,
  *   readonly onSubmitPrompt: (payload: {
  *     readonly source: string,
  *     readonly sourceKey: string,
@@ -72,6 +73,7 @@ export function createSessionComposer({
     isDisposed,
     onAvailabilityChange,
     onRunCommand,
+    onToggleYolo,
     onSubmitPrompt,
 }) {
     const compose = $(controls, "#session-compose");
@@ -94,18 +96,6 @@ export function createSessionComposer({
     const defaultPlaceholder = draft.getAttribute("placeholder") || "Message…";
 
     const coarseMedia = window.matchMedia("(pointer: coarse)");
-    const syncSendShortcuts = () => {
-        const mod = primaryModifierLabel();
-        if (coarseMedia.matches) {
-            sendButton.setAttribute("aria-keyshortcuts", "Control+Enter Meta+Enter");
-            sendButton.title = `Send (${mod}+Enter)`;
-        } else {
-            sendButton.setAttribute("aria-keyshortcuts", "Enter Control+Enter Meta+Enter");
-            sendButton.title = `Send (Enter · ${mod}+Enter)`;
-        }
-    };
-    syncSendShortcuts();
-    const offCoarseMedia = on.target(coarseMedia, "change", syncSendShortcuts);
 
     const draftKey = `plurnk:draft:${sessionId}`;
     /** @returns {string | null} */
@@ -141,6 +131,29 @@ export function createSessionComposer({
         isDisposed,
         onAvailabilityChange,
     });
+
+    const syncSendButton = () => {
+        const mod = primaryModifierLabel();
+        if (coarseMedia.matches) {
+            sendButton.setAttribute("aria-keyshortcuts", "Control+Enter Meta+Enter");
+        } else {
+            sendButton.setAttribute("aria-keyshortcuts", "Enter Control+Enter Meta+Enter");
+        }
+        const isEmpty = !draft.value.trim() && !attachmentStaging.hasItems();
+        if (isEmpty) {
+            const currentMode = the(footer, "approval-mode") ?? "review";
+            const toggleLabel = currentMode === "accept"
+                ? "Switch to review proposals"
+                : "Switch to auto-accept proposals";
+            sendButton.setAttribute("aria-label", toggleLabel);
+            sendButton.title = toggleLabel;
+            return;
+        }
+        sendButton.setAttribute("aria-label", "Send");
+        sendButton.title = coarseMedia.matches ? `Send (${mod}+Enter)` : `Send (Enter · ${mod}+Enter)`;
+    };
+    syncSendButton();
+    const offCoarseMedia = on.target(coarseMedia, "change", syncSendButton);
 
     /** @type {ModelChoice[]} */
     let liveModelChoices = [];
@@ -449,6 +462,7 @@ export function createSessionComposer({
             }
             draft.placeholder = defaultPlaceholder;
         }
+        syncSendButton();
     }
 
     /**
@@ -462,11 +476,13 @@ export function createSessionComposer({
             writeStoredDraft("");
         }
         attachmentStaging.removeAcknowledged(acknowledgedPending.attachmentIds);
+        syncSendButton();
     }
 
     function restoreSavedDraft() {
         const savedDraft = readStoredDraft() ?? "";
         if (draft.value !== savedDraft) draft.value = savedDraft;
+        syncSendButton();
     }
 
     on(compose, "input", "textarea", () => {
@@ -553,6 +569,7 @@ export function createSessionComposer({
         if (event.key !== "Enter" || event.altKey || event.shiftKey || (event.ctrlKey && event.metaKey)) return;
         if (!event.ctrlKey && !event.metaKey && coarseMedia.matches) return;
         event.preventDefault();
+        if (!draft.value.trim() && !attachmentStaging.hasItems()) return;
         compose.requestSubmit();
     });
     on(compose, "submit", "form", async (event) => {
@@ -585,8 +602,14 @@ export function createSessionComposer({
             return;
         }
         if (!draft.value.trim() && !attachmentStaging.hasItems()) {
-            draft.setCustomValidity("Enter a message.");
-            draft.reportValidity();
+            the(controls, "command-pending", "");
+            onAvailabilityChange();
+            try {
+                await onToggleYolo();
+            } finally {
+                the(controls, "command-pending", null);
+                onAvailabilityChange();
+            }
             return;
         }
         const source = draft.value;

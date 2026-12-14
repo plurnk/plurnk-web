@@ -2,6 +2,15 @@
 <template id="settings-panel-workspaces" data-otm-dynamic>
         <section id="workspaces" data-settings-panel="workspaces" aria-label="Workspace" data-collection-count="0">
             <p data-no-active-workspace data-i18n="no-active-workspace" hidden>Select or create a workspace in <a href="/settings/service">Service</a> to manage workspace settings.</p>
+            <div data-workspace-sessions-section hidden>
+                <header data-section-header>
+                    <h3 data-i18n="sessions">Sessions</h3>
+                    <a data-new-session-link role="button" href="/settings/sessions?new=1" data-i18n="ws-settings-new-session">+ New session</a>
+                </header>
+                <div data-collection-bar-outlet></div>
+                <p data-sessions-empty data-i18n="no-sessions">No matching sessions.</p>
+                <ul data-entity-list="flat" data-sessions-rows></ul>
+            </div>
             <section data-active-workspace-card aria-label="Current workspace" hidden>
                 <h3 data-i18n="current-workspace">Current workspace</h3>
                 <p data-settings-folder hidden><span role="img" aria-label="Project folder">🗂️</span> <code data-text="project-label"></code></p>
@@ -39,15 +48,6 @@
                     <small data-export-notice data-i18n="share-unredacted-notice">Exports contain unredacted prompts and outputs; review before sharing.</small>
                 </div>
             </section>
-            <div data-workspace-sessions-section hidden>
-                <header data-section-header>
-                    <h3 data-i18n="sessions">Sessions</h3>
-                    <a data-new-session-link role="button" href="/settings/sessions?new=1" data-i18n="ws-settings-new-session">+ New session</a>
-                </header>
-                <div data-collection-bar-outlet></div>
-                <p data-sessions-empty data-i18n="no-sessions">No matching sessions.</p>
-                <ul data-entity-list="flat" data-sessions-rows></ul>
-            </div>
         </section>
 </template>
 <template id="settings-panel-sessions" data-otm-dynamic>
@@ -486,6 +486,13 @@
                                 </select>
                             </div>
                         </div>
+                        <details data-persona-output-schema-disclosure>
+                            <summary data-i18n="ws-settings-persona-output-schema">Output schema (JSON Schema, optional)</summary>
+                            <div data-field>
+                                <label for="persona-output-schema-input" data-i18n="ws-settings-persona-output-schema-label">JSON Schema object</label>
+                                <textarea id="persona-output-schema-input" name="outputSchema" aria-label="Output schema (JSON Schema)" placeholder='{"type": "object", "properties": {"summary": {"type": "string"}}, "required": ["summary"]}' rows="5" spellcheck="false"></textarea>
+                            </div>
+                        </details>
                         <footer>
                             <button type="reset" data-i18n="clear">Clear</button>
                             <button type="submit" data-i18n="ws-settings-save-persona">Save persona</button>
@@ -553,7 +560,11 @@
                     <small role="status" data-file-sync-status data-text="editor-sync-status"></small>
                     <ul data-file-collaborators aria-label="Active collaborators" hidden></ul>
                     <div data-file-editor-actions>
-                        <button type="button" data-editor-preview-toggle aria-pressed="true" aria-label="Toggle Markdown preview" title="Toggle preview" hidden><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2.75" width="12" height="10.5" rx="1.25"/><path d="M8 2.75v10.5"/></svg></button>
+                        <span data-editor-mode-controls hidden>
+                            <button type="button" data-editor-mode-btn="read" aria-label="Read" title="Read" hidden><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M1.75 8s2.25-4.25 6.25-4.25S14.25 8 14.25 8s-2.25 4.25-6.25 4.25S1.75 8 1.75 8Z"/><circle cx="8" cy="8" r="2"/></svg></button>
+                            <button type="button" data-editor-mode-btn="edit" aria-label="Edit" title="Edit" hidden><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M11.25 2.25a1.5 1.5 0 0 1 2.12 2.12L5.5 12.25l-3 .75.75-3 8-7.75Z"/></svg></button>
+                            <button type="button" data-editor-mode-btn="split" aria-label="Split" title="Split" hidden><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2.75" width="12" height="10.5" rx="1.25"/><path d="M8 2.75v10.5"/></svg></button>
+                        </span>
                         <button type="button" data-file-revert hidden disabled aria-label="Revert unsaved changes" title="Revert">↶</button>
                         <a href="#" download data-file-editor-download aria-label="Download file" title="Download">↓</a>
                         <button type="button" data-file-save hidden disabled aria-label="Save" title="Save (Ctrl+S)"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.75 2.75h8.2l2.3 2.3v8.2a1 1 0 0 1-1 1h-9.5a1 1 0 0 1-1-1v-9.5a1 1 0 0 1 1-1Z"/><path d="M5.25 2.75v3.5h5v-3.5M4.75 14.25v-4.5h6.5v4.5"/></svg></button>
@@ -569,7 +580,7 @@
                     </div>
                     <pre data-file-conflict-diff hidden></pre>
                 </aside>
-                <div data-file-editor-surface data-editor-mode="edit" data-editor-kind="prose">
+                <div data-file-editor-surface data-editor-mode="read" data-editor-kind="prose">
                     <div data-file-editor></div>
                     <article data-file-preview aria-label="Markdown preview"></article>
                 </div>
@@ -601,19 +612,9 @@
         </section>
 </template>
 <template id="settings-panel-env" data-otm-dynamic>
-        <section data-settings-panel="env" aria-label="Environment" data-candidate-count="0" data-panel-scope="workspace">
+        <section data-settings-panel="env" aria-label="Environment" data-panel-scope="workspace">
             <details data-family-disclosure="env">
                 <summary data-i18n="ws-settings-add-env">+ Set variable</summary>
-                <h4 data-disclosure-section-title data-i18n="ws-settings-discover-env">Discover declared variables</h4>
-                <form data-family-discover-form data-family="env">
-                    <fieldset data-toolbar data-bind="disabled:ws-settings-busy">
-                        <input type="search" name="query" aria-label="Discover environment variables" placeholder="Filter declared variables (optional)" autocomplete="off" spellcheck="false">
-                        <button type="submit" data-i18n="ws-settings-discover">Discover</button>
-                    </fieldset>
-                </form>
-                <ul data-candidate-rows></ul>
-                <div data-candidate-pager-outlet></div>
-                <h4 data-disclosure-section-title data-i18n="ws-settings-env-manual">Or set a variable</h4>
                 <div data-ws-env-form-outlet></div>
             </details>
             <div data-env-controls data-toolbar>
@@ -672,7 +673,7 @@
     </li>
 </template>
 <template id="provider-key-item">
-    <li data-otm-scope data-provider-key-item data-key-configured="false" data-key-editable="true" data-key-settable="false" data-key-overridable="false" data-key-editable-here="false" data-key-resettable="false" data-key-editing="false">
+    <li data-otm-scope data-provider-key-item data-key-configured="false" data-key-editable="true" data-key-clearable="false" data-key-editing="false">
         <div data-provider-key-summary>
             <span data-provider-key-meta>
                 <code data-text="provider-key-name">API_KEY</code>
@@ -682,10 +683,8 @@
                 <fieldset data-bind="disabled:ws-settings-busy">
                     <input type="hidden" name="provider" data-bind="value:provider-key-provider">
                     <input type="hidden" name="key" data-bind="value:provider-key-name">
-                    <button type="submit" name="operation" value="set" data-provider-key-set data-i18n="provider-key-set">Set</button>
-                    <button type="submit" name="operation" value="override" data-provider-key-override data-i18n="env-override">Override</button>
-                    <button type="submit" name="operation" value="edit" data-provider-key-edit data-i18n="edit">Edit</button>
-                    <button type="submit" name="operation" value="unset" data-provider-key-reset data-i18n="env-reset">Reset</button>
+                    <button type="submit" name="operation" value="set" data-provider-key-set data-text="provider-key-action-label">Set</button>
+                    <button type="submit" name="operation" value="unset" data-provider-key-clear data-i18n="clear">Clear</button>
                 </fieldset>
             </form>
         </div>
@@ -722,7 +721,7 @@
     </li>
 </template>
 <template id="workspace-family-row">
-    <li data-otm-scope data-entity-item data-family-alias="" data-family-editable="false" data-family-has-body="false" data-family-removable="true" data-family-state="active" data-family-auth="false" data-family-secrets-capable="false" data-family-session-usable="false" data-family-has-problem="false">
+    <li data-otm-scope data-entity-item data-family-alias="" data-family-editable="false" data-family-has-body="false" data-family-has-schema="false" data-family-removable="true" data-family-state="active" data-family-auth="false" data-family-secrets-capable="false" data-family-session-usable="false" data-family-has-problem="false">
         <details data-entity-disclosure>
             <summary>
                 <span data-entity-primary>
@@ -745,6 +744,10 @@
                     <div data-family-body-fact>
                         <dt data-i18n="ws-settings-col-instructions">Instructions</dt>
                         <dd><pre data-family-body-preview data-text="family-body-full"></pre></dd>
+                    </div>
+                    <div data-family-schema-fact>
+                        <dt data-i18n="ws-settings-col-output-schema">Output schema</dt>
+                        <dd><pre data-family-body-preview data-text="family-schema-full"></pre></dd>
                     </div>
                     <div data-family-problem-fact>
                         <dt data-i18n="ws-settings-col-problem">Problem</dt>
@@ -861,7 +864,7 @@
 </template>
 <template id="session-directory-row">
     <li data-otm-scope data-entity-item data-sess-row-archived="false" data-sess-row-current="false" data-session-kind="root">
-        <div data-entity-primary><a data-session-link data-bind="href:sess-row-path"><span data-text="sess-row-label">#session</span></a></div>
+        <div data-entity-primary><a data-session-link data-bind="href:sess-row-path"><span data-text="sess-row-label">session</span></a></div>
         <div data-entity-secondary data-text="sess-row-details"></div>
         <div data-entity-status><span data-badge="muted" data-bind="data-badge:sess-row-badge" data-text="sess-row-state">idle</span></div>
         <div data-entity-actions>

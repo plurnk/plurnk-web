@@ -322,6 +322,8 @@ test("{§web-workspace-files} {§web-browser-security} live Yjs + CodeMirror 6 c
                         assert.equal(await newForm.locator('input[name="path"]').inputValue(), "docs/");
                         await newForm.locator('input[name="path"]').fill("draft.md");
                         await newForm.locator('button[type="submit"]').click();
+                        await page.locator('button[data-editor-mode-btn="edit"]').waitFor({ state: "visible" });
+                        await page.locator('button[data-editor-mode-btn="edit"]').click();
                         await page.locator('[data-file-editor] [role="textbox"]').waitFor({ state: "visible" });
                         await page.waitForFunction(() => document.querySelector("[data-file-editor]")?.getAttribute("data-live-state") === "offline");
                         const surfaceYBeforeSave = (await page.locator("[data-file-editor-surface]").boundingBox())?.y ?? 0;
@@ -391,6 +393,7 @@ test("{§web-workspace-files} {§web-browser-security} live Yjs + CodeMirror 6 c
                     try {
                         const pageA = await ctxA.newPage();
                         await pageA.goto(targetUrl);
+                        await pageA.locator('button[data-editor-mode-btn="edit"]').click();
                         const boxA = pageA.locator('[data-file-editor] [role="textbox"]');
                         await boxA.waitFor({ state: "visible" });
                         await pageA.waitForFunction(() => document.querySelector("[data-file-editor]")?.getAttribute("data-live-state") === "live");
@@ -401,6 +404,7 @@ test("{§web-workspace-files} {§web-browser-security} live Yjs + CodeMirror 6 c
 
                         const pageB = await ctxB.newPage();
                         await pageB.goto(targetUrl);
+                        await pageB.locator('button[data-editor-mode-btn="edit"]').click();
                         const boxB = pageB.locator('[data-file-editor] [role="textbox"]');
                         await boxB.waitFor({ state: "visible" });
                         await pageB.waitForFunction(() => document.querySelector("[data-file-editor]")?.getAttribute("data-live-state") === "live");
@@ -482,6 +486,10 @@ test("{§web-workspace-files} {§web-browser-security} live Yjs + CodeMirror 6 c
                         const offlineUrl = `${base}settings/members?workspace=${encodeURIComponent(offlineWs)}&file=docs%2Fbylaws.md`;
                         await Promise.all([tabA.goto(offlineUrl), tabB.goto(offlineUrl)]);
                         await Promise.all([
+                            tabA.locator('button[data-editor-mode-btn="edit"]').click(),
+                            tabB.locator('button[data-editor-mode-btn="edit"]').click(),
+                        ]);
+                        await Promise.all([
                             tabA.locator('[data-file-editor] [role="textbox"]').waitFor({ state: "visible" }),
                             tabB.locator('[data-file-editor] [role="textbox"]').waitFor({ state: "visible" }),
                         ]);
@@ -555,6 +563,7 @@ test("{§web-workspace-files} {§web-browser-security} live Yjs + CodeMirror 6 c
                     const page = await context.newPage();
                     try {
                         await page.goto(`${shortIdleDaemon.base}settings/members?workspace=${encodeURIComponent(wsName)}&file=docs%2Fbylaws.md`);
+                        await page.locator('button[data-editor-mode-btn="edit"]').click();
                         const textbox = page.locator('[data-file-editor] [role="textbox"]');
                         await textbox.waitFor({ state: "visible" });
                         await page.waitForFunction(() => document.querySelector("[data-file-editor]")?.getAttribute("data-live-state") === "live");
@@ -632,24 +641,39 @@ test("{§web-workspace-files} {§web-browser-security} live Yjs + CodeMirror 6 c
                             "Chat workbench loads 0 KB of CodeMirror/Yjs",
                         );
 
-                        // 1. Clicking a chat deep link to /settings/members lazy-loads CodeMirror 6 + Yjs and opens full-width Files Split mode.
+                        // 1. Clicking a chat deep link to /settings/members opens Read mode with 0 KB of CodeMirror/Yjs, then [edit] -> [split] lazy-mounts live collaboration.
+                        /** @type {string[]} */
+                        const readRequests = [];
+                        const recordReadReq = (/** @type {import("playwright").Request} */ req) => { readRequests.push(req.url()); };
+                        page.on("request", recordReadReq);
                         await page.locator('#session-conversation a[href*="file=docs%2Fbylaws.md"]').first().click();
                         await page.waitForURL((u) => new URL(u).pathname === "/settings/members" && new URL(u).searchParams.get("file") === "docs/bylaws.md");
+                        await page.locator("#workspace-settings article[data-file-preview] h1").waitFor({ state: "visible" });
+                        page.off("request", recordReadReq);
+                        assert.equal(
+                            readRequests.some((u) => u.includes("live-collab-editor")),
+                            false,
+                            "Read-first file open loads 0 KB of CodeMirror/Yjs",
+                        );
+                        assert.equal(await page.locator("#workspace-settings [data-file-editor-surface]").getAttribute("data-editor-mode"), "read");
+                        assert.equal(await page.locator('#workspace-settings button[data-editor-mode-btn="edit"]').isVisible(), true);
+                        assert.equal(await page.locator('#workspace-settings button[data-editor-mode-btn="read"]').isVisible(), false);
+                        assert.equal(await page.locator('#workspace-settings button[data-editor-mode-btn="split"]').isVisible(), false);
+
+                        await page.locator('#workspace-settings button[data-editor-mode-btn="edit"]').click();
                         await page.locator('#workspace-settings [data-file-editor] [role="textbox"]').waitFor({ state: "visible" });
                         await page.waitForFunction(() => document.querySelector("#workspace-settings [data-file-editor]")?.getAttribute("data-live-state") === "live");
-                        const previewToggle = page.locator("#workspace-settings button[data-editor-preview-toggle]");
-                        assert.equal(await previewToggle.isVisible(), true);
-                        assert.equal(await previewToggle.getAttribute("aria-pressed"), "true");
-                        assert.equal(await page.locator("#workspace-settings [data-file-editor-surface]").getAttribute("data-editor-mode"), "split");
-                        assert.equal(await page.locator("#workspace-settings article[data-file-preview]").isVisible(), true);
-                        await previewToggle.click();
-                        assert.equal(await previewToggle.getAttribute("aria-pressed"), "false");
                         assert.equal(await page.locator("#workspace-settings [data-file-editor-surface]").getAttribute("data-editor-mode"), "edit");
                         assert.equal(await page.locator("#workspace-settings article[data-file-preview]").isVisible(), false);
-                        await previewToggle.click();
-                        assert.equal(await previewToggle.getAttribute("aria-pressed"), "true");
+                        assert.equal(await page.locator('#workspace-settings button[data-editor-mode-btn="read"]').isVisible(), true);
+                        assert.equal(await page.locator('#workspace-settings button[data-editor-mode-btn="split"]').isVisible(), true);
+
+                        await page.locator('#workspace-settings button[data-editor-mode-btn="split"]').click();
                         assert.equal(await page.locator("#workspace-settings [data-file-editor-surface]").getAttribute("data-editor-mode"), "split");
                         assert.equal(await page.locator("#workspace-settings article[data-file-preview]").isVisible(), true);
+                        assert.equal(await page.locator('#workspace-settings button[data-editor-mode-btn="read"]').isVisible(), true);
+                        assert.equal(await page.locator('#workspace-settings button[data-editor-mode-btn="edit"]').isVisible(), true);
+                        assert.equal(await page.locator('#workspace-settings button[data-editor-mode-btn="split"]').isVisible(), false);
 
                         // Live model edit projects directly into BOTH the CodeMirror 6 editor and the rendered Split Markdown preview.
                         await runRealModelFileEdit(
@@ -754,6 +778,7 @@ test("{§web-workspace-files} {§web-browser-security} live Yjs + CodeMirror 6 c
 
                         // 4. Full-page /settings/members reflows cleanly across 1024px, 768px, and 320px with zero horizontal overflow.
                         await page.goto(new URL(`/settings/members?workspace=${encodeURIComponent(wsName)}&file=docs%2Fbylaws.md`, base).href);
+                        await page.locator('#workspace-settings button[data-editor-mode-btn="edit"]').click();
                         await page.locator('#workspace-settings [data-file-editor] [role="textbox"]').waitFor({ state: "visible" });
                         for (const [width, height] of /** @type {const} */ ([
                             [1024, 768],
