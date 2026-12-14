@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { fileURLToPath } from "node:url";
-import { build } from "vite";
+import { bundleBrowserEntry } from "../scripts/build.mjs";
 import Documents from "../src/documents.js";
 import { privateHeaders } from "../src/http.js";
 import createModule from "../src/module.js";
@@ -115,23 +115,17 @@ async function compileEntry(entryURL) {
             }
             const baseAssets = await baseAssetsPromise;
             const assets = new Map(baseAssets);
-            const built = await build({
-                logLevel: "error",
-                build: { write: false, rolldownOptions: { input: fileURLToPath(entryURL) } },
+            const { entryScriptHref, assets: entryAssets } = await bundleBrowserEntry(fileURLToPath(entryURL));
+            for (const [assetPath, assetEntry] of entryAssets) {
+                assets.set(assetPath, assetEntry);
+            }
+            const baseIndexHtml = baseAssets.get("/index.html").body.toString();
+            const documents = new Documents({
+                stylesheetHref: Documents.stylesheet(baseIndexHtml),
+                scriptHrefs: [entryScriptHref],
+                overviewSessions: 64,
             });
-            const [{ output }] = /** @type {{ output: any[] }[]} */ (Array.isArray(built) ? built : [built]);
-            for (const entry of output) assets.set(`/${entry.fileName}`, {
-                body: entry.type === "chunk" ? entry.code : entry.source,
-                type: entry.type === "chunk" ? "text/javascript" : entry.fileName.endsWith(".css") ? "text/css" : entry.fileName.endsWith(".woff2") ? "font/woff2" : "text/plain",
-            });
-            const entry = output.find((entry) => entry.type === "chunk" && entry.isEntry);
-            const preloads = (entry.imports ?? []).map((imp) => `<link rel="modulepreload" crossorigin href="/${imp}">`).join("");
-            const template = baseAssets.get("/index.html").body.toString()
-                // The component entry has its own module graph, not the production entry's preloads.
-                .replace(/<link\b[^>]*rel="modulepreload"[^>]*>/gu, "")
-                .replace(/<script\b[^>]*src="\/assets\/[^"]+\.js"[^>]*><\/script>/u, `<script type="module" crossorigin src="/${entry.fileName}"></script>${preloads}`);
-            const documents = new Documents(template, { overviewSessions: 64 });
-            const document = buildPreseededSessionDocument(documents, template);
+            const document = buildPreseededSessionDocument(documents, documents.home().toString());
             return { assets, document, documents };
         })();
         compiledEntries.set(entryURL.href, pending);

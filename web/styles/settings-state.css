@@ -778,25 +778,9 @@
         min-inline-size: 10rem;
     }
 
-    tr[data-model-session-usable="false"] [data-model-catalog-row-form],
-    li[data-model-session-usable="false"] :is([data-model-use-session], [data-model-alias-child]),
-    li[data-ws-row-archived="false"] [data-ws-row-unarchive],
-    li[data-ws-row-archived="true"] [data-ws-row-archive],
-    li[data-sess-row-archived="false"] [data-sess-row-unarchive],
-    li[data-sess-row-archived="true"] [data-sess-row-archive] {
-        display: none;
-    }
-
     #workspace-settings [data-entity-list] > li:is([data-ws-row-current="true"], [data-sess-row-current="true"]) {
         background-color: var(--plurnk-user-surface);
         font-weight: 600;
-    }
-
-    #workspace-settings [data-settings-panel="service"][data-collection-count="0"] > [data-workspaces-rows],
-    #workspace-settings [data-settings-panel="service"]:not([data-collection-count="0"]) > [data-workspaces-empty],
-    #workspace-settings [data-settings-panel="workspaces"][data-collection-count="0"] [data-sessions-rows],
-    #workspace-settings [data-settings-panel="workspaces"]:not([data-collection-count="0"]) [data-sessions-empty] {
-        display: none;
     }
 
     #workspace-settings li[data-env-readonly="true"] {
@@ -867,8 +851,13 @@
         min-inline-size: 7rem;
         max-inline-size: 20rem;
         margin: 0;
-        padding: 0.25rem 0.55rem;
+        padding-block: 0.25rem;
+        padding-inline-start: 0.55rem;
         font-size: 0.875rem;
+    }
+
+    #workspace-settings [data-env-inline-form] > fieldset > input {
+        padding-inline-end: 0.55rem;
     }
 
     @container settings (inline-size >= 44rem) {
@@ -895,59 +884,7 @@
         font-size: 0.875rem;
     }
 
-    /* {§web-session-commands} {§web-workspace-settings} Settings controls reflect explicit state. */
-    #workspace-settings [data-env-panel][data-env-count="0"] > [data-env-groups],
-    #workspace-settings li[data-env-editing="false"] [data-env-inline-form],
-    #workspace-settings li[data-env-editing="true"] :is([data-env-value-display], [data-env-row-form]),
-    #workspace-settings li[data-env-input-mode="enum"] [data-env-inline-input],
-    #workspace-settings li[data-env-input-mode="text"] [data-env-inline-select],
-    #workspace-settings li[data-env-overridable="false"] [data-env-override],
-    #workspace-settings li[data-env-editable-here="false"] [data-env-edit],
-    #workspace-settings li[data-env-resettable="false"] [data-env-reset],
-    #workspace-settings li[data-env-removable="false"] [data-env-unset],
-    #workspace-settings li:not([data-env-kind="subprocess"]) :is([data-env-enable], [data-env-disable]),
-    #workspace-settings li[data-env-enabled="true"] [data-env-enable],
-    #workspace-settings li[data-env-enabled="false"] [data-env-disable],
-    #workspace-settings [data-settings-panel="models"][data-panel-scope="service"] > [data-models-service-note],
-    #workspace-settings [data-settings-panel="models"]:not([data-panel-scope="service"]) > :is(details[data-providers-disclosure], details[data-family-disclosure="model-alias"]),
-    #workspace-settings [data-settings-panel="models"]:not([data-panel-scope="service"])[data-alias-count="0"] > :is([data-models-aliases-heading], [data-models-aliases-empty]),
-    #workspace-settings [data-settings-panel="models"][data-alias-count="0"] > [data-models-alias-rows],
-    #workspace-settings [data-settings-panel="models"]:not([data-alias-count="0"]) > [data-models-aliases-empty],
-    #workspace-settings [data-settings-panel="models"][data-catalog-count="0"] [data-models-catalog-wrap],
-    #workspace-settings [data-settings-panel="models"]:not([data-catalog-count="0"]) [data-models-catalog-empty],
-    #workspace-settings tr[data-model-input-image="false"] [data-model-modality="image"],
-    #workspace-settings tr[data-model-input-audio="false"] [data-model-modality="audio"],
-    #workspace-settings tr[data-model-input-pdf="false"] [data-model-modality="pdf"],
-    #workspace-settings tr[data-model-input-image="false"][data-model-input-audio="false"][data-model-input-pdf="false"] [data-model-modalities],
-    #workspace-settings [data-settings-panel="models"][data-panel-scope="service"] li[data-alias-default="true"] [data-model-use-session],
-    #workspace-settings li[data-alias-removable="false"] :is([data-model-edit-alias], [data-model-remove-alias]),
-    #workspace-settings [data-providers-disclosure][data-providers-count="0"] > [data-providers-rows],
-    #workspace-settings [data-providers-disclosure]:not([data-providers-count="0"]) > [data-providers-empty],
-    #workspace-settings li[data-provider-show-id="false"] [data-provider-id-tag],
-    #workspace-settings [data-provider-key-item][data-key-editing="false"] [data-provider-key-form],
-    #workspace-settings [data-provider-key-item][data-key-editing="true"] [data-provider-key-actions],
-    #workspace-settings [data-provider-key-item][data-key-editable="false"] [data-provider-key-actions],
-    #workspace-settings [data-provider-key-item][data-key-clearable="false"] [data-provider-key-clear],
-    #workspace-settings [data-settings-panel="personas"][data-panel-scope="session"] > details[data-family-disclosure="personas"],
-    #workspace-settings [data-settings-panel="personas"][data-panel-scope="session"] :is([data-family-edit], [data-family-enable], [data-family-retry], [data-family-disable], [data-family-remove]),
-    #workspace-settings [data-family-count="0"] > [data-family-rows],
-    #workspace-settings [data-settings-panel]:not([data-family-count="0"]) > [data-family-empty],
-    #workspace-settings [data-settings-panel="env"]:has([data-env-panel]:not([data-env-count="0"])) > [data-env-empty],
-    #workspace-settings [data-candidate-count="0"] [data-candidate-rows],
-    #workspace-settings li[data-family-state]:not([data-family-state="disabled"]) [data-family-enable],
-    #workspace-settings li[data-family-state]:not([data-family-state="retryable"]) [data-family-retry],
-    #workspace-settings li[data-family-state="disabled"] [data-family-disable],
-    #workspace-settings li[data-family-editable="false"] [data-family-edit],
-    #workspace-settings li[data-family-has-body="false"] [data-family-body-fact],
-    #workspace-settings li[data-family-has-schema="false"] [data-family-schema-fact],
-    #workspace-settings li[data-family-removable="false"] [data-family-remove],
-    #workspace-settings li[data-family-auth="false"] [data-family-authorize],
-    #workspace-settings li[data-family-secrets-capable="false"] [data-family-secrets],
-    #workspace-settings li[data-family-session-usable="false"] [data-family-use-session],
-    #workspace-settings li[data-family-has-problem="false"] [data-family-problem-fact],
-    #workspace-settings [data-candidate-addable="false"] [data-candidate-add-form],
-    #workspace-settings [data-mcp-secrets-box][data-mcp-secrets-empty="true"] > [data-mcp-configured-keys],
-    #workspace-settings [data-mcp-secrets-box]:not([data-mcp-secrets-empty="true"]) > [data-mcp-secrets-none],
+    /* {§web-session-commands} {§web-workspace-settings} Form mode enum disclosures; boolean visibility projects through OTM data-bind. */
     #workspace-settings [data-mcp-save-form]:not([data-mcp-transport="stdio"]) [data-mcp-stdio-fields],
     #workspace-settings [data-mcp-save-form]:not([data-mcp-transport="streamable-http"]) [data-mcp-http-fields],
     #workspace-settings [data-mcp-save-form]:not([data-mcp-auth="bearer"]) [data-mcp-bearer-field],

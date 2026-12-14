@@ -43,6 +43,7 @@ test("{§web-package} the package exports its native module, ships root defaults
         "./package.json": "./package.json",
     });
     assert.ok(manifest.files.includes(".env.defaults"));
+    assert.ok(manifest.files.includes("src/shells/"));
     assert.ok(manifest.files.includes("types/module.d.ts"));
     assert.ok(manifest.files.includes("dist/"));
     const defaults = await readFile(new URL("../.env.defaults", import.meta.url), "utf8");
@@ -82,10 +83,10 @@ test("{§web-package} deps:check and deps:drift enforce caret range grammar, wat
     const lockfile = JSON.parse(lockfileRaw);
 
     const adHocExact = structuredClone(manifest);
-    adHocExact.devDependencies.vite = "8.4.1";
+    adHocExact.devDependencies.esbuild = "0.28.2";
     assert.ok(
         evaluateDepsPolicy({ policy, manifest: adHocExact, lockfile })
-            .some((v) => v.includes("devDependencies.vite requires caret range '^x.y.z'")),
+            .some((v) => v.includes("devDependencies.esbuild requires caret range '^x.y.z'")),
     );
 
     const unionPeer = structuredClone(manifest);

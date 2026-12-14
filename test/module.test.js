@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
-import { copyFile, mkdir, mkdtemp, readFile, rm, unlink, writeFile } from "node:fs/promises";
+import { copyFile, cp, mkdir, mkdtemp, readFile, rm, unlink, writeFile } from "node:fs/promises";
 import { createServer, request } from "node:http";
 import { join } from "node:path";
 import { after, test } from "node:test";
@@ -280,7 +280,7 @@ test("{§web-assets} {§web-directory-documents} exact public resources, pure st
         }
     }
 
-    for (const path of ["/missing", "/~", "/~/%GG", "/.env.defaults", "/module.js", "/package.json", "/assets.json", "/@vite/client", "/app.js", "/vendor/otm.js", "/vendor/", "/%2e%2e/.env.defaults", "/vendor/%2fetc/passwd", "/%00"]) {
+    for (const path of ["/missing", "/~", "/~/%GG", "/.env.defaults", "/module.js", "/package.json", "/assets.json", "/templates.html", "/__dev/reload.js", "/app.js", "/vendor/otm.js", "/vendor/", "/%2e%2e/.env.defaults", "/vendor/%2fetc/passwd", "/%00"]) {
         for (const method of ["GET", "HEAD"]) {
             const res = await fetch(`${base}${path}`, { method });
             assert.equal(res.status, 404, `${method} ${path}`);
@@ -332,7 +332,9 @@ test("{§web-index-documents} production resolves only admitted directory indexe
     for (const file of ["brand.js", "module.js", "index-document.js", "directory-addresses.js", "documents.js", "http.js", "static-assets.js", "diagrams.js", "diagram-compiler.js"]) {
         await copyFile(new URL(`../src/${file}`, import.meta.url), new URL(`src/${file}`, base));
     }
+    await cp(new URL("../src/shells/", import.meta.url), new URL("src/shells/", base), { recursive: true });
     await mkdir(new URL("dist/", base));
+    await writeFile(new URL("dist/templates.html", base), "\n");
     const inventory = [
         ["/index.html", "root.html", "text/html", {}],
         ["/app.css", "app.css", "text/css", {}],

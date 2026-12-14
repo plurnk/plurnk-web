@@ -1,4 +1,4 @@
-import { $, $$, on, the } from "on_the_money";
+import { $, on, the } from "on_the_money";
 import { directoryPath } from "../src/directory-addresses.js";
 import describeFailure, { extractProblemRecord, formatProblemRecord } from "./failure.js";
 import { isRecord } from "./session-translator.js";
@@ -174,25 +174,26 @@ export function renderScheduleList(panel, list, res, scheduleByAlias, busy = fal
             "sched-status-detail": statusDetailText,
             "sched-status-badge": statusBadge,
             "sched-meta": metaParts.join(" · "),
-            "family-removable": origin === "workspace" ? "true" : "false",
+            "family-removable": origin === "workspace",
             "family-state": rowState,
+            "family-can-enable": rowState === "disabled",
+            "family-can-retry": rowState === "retryable",
+            "family-can-disable": rowState !== "disabled",
             "schedule-obligation": obligation,
-            "schedule-can-run": canRun ? "true" : "false",
+            "schedule-is-open": obligation === "open",
+            "schedule-can-run": canRun,
             "schedule-row-kind": isRun ? "run" : "prompt",
         });
         const detailsEl = $(rowEl, "details[data-entity-disclosure]");
         if (detailsEl instanceof HTMLDetailsElement && openAliases.has(alias)) {
             detailsEl.open = true;
         }
-        const runBtn = $(rowEl, "[data-schedule-run]");
-        if (runBtn instanceof HTMLButtonElement) runBtn.disabled = !canRun;
     });
-    for (const fieldset of $$(list, 'fieldset[data-bind~="disabled:ws-settings-busy"]')) {
-        if (fieldset instanceof HTMLFieldSetElement) fieldset.disabled = busy;
-    }
+    if (busy) the(list, "ws-settings-busy", true);
     const filtered = panel.getAttribute("data-collection-filtered") === "true";
     the(panel, {
         "family-count": items.length,
+        "family-empty": items.length === 0,
         "family-empty-message": filtered ? "No matching schedules or macros." : "No schedules or macros configured.",
     });
 }

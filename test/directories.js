@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 
 // {§web-index-documents} The same external cases exercise production, dev and preview.
 export default async function verifyDirectories(base) {
-    // Compare one representation, not Vite preview's optional GET compression.
+    // Compare one representation across identity-encoded GET and HEAD responses.
     const stripStyleNonce = (/** @type {string} */ doc) => doc.replace(/ data-style-nonce="[A-Za-z0-9+/]{22}=="/u, "");
     const headers = { "accept-encoding": "identity" };
     for (const [folder, heading] of [["/", "Plurnk"], ["/nested/", "Nested document"]]) {

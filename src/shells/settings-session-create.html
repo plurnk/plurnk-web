@@ -1,0 +1,17 @@
+<section id="sessions" data-settings-panel="sessions" data-standalone-create="session" aria-label="New session">
+    <header data-panel-toolbar><h2 data-i18n="ws-settings-add-session">New session</h2></header>
+    <form id="session-create" data-session-create-form>
+        <fieldset data-form-stack data-bind="disabled:ws-settings-busy">
+            <input type="hidden" name="workspace" value="{{workspaceName}}" data-bind="value:workspace-name">
+            <div data-field>
+                <label for="sess-create-name-input" data-i18n="session-name-optional">Session name (optional)</label>
+                <input id="sess-create-name-input" type="text" name="name" value="" placeholder="Auto-generated if left blank" aria-label="Session name" autocomplete="off" spellcheck="false">
+            </div>
+            <div data-field>
+                <label for="sess-create-title-input" data-i18n="session-title-optional">Session title (optional)</label>
+                <input id="sess-create-title-input" type="text" name="title" value="" placeholder="Optional display title" aria-label="Session title" autocomplete="off">
+            </div>
+            <footer><a href="{{cancelHref}}" data-create-cancel data-i18n="cancel">Cancel</a><button type="submit" data-i18n="create-session">Create session</button></footer>
+        </fieldset>
+    </form>
+</section>

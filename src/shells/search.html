@@ -1,0 +1,14 @@
+<section id="search" aria-labelledby="search-title">
+    <header data-panel-toolbar><h1 id="search-title" data-i18n="search">Search</h1></header>
+    <form id="search-controls" method="get" action="/search" aria-label="Search workspaces and sessions">
+        {{contextFields}}<input type="search" name="q" list="search-suggestions" data-overview-search value="{{query}}" placeholder="Search workspaces and sessions…" aria-label="Search workspaces and sessions" autocomplete="off">
+        <datalist id="search-suggestions"></datalist>
+        {{filterFields}}<select name="status" data-overview-scope aria-label="Status filter"><option value="all"{{statusAllSelected}}>All statuses</option><option value="active"{{statusActiveSelected}}>Active</option><option value="gated"{{statusGatedSelected}}>Needs input</option><option value="failed"{{statusFailedSelected}}>Failed</option><option value="archived"{{statusArchivedSelected}}>Archived</option></select>
+        <button type="submit" data-search-submit data-i18n="filter">Filter</button>
+    </form>
+    <aside data-search-feedback data-feedback-level="idle" role="status" aria-live="polite" hidden>
+        <span data-feedback-glyph aria-hidden="true"></span>
+        <div data-feedback-body><p data-text="search-message"></p><p data-text="search-recovery"></p></div>
+    </aside>
+    <section id="search-workspaces" aria-label="Workspaces"></section>
+</section>

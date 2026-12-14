@@ -92,16 +92,16 @@
         <th scope="row" data-col="selector"><code data-text="model-selector">Provider/model</code></th>
         <td data-col="name">
             <span data-text="model-name">Model</span>
-            <span data-model-modalities>
-                <span data-model-modality="image" role="img" aria-label="Image input" title="Image input">🖼️</span>
-                <span data-model-modality="audio" role="img" aria-label="Audio input" title="Audio input">🎵</span>
-                <span data-model-modality="pdf" role="img" aria-label="PDF input" title="PDF input">📄</span>
+            <span data-model-modalities data-bind="hidden:!model-has-modalities" hidden>
+                <span data-model-modality="image" data-bind="hidden:!model-input-image" hidden role="img" aria-label="Image input" title="Image input">🖼️</span>
+                <span data-model-modality="audio" data-bind="hidden:!model-input-audio" hidden role="img" aria-label="Audio input" title="Audio input">🎵</span>
+                <span data-model-modality="pdf" data-bind="hidden:!model-input-pdf" hidden role="img" aria-label="PDF input" title="PDF input">📄</span>
             </span>
         </td>
         <td data-col="context" data-numeric data-mono><span data-col-label data-i18n="model-context">Context</span><span data-text="model-context">0</span></td>
         <td data-col="price" data-numeric data-mono data-bind="title:model-price-title"><span data-col-label data-i18n="model-price">Price (/1M)</span><span data-text="model-price">—</span></td>
         <td data-col="actions">
-            <form data-model-catalog-row-form>
+            <form data-model-catalog-row-form data-bind="hidden:!model-session-usable" hidden>
                 <fieldset data-bind="disabled:ws-settings-busy">
                     <input type="hidden" name="selector" data-bind="value:model-selector">
                     <button type="submit" name="operation" value="select" data-model-catalog-use-session data-text="catalog-primary-label">Use in session</button>
@@ -113,7 +113,7 @@
 </template>
 <template id="command-env">
     <section aria-label="Environment variables" data-env-panel data-env-count="0">
-        <div data-env-groups></div>
+        <div data-env-groups data-bind="hidden:env-empty" hidden></div>
         <form data-env-set-form>
             <fieldset data-bind="disabled:env-busy">
                 <label>
@@ -130,22 +130,22 @@
     </section>
 </template>
 <template id="command-env-group">
-    <section data-otm-scope data-env-scope-group="">
+    <section data-env-scope-group="">
         <h3 data-env-group-title><span data-text="env-group-heading">Scope</span> <small data-text="env-group-count">(0)</small></h3>
         <ul data-entity-list="flat" data-env-group-rows></ul>
     </section>
 </template>
 <template id="command-env-row">
-    <li data-otm-scope data-entity-item data-env-alias="" data-env-kind="subprocess" data-env-origin="session" data-env-readonly="false" data-env-overridable="false" data-env-editable-here="false" data-env-resettable="false" data-env-removable="false" data-env-enabled="true" data-env-editing="false" data-env-input-mode="text">
+    <li data-entity-item data-env-alias="" data-env-kind="subprocess" data-env-origin="session" data-env-readonly="false" data-env-overridable="false" data-env-editable-here="false" data-env-resettable="false" data-env-removable="false" data-env-enabled="true" data-env-editing="false" data-env-input-mode="text">
         <div data-entity-primary><code data-text="env-alias">VARIABLE</code></div>
         <div data-entity-secondary data-env-value-cell>
-            <code data-env-value-display data-text="env-value">••••••••</code>
-            <form data-env-inline-form>
+            <code data-env-value-display data-bind="hidden:env-editing" data-text="env-value">••••••••</code>
+            <form data-env-inline-form data-bind="hidden:!env-editing" hidden>
                 <fieldset data-bind="disabled:env-busy">
                     <input type="hidden" name="alias" data-bind="value:env-alias">
                     <input type="hidden" name="kind" data-bind="value:env-kind">
-                    <select name="enumValue" data-env-inline-select aria-label="Variable value"></select>
-                    <input type="text" name="value" data-env-inline-input placeholder="Value" aria-label="Variable value" autocomplete="off" spellcheck="false">
+                    <select name="enumValue" data-env-inline-select data-bind="hidden:!env-is-enum" hidden aria-label="Variable value"></select>
+                    <input type="text" name="value" data-env-inline-input data-bind="hidden:env-is-enum" placeholder="Value" aria-label="Variable value" autocomplete="off" spellcheck="false">
                     <button type="button" data-env-inline-cancel data-i18n="cancel">Cancel</button>
                     <button type="submit" data-env-inline-save data-i18n="save">Save</button>
                 </fieldset>
@@ -153,17 +153,17 @@
         </div>
         <div data-entity-status><span data-badge="muted" data-bind="data-badge:env-badge title:env-status-title" data-text="env-status">active</span></div>
         <div data-entity-actions>
-            <form data-env-row-form>
+            <form data-env-row-form data-bind="hidden:env-editing">
                 <fieldset data-bind="disabled:env-busy">
                     <input type="hidden" name="alias" data-bind="value:env-alias">
                     <input type="hidden" name="origin" data-bind="value:env-origin">
                     <input type="hidden" name="kind" data-bind="value:env-kind">
-                    <button type="submit" name="operation" value="override" data-env-override data-i18n="env-override">Override</button>
-                    <button type="submit" name="operation" value="edit" data-env-edit data-i18n="edit">Edit</button>
-                    <button type="submit" name="operation" value="enable" data-env-enable data-i18n="env-enable">Enable</button>
-                    <button type="submit" name="operation" value="disable" data-env-disable data-i18n="env-disable">Disable</button>
-                    <button type="submit" name="operation" value="reset" data-env-reset data-i18n="env-reset">Reset</button>
-                    <button type="submit" name="operation" value="remove" data-env-unset data-i18n="env-unset">Unset</button>
+                    <button type="submit" name="operation" value="override" data-env-override data-bind="hidden:!env-overridable" data-i18n="env-override">Override</button>
+                    <button type="submit" name="operation" value="edit" data-env-edit data-bind="hidden:!env-editable-here" data-i18n="edit">Edit</button>
+                    <button type="submit" name="operation" value="enable" data-env-enable data-bind="hidden:!env-can-enable" data-i18n="env-enable">Enable</button>
+                    <button type="submit" name="operation" value="disable" data-env-disable data-bind="hidden:!env-can-disable" data-i18n="env-disable">Disable</button>
+                    <button type="submit" name="operation" value="reset" data-env-reset data-bind="hidden:!env-resettable" data-i18n="env-reset">Reset</button>
+                    <button type="submit" name="operation" value="remove" data-env-unset data-bind="hidden:!env-removable" data-i18n="env-unset">Unset</button>
                 </fieldset>
             </form>
         </div>

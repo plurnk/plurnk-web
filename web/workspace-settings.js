@@ -110,12 +110,6 @@ export async function createWorkspaceSettingsController(article, getContext, {
         the(article, "ws-settings-loading", busy || refreshDepth > 0 ? "true" : null);
     }
 
-    /** @param {boolean} [nextBusy] */
-    function syncBusyFieldsets(nextBusy = busy) {
-        for (const fieldset of $$(article, 'fieldset[data-bind~="disabled:ws-settings-busy"], fieldset[data-bind~="disabled:env-busy"]')) {
-            if (fieldset instanceof HTMLFieldSetElement) fieldset.disabled = nextBusy;
-        }
-    }
     /**
      * @param {boolean} nextBusy
      * @param {string} [message]
@@ -129,12 +123,11 @@ export async function createWorkspaceSettingsController(article, getContext, {
         const effectiveLevel = hasText ? resolvedLevel : "idle";
         the(article, {
             "ws-settings-loading": nextBusy || refreshDepth > 0 ? "true" : null,
-            "ws-settings-busy": nextBusy ? "true" : null,
+            "ws-settings-busy": nextBusy,
             "ws-settings-message": message,
             "ws-settings-recovery": recovery,
-            "env-busy": nextBusy ? "" : null,
+            "env-busy": nextBusy,
         });
-        syncBusyFieldsets(nextBusy);
         const feedbackBox = $(article, "[data-settings-feedback]");
         if (feedbackBox instanceof HTMLElement) {
             feedbackBox.dataset.feedbackLevel = effectiveLevel;
@@ -150,7 +143,7 @@ export async function createWorkspaceSettingsController(article, getContext, {
             }
         }
         if (envPanel) {
-            the(envPanel, "env-busy", nextBusy ? "" : null);
+            the(envPanel, "env-busy", nextBusy);
         }
     }
 
@@ -369,7 +362,9 @@ export async function createWorkspaceSettingsController(article, getContext, {
                 pendingInitialLoad = false;
                 refreshDepth = Math.max(0, refreshDepth - 1);
             }
-            if (busy) syncBusyFieldsets(true);
+            if (busy) {
+                the(article, { "ws-settings-busy": true, "env-busy": true });
+            }
             syncLoadingState();
         }
     }

@@ -85,7 +85,6 @@ const allRepoFiles = new Set([
     ...webFiles,
     ...testFiles,
     ...scriptFiles,
-    resolve(rootDir, "vite.config.js"),
 ]);
 
 // 1. Runtime reachability: every file in `src/` and `web/` must be reachable from `src/module.js` or `web/app.js`.
@@ -100,7 +99,6 @@ const unreachableRuntime = [...srcFiles, ...webFiles].filter((f) => !reachableRu
 const testSuiteSeeds = [
     ...testFiles.filter((f) => f.endsWith(".test.js")),
     ...scriptFiles,
-    resolve(rootDir, "vite.config.js"),
 ];
 const reachableTests = await walkReachable(testSuiteSeeds, allRepoFiles);
 const unreachableTests = testFiles.filter((f) => !reachableTests.has(f));

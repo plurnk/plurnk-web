@@ -1,4 +1,5 @@
 // {§web-document} One OTM boot; localStorage holds only plurnk_oidc_grant when OIDC is active.
+import "./schema-validation.js";
 import { $, on, the } from "on_the_money";
 import { searchPath } from "../src/directory-addresses.js";
 import initDialogs from "./dialogs.js";

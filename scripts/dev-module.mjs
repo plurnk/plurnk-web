@@ -5,29 +5,16 @@ import { extname, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseEnv, promisify } from "node:util";
 import { brotliCompress, gzip } from "node:zlib";
-import { build } from "vite";
 import { DEFAULT_BRAND, loadBrandAssets, parseReloadableThemeBrand, statThemeSignature } from "../src/brand.js";
 import { DEFAULT_AUTH_CONFIG } from "../src/http.js";
 import createModule from "../src/module.js";
 import { readAssetBytes } from "../src/static-assets.js";
 import prepareAssets from "./assets.mjs";
+import { MEDIA_TYPES, buildWeb } from "./build.mjs";
 
 const compressBrotli = promisify(brotliCompress);
 const compressGzip = promisify(gzip);
 const CODECS = /** @type {const} */ ([["br", compressBrotli], ["gzip", compressGzip]]);
-
-/** @type {Record<string, string>} */
-const MEDIA_TYPES = {
-    ".html": "text/html",
-    ".js": "text/javascript",
-    ".css": "text/css",
-    ".json": "application/json",
-    ".webmanifest": "application/manifest+json",
-    ".svg": "image/svg+xml",
-    ".png": "image/png",
-    ".txt": "text/plain",
-    ".woff2": "font/woff2",
-};
 
 /**
  * {§web-asset-encoding} Pre-compress live assets in memory with the same Brotli/gzip discipline as dist/.
@@ -62,22 +49,24 @@ async function treeSignature(directory) {
 }
 
 /**
- * {§web-build} Live-source development module: compiles web/ + src/documents.js into a
- * disposable directory whenever source mtime/size changes, preserving production CSP and
+ * {§web-build} Live-source development module: compiles `web/`, `src/shells/`, and `src/documents.js`
+ * into a disposable directory whenever source mtime/size changes, preserving production CSP and
  * compressed asset negotiation without restarting the daemon.
  *
  * @param {{
  *   webRoot?: URL,
  *   documentsUrl?: URL,
- *   configFile?: string,
+ *   shellsDir?: URL,
  * }} [options]
  */
 export default function createDevModule(options = {}) {
     const webRoot = options.webRoot ?? new URL("../web/", import.meta.url);
     const documentsUrl = options.documentsUrl ?? new URL("../src/documents.js", import.meta.url);
-    const configFile = options.configFile ?? fileURLToPath(new URL("../vite.config.js", import.meta.url));
+    const shellsDir = options.shellsDir ?? new URL("./shells/", documentsUrl);
     const webDir = fileURLToPath(webRoot);
     const documentsPath = fileURLToPath(documentsUrl);
+    const shellsPath = fileURLToPath(shellsDir);
+    const templatesDir = new URL("./templates/", webRoot);
     for (const [key, value] of Object.entries(parseEnv(readFileSync(new URL("../.env.defaults", import.meta.url), "utf8")))) {
         if (value !== undefined) process.env[key] ??= value;
     }
@@ -91,19 +80,23 @@ export default function createDevModule(options = {}) {
     let generation = 0;
     /** @type {typeof import("../src/documents.js").default | null} */
     let DocumentsClass = null;
-    /** @type {{ documents: import("../src/documents.js").default, resources: Map<string, import("../src/module.js").LoadedAsset>, stylesheetPath: string } | null} */
+    /** @type {{ documents: import("../src/documents.js").default, resources: Map<string, import("../src/module.js").LoadedAsset>, stylesheetPath: string, scriptPaths: readonly string[] } | null} */
     let compiled = null;
     /** @type {Promise<void> | null} */
     let building = null;
 
     async function sourceSignature() {
         const themeFile = knobs?.brand?.themeCssFile ?? null;
-        const [webSig, docStat, themeSig] = await Promise.all([
+        const [webSig, shellsSig, docStat, themeSig] = await Promise.all([
             treeSignature(webDir),
+            treeSignature(shellsPath),
             stat(documentsPath),
             statThemeSignature(themeFile),
         ]);
-        return { signature: `${webSig}\n@documents:${docStat.size}:${docStat.mtimeMs}\n@theme:${themeSig}`, docMtime: docStat.mtimeMs };
+        return {
+            signature: `${webSig}\n@shells:${shellsSig}\n@documents:${docStat.size}:${docStat.mtimeMs}\n@theme:${themeSig}`,
+            docMtime: docStat.mtimeMs,
+        };
     }
 
     async function ensureCurrent() {
@@ -121,20 +114,26 @@ export default function createDevModule(options = {}) {
                 DocumentsClass = mod.default;
                 currentDocumentsMtime = docMtime;
             }
-            await build({
-                configFile,
-                root: webDir,
-                logLevel: "error",
-                build: {
-                    outDir,
-                    emptyOutDir: true,
-                },
+            await buildWeb({
+                webRoot,
+                outDir,
+                write: true,
+                compress: false,
+                prepare: false,
             });
-            const entries = (await readdir(outDir, { recursive: true, withFileTypes: true }))
-                .filter((entry) => entry.isFile());
+            const currentOutDir = outDir;
+            const entries = (await readdir(currentOutDir, { recursive: true, withFileTypes: true }))
+                .filter((entry) => {
+                    if (!entry.isFile()) return false;
+                    if (entry.name.endsWith(".br") || entry.name.endsWith(".gz")) return false;
+                    if ((entry.name === "assets.json" || entry.name === "templates.html") && resolve(entry.parentPath) === resolve(currentOutDir)) {
+                        return false;
+                    }
+                    return true;
+                });
             const assetPairs = await Promise.all(entries.map(async (entry) => {
                 const full = resolve(entry.parentPath, entry.name);
-                const rel = relative(outDir, full).replaceAll("\\", "/");
+                const rel = relative(currentOutDir, full).replaceAll("\\", "/");
                 const mediaType = MEDIA_TYPES[extname(rel)];
                 if (!mediaType) throw new Error(`Undeclared media type for built asset: ${rel}`);
                 return /** @type {const} */ ([`/${rel}`, await encodeAsset(await readFile(full), mediaType)]);
@@ -145,6 +144,7 @@ export default function createDevModule(options = {}) {
             if (root === undefined) throw new Error("The web asset inventory must include index.html.");
             const rootHtml = (await readAssetBytes(root)).toString("utf8");
             const stylesheetPath = DocumentsClass.stylesheet(rootHtml);
+            const scriptPaths = DocumentsClass.scripts(rootHtml);
             const stylesheetAsset = resources.get(stylesheetPath);
             if (!stylesheetAsset || stylesheetAsset.mediaType !== "text/css") {
                 throw new Error("The application stylesheet is absent from the web asset inventory.");
@@ -157,8 +157,16 @@ export default function createDevModule(options = {}) {
                 auth: DEFAULT_AUTH_CONFIG,
             };
             const { brand: activeBrand, settingsTabs } = await loadBrandAssets(activeKnobs.brand, resources);
-            const documents = new DocumentsClass(rootHtml, { ...activeKnobs, brand: activeBrand, settingsTabs });
-            compiled = { documents, resources, stylesheetPath };
+            const documents = new DocumentsClass({
+                stylesheetHref: stylesheetPath,
+                scriptHrefs: scriptPaths,
+                templatesDir,
+                shellsDir,
+                ...activeKnobs,
+                brand: activeBrand,
+                settingsTabs,
+            });
+            compiled = { documents, resources, stylesheetPath, scriptPaths };
             currentSignature = (await sourceSignature()).signature;
         })();
         try {
@@ -178,17 +186,23 @@ export default function createDevModule(options = {}) {
                 await ensureCurrent();
                 return;
             }
-            const root = compiled.resources.get("/index.html");
-            if (root === undefined || DocumentsClass === null) {
+            if (DocumentsClass === null) {
                 compiled = null;
                 await ensureCurrent();
                 return;
             }
             const { brand: activeBrand, settingsTabs } = await loadBrandAssets(initialKnobs.brand, compiled.resources);
-            const rootHtml = (await readAssetBytes(root)).toString("utf8");
             compiled = {
                 ...compiled,
-                documents: new DocumentsClass(rootHtml, { ...initialKnobs, brand: activeBrand, settingsTabs }),
+                documents: new DocumentsClass({
+                    stylesheetHref: compiled.stylesheetPath,
+                    scriptHrefs: compiled.scriptPaths,
+                    templatesDir,
+                    shellsDir,
+                    ...initialKnobs,
+                    brand: activeBrand,
+                    settingsTabs,
+                }),
             };
         },
         async reload() {

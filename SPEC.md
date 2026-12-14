@@ -32,7 +32,7 @@ More-specific mounts retain their ownership.
 | Module choices | `.env.defaults` declares runtime activation (`PLURNK_WEB_ENABLED=1` mounts `/`; `0` skips loading production assets and diagram threads and registers no routes), brand identity, theme, and About links (`PLURNK_WEB_APP_NAME`, `PLURNK_WEB_APP_DESCRIPTION`, `PLURNK_WEB_THEME_COLOR`, `PLURNK_WEB_ABOUT_LINKS`, and optional `PLURNK_WEB_THEME_CSS_FILE`, `PLURNK_WEB_ICON_FILE`, `PLURNK_WEB_MASKABLE_ICON_FILE` under {§web-brand}), declarative host Settings extension tabs (`PLURNK_WEB_SETTINGS_TABS` under {§web-settings-extensions}), optional Backend-for-Frontend (BFF) auth handoff endpoints (`PLURNK_WEB_AUTH_LOGIN_URL`, `PLURNK_WEB_AUTH_LOGOUT_URL`, `PLURNK_WEB_AUTH_LOGOUT_METHOD` under {§web-bff-auth}), search/overview session and reply-excerpt bounds (`PLURNK_WEB_OVERVIEW_SESSIONS`, `PLURNK_WEB_OVERVIEW_EXCERPT_CHARS`), and diagram compilation limits (`PLURNK_WEB_DIAGRAM_*`). Optional `PLURNK_ACP_URL` selects an external `http(s):` `/acp` endpoint (trimmed; empty or omitted uses same-origin `/acp`). Boot values (`data-acp-url`, `data-app-name`, `data-overview-sessions`, `data-overview-excerpt-chars`, `data-web-version`, plus optional `data-auth-login-url`, `data-auth-logout-url`, `data-auth-logout-method`) are stamped as `data-*` attributes on `<html>` with no inline `<script>`. Workspace confinement, available subsystem families, and optional principal capability ceilings (`_meta.plurnk.policy.capabilities`: `{ acp?: boolean, files?: "none" | "read" | "write" }`, intersected with optional `workspace.list` entry `.capabilities`) come from the daemon's `/acp` responses, never a web-only mirror flag or URL chrome override; absent capabilities preserve full-authority behavior unchanged. |
 | Invalid input | Invalid non-brand web settings (including malformed `PLURNK_WEB_ENABLED` or `PLURNK_ACP_URL`) are reported in `module.contained` and withhold only the part each configures (skipping `/` registration when `PLURNK_WEB_ENABLED` is invalid, or answering 503 when a withheld route or compiler is requested), leaving the rest of the daemon operational. Invalid brand/theme, Settings extension tab, or BFF auth settings fail fast with `ConfigurationError` at module creation, and unreadable or unsafe startup-loaded brand or extension files fail module startup without falling back to an unbranded shell. Missing floor values remain an internal deployment error; neither condition silently selects a replacement value. |
 | Pure ACP seam | The Node module registers only `/` static shell/assets (`registerHttpRoute`) and delegates `POST /render/mermaid` bearer admission to `admitBearerRequest` from `@plurnk/plurnk-contracts` (with no `requiredScopes` so files-scoped principals still render Mermaid previews while invalid or malformed capability tokens receive `401`/`403` with `WWW-Authenticate` and RFC 9457 Problem JSON). It never calls daemon workspace or session backdoor methods on `ApplicationPort`. |
-| Browser | Connects directly to `/acp` and `/notifications` on the configured ACP origin (`web/endpoints.js`). Vite compiles assets independently of operator configuration. |
+| Browser | Connects directly to `/acp` and `/notifications` on the configured ACP origin (`web/endpoints.js`). `esbuild` compiles assets independently of operator configuration. |
 
 ## §web-brand Brand identity, theme, and About links
 
@@ -61,7 +61,7 @@ Hosts deploying `@plurnk/plurnk-web` can append host-managed Settings tabs (such
 | `GET /` (`data-page="home"`) | Serves the static arrival shell; on `/`, browser JavaScript queries `workspace.list` first so `/acp` `initialize` policy is known before any session RPC. Under full authority, it queries `session/list` (`archived: "exclude"`), selects the most recently active non-draft unarchived root model session (falling back to any non-draft unarchived model session, then any unarchived model session), and replaces the location (`location.replace`) with `/~/<workspace>#<session>`. |
 | Files-only policy (`capabilities.acp === false`) | Issues no `session/list` RPC: auto-enters `/~/<workspace>` when exactly 1 accessible workspace exists, renders an honest empty state when 0 exist, and renders workspace cards linking to each workspace's Files surface under {§web-workspace-files} when more than 1 exist. |
 | Zero unarchived model sessions on `/acp` | Reuses an existing unarchived workspace (`workspace.list` + `workspace.sessions`) or allocates one sequential folderless workspace (`workspace.create` `{ name: "workspace1", projectRoot: null }`, retrying on `409`), creates its starter `session1` (`session/new`), and calls `location.replace("/~/<workspace>#session1")`. |
-| `GET /index.html` or standalone Vite dev | Serves the static root shell without issuing `/acp` arrival mutations or touching browser storage. |
+| `GET /index.html` or standalone loopback dev | Serves the static root shell without issuing `/acp` arrival mutations or touching browser storage. |
 
 ## §web-assets Static resources
 
@@ -119,12 +119,12 @@ back/forward work with JavaScript enabled or disabled. Outside intra-workspace
 workbench switching under {§web-workspace-tabs}, OTM does not intercept document
 navigation; the server remains responsible for every document.
 
-Production, Vite development and compiled preview share the same index-path
-projection, applied before resource serving. Vite still owns HTML transformation,
-compilation and HMR; Vite development registers no client-only route table. Its development-only modules and
-source serving are not production resources. Currently only the root document
-is shipped by Vite. The daemon additionally renders the protected directories
-below; unlisted assets remain unserved.
+Production, loopback development and compiled preview share the same index-path
+projection (`src/index-document.js`), applied before resource serving. Loopback
+development registers no client-only route table, and its live-reload helper and
+unminified bundles are not production resources. Currently only the root document
+is shipped in `dist/`. The daemon additionally renders the protected directories
+below from `src/shells/*.html`; unlisted assets remain unserved.
 
 ## §web-directory-addresses Named directory addresses
 
@@ -161,7 +161,7 @@ also refused. Renaming changes its generated URL, not its identity or project
 folder. No old-name redirect or filesystem exposure is implied.
 
 This codec is verified using isolated native-document fixtures in production,
-Vite development and preview. Live directory publication uses the daemon's
+loopback development and preview. Live directory publication uses the daemon's
 authentication contract.
 
 ## §web-oidc Browser OIDC PKCE credentials
@@ -720,8 +720,8 @@ storage even when storage is denied. No language picker or additional locale is 
 | Interactive session | JavaScript-dependent product surface, not a parallel no-JS implementation. Status, conversation and explicit input use {§web-session-observer}, {§web-session-conversation} and {§web-session-input}. |
 | Browser mechanisms | OTM public APIs and native controls; reusable gaps are repaired upstream rather than through local shims. |
 | Document content | Native text or sanitized fragments enter template-owned outlets under {§web-conversation-content}. No competing state/translation writer or body attribute mirror. Unchanged text retains its nodes and native selection. |
-| Visual state | Native element state or semantic attributes projected through CSS; no imperative style mutation. |
-| Static checks | General JavaScript correctness and modern-idiom rules cover the server module, browser, tests and build tooling. OTM HTML/JavaScript/CSS rules and unsafe-HTML sink checks cover browser authoring. Separate server, browser and test type checks enforce public client types with DOM libraries and no Node globals in browser code; the application port remains server-only, and test callers are checked against module and browser signatures. |
+| Visual state | Native element state (`hidden`, `disabled`, `open`, `checked`, `selected` projected declaratively via OTM boolean `data-bind="attr:key"` / `data-bind="attr:!key"`) or semantic enum attributes projected through CSS; no imperative style mutation. |
+| Static checks | General JavaScript correctness and modern-idiom rules cover the server module, browser, tests and build tooling. Cross-directory `otm-lint --check web src/shells --public-root web` validates 100% of client templates and server route shells in one HTML/JS/CSS universe alongside unsafe-HTML sink checks. Separate server, browser and test type checks enforce public client types with DOM libraries and no Node globals in browser code; the application port remains server-only, and test callers are checked against module and browser signatures. |
 
 ## §web-browser-security Browser execution and diagnostics
 
@@ -745,20 +745,20 @@ checkout. This checks traceability, not whether a cited test proves its contract
 
 | Command | Contract |
 |---|---|
-| `npm run dev` | Prepare static assets, then serve `web/` through Vite on loopback with HTML reload and CSS hot updates. No daemon or model is started. |
-| `node --import ./scripts/dev-loader.mjs` | Redirect `@plurnk/plurnk-web/module` in a development daemon checkout to `scripts/dev-module.mjs`, recompiling `web/` and reloading `src/documents.js` into a disposable directory when source files change while preserving production CSP and Brotli/gzip asset negotiation without restarting the daemon. Never packaged in the npm archive. |
-| `npm run build` | Prepare assets, clean and compile into `dist/`, then generate `dist/assets.json` from the complete output. |
-| `npm run preview` | Locally preview the last build through Vite; not a production server. |
-| Daemon startup | Load the inventory and every listed production asset; serve them through the module's existing mount. No Vite runtime or development server in the published module. |
+| `npm run dev` | Prepare static assets, then serve `web/` on loopback through `scripts/dev-server.mjs` and `esbuild` with HTML/template reload and CSS hot updates. No daemon or model is started. |
+| `node --import ./scripts/dev-loader.mjs` | Redirect `@plurnk/plurnk-web/module` in a development daemon checkout to `scripts/dev-module.mjs`, recompiling `web/`, `src/shells/`, and `src/documents.js` into a disposable directory when source files change while preserving production CSP and Brotli/gzip asset negotiation without restarting the daemon. Never packaged in the npm archive. |
+| `npm run build` | Prepare assets, clean `dist/`, bundle `web/app.js` and `web/styles/index.css` directly with `esbuild`, assemble `web/index.html` and `web/templates/*.html`, emit `dist/vendor/DEPENDENCIES-LICENSE.txt`, Brotli/gzip sidecars, `dist/templates.html`, and `dist/assets.json`. |
+| `npm run preview` | Locally preview the last `dist/` build on loopback through `scripts/dev-server.mjs --preview`; not a production server. |
+| Daemon startup | Load the inventory, `src/shells/*.html` route shells, `dist/templates.html`, and every listed production asset; serve them through the module's existing mount. No bundler or development server in the published module. |
 
-`web/index.html` owns the document shell and assembles static `web/templates/*.html` partials at build and dev time, `web/app.js` imports OTM's npm entry,
+`web/index.html` owns the static document shell, `web/templates/*.html` owns the client `<template>` banks, and `src/shells/*.html` owns the server-rendered route shells — all plain, standard, directive-free `.html` files assembled deterministically without HTML comment directives or regex surgery. `web/app.js` imports OTM's npm entry,
 and `web/public/` supplies unchanged public assets. The application CSS source
 layers remain under `web/styles/`. Generated output is packed, not committed.
 Production contains no development-client injection, frontend sources, or source maps.
 Current stable browsers are the supported platform. Compile native modern syntax;
 do not add legacy browser transforms or a module-preload polyfill.
 A CSS import entry composes the 5-S `@layer schema, scheme, structure, style, state;`
-cascade directly from `on_the_money/css` and `web/styles/`, which Vite bundles and
+cascade directly from `on_the_money/css` and `web/styles/`, which `esbuild` bundles and
 minifies without heuristic selector pruning. Browser coverage verifies the compiled
 presentation, including error cards, native controls, light/dark mode and narrow viewports.
 

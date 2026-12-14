@@ -4,11 +4,10 @@ import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import { brotliDecompressSync, gunzipSync } from "node:zlib";
-import { build } from "vite";
 import { chromium } from "playwright";
+import { buildWeb } from "../scripts/build.mjs";
 import Documents from "../src/documents.js";
 import { createAcpServerFixture } from "./acp-server-fixture.js";
 import browserDiagnostics from "./browser-diagnostics.js";
@@ -19,7 +18,11 @@ test("{§web-page-shell} compact header stays on one row and long workspace plac
     const assets = new Map(await Promise.all(inventory.map(async ([path, file, contentType]) =>
         [path, { body: await readFile(new URL(`../dist/${file}`, import.meta.url)), contentType }])));
     const rawTemplate = assets.get("/index.html").body.toString();
-    const documents = new Documents(rawTemplate, { overviewSessions: 128 });
+    const documents = new Documents({
+        stylesheetHref: Documents.stylesheet(rawTemplate),
+        scriptHrefs: Documents.scripts(rawTemplate),
+        overviewSessions: 128,
+    });
     const browser = await chromium.launch();
     t.after(() => browser.close());
     const context = await browser.newContext();
@@ -29,7 +32,7 @@ test("{§web-page-shell} compact header stays on one row and long workspace plac
         let html;
         await context.route("http://web.test/**", (route) => {
             const path = new URL(route.request().url()).pathname;
-            if (/^\/assets\/workspace-workbench-[^/]+\.js$/u.test(path)) {
+            if (/^\/assets\/(?:session|workspace-workbench)-[^/]+\.js$/u.test(path)) {
                 return route.fulfill({ contentType: "text/javascript", body: "export default async function () {}\n" });
             }
             return route.fulfill(path === "/~/workspace" ? { body: html, contentType: "text/html" } : assets.get(path));
@@ -117,7 +120,11 @@ test("{§web-page-shell} disconnection is a named header glyph between Search an
     const assets = new Map(await Promise.all(inventory.map(async ([path, file, contentType]) =>
         [path, { body: await readFile(new URL(`../dist/${file}`, import.meta.url)), contentType }])));
     const rawTemplate = assets.get("/index.html").body.toString();
-    const documents = new Documents(rawTemplate, { overviewSessions: 128 });
+    const documents = new Documents({
+        stylesheetHref: Documents.stylesheet(rawTemplate),
+        scriptHrefs: Documents.scripts(rawTemplate),
+        overviewSessions: 128,
+    });
     const browser = await chromium.launch();
     t.after(() => browser.close());
     const context = await browser.newContext({ viewport: { width: 320, height: 700 } });
@@ -127,7 +134,7 @@ test("{§web-page-shell} disconnection is a named header glyph between Search an
         let html;
         await context.route("http://web.test/**", (route) => {
             const path = new URL(route.request().url()).pathname;
-            if (/^\/assets\/workspace-workbench-[^/]+\.js$/u.test(path)) {
+            if (/^\/assets\/(?:session|workspace-workbench)-[^/]+\.js$/u.test(path)) {
                 return route.fulfill({ contentType: "text/javascript", body: "export default async function () {}\n" });
             }
             return route.fulfill(path === "/~/project" ? { body: html, contentType: "text/html" } : assets.get(path));
@@ -186,7 +193,7 @@ test("{§web-build} production HTML references compiled assets, not development 
     const html = await readFile(new URL("../dist/index.html", import.meta.url), "utf8");
     assert.match(html, /src="\/assets\/[^"]+\.js"/u);
     assert.match(html, /href="\/assets\/[^"]+\.css"/u);
-    assert.doesNotMatch(html, /@vite\/client|\/app\.js|\/styles\/app-|@include\s/u);
+    assert.doesNotMatch(html, /__dev\/reload\.js|\/app\.js|\/styles\/index\.css|@include\s/u);
     for (const id of ["workspace-card", "workspace-tab-item", "settings-panel-models", "workspace-settings-schedule", "session-controls", "conversation-diagram"]) {
         assert.match(html, new RegExp(`<template id="${id}"(?:\\s|>)`, "u"), `production HTML inlines static partial template #${id}`);
     }
@@ -225,16 +232,18 @@ test("{§web-build} production HTML references compiled assets, not development 
 });
 
 test("{§web-build} {§web-document} production compiles the 5-S cascade and retains native state selectors", async () => {
-    const bundle = await build({
-        configFile: fileURLToPath(new URL("../vite.config.js", import.meta.url)),
-        logLevel: "error",
-        build: { write: false },
-    });
-    const [{ output }] = /** @type {{ output: any[] }[]} */ (Array.isArray(bundle) ? bundle : [bundle]);
-    const indexCss = output.find((entry) => entry.type === "asset" && /^assets\/index-[^/]+\.css$/u.test(entry.fileName));
+    const { stylesheetHref, files } = await buildWeb({ write: false });
+    const indexCss = files.get(stylesheetHref.slice(1));
     assert.ok(indexCss, "compiled output includes the root index stylesheet");
-    const css = String(indexCss.source);
-    const layerPositions = ["schema", "scheme", "structure", "style", "state"].map((layer) => css.indexOf(`@layer ${layer}{`));
+    const css = indexCss.toString("utf8");
+    assert.ok(css.startsWith("@layer schema,scheme,structure,style,state;"), "canonical 5-S @layer order statement leads the compiled stylesheet");
+    const layerPositions = [
+        css.indexOf("@layer schema{"),
+        css.indexOf("@layer scheme{"),
+        css.indexOf("@layer structure{"),
+        css.indexOf("@layer style{"),
+        css.lastIndexOf("@layer state{"),
+    ];
     assert.ok(layerPositions.every((pos, i) => pos >= 0 && (i === 0 || pos > layerPositions[i - 1])),
         `5-S cascade layers appear in canonical order: ${JSON.stringify(layerPositions)}`);
     assert.match(css, /aria-invalid/u);
@@ -307,11 +316,7 @@ test("{§web-build} compilation removes stale output and emits no source maps", 
     const output = await mkdtemp(join(tmpdir(), "plurnk-web-build-"));
     try {
         await writeFile(join(output, "stale.js"), "obsolete");
-        await build({
-            configFile: fileURLToPath(new URL("../vite.config.js", import.meta.url)),
-            logLevel: "error",
-            build: { outDir: output },
-        });
+        await buildWeb({ outDir: output });
         await assert.rejects(readFile(join(output, "stale.js")), { code: "ENOENT" });
         const html = await readFile(join(output, "index.html"), "utf8");
         assert.match(html, /\/assets\//u);
@@ -326,7 +331,10 @@ test("{§web-page-shell} /acp initialize _meta.plurnk.surfaces renders header la
     const assets = new Map(await Promise.all(inventory.map(async ([path, file, contentType]) =>
         [path, { body: await readFile(new URL(`../dist/${file}`, import.meta.url)), contentType }])));
     const rawTemplate = assets.get("/index.html").body.toString();
-    const documents = new Documents(rawTemplate);
+    const documents = new Documents({
+        stylesheetHref: Documents.stylesheet(rawTemplate),
+        scriptHrefs: Documents.scripts(rawTemplate),
+    });
     const helpHtml = documents.settings("help");
 
     const acpFixture = createAcpServerFixture({

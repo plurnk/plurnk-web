@@ -46,6 +46,8 @@ test("{§web-package} packed module on the candidate daemon", { timeout: 600_000
     assert.ok(archive.files.some(({ path }) => path === "dist/vendor/OTM-LICENSE.txt"));
     assert.ok(archive.files.some(({ path }) => path === "dist/vendor/DEPENDENCIES-LICENSE.txt"));
     assert.ok(archive.files.some(({ path }) => path === "dist/assets.json"));
+    assert.ok(archive.files.some(({ path }) => path === "dist/templates.html"));
+    assert.ok(archive.files.some(({ path }) => path === "src/shells/document.html"));
     assert.ok(archive.files.some(({ path }) => path === ".env.defaults"));
     for (const name of ["brand.js", "module.js", "index-document.js", "directory-addresses.js", "documents.js", "http.js", "static-assets.js", "diagrams.js", "diagram-compiler.js"]) {
         assert.ok(archive.files.some(({ path }) => path === `src/${name}`), `expected src/${name} in packed package`);
@@ -63,7 +65,7 @@ test("{§web-package} packed module on the candidate daemon", { timeout: 600_000
     ]) {
         assert.ok(archive.files.some((file) => file.path === `dist/${path}`), `expected dist/${path} in packed package`);
     }
-    assert.ok(!archive.files.some(({ path }) => /^(test|scripts|node_modules|web|public)\/|vite\.config|\.map$/u.test(path)));
+    assert.ok(!archive.files.some(({ path }) => /^(test|scripts|node_modules|web|public)\/|\.map$/u.test(path)));
     await writeFile(join(consumer, "package.json"), JSON.stringify({
         name: "web-installation-test",
         private: true,

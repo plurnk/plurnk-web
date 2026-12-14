@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import Documents, { BUG_REPORT_URL, WEB_LICENSE, WEB_VERSION } from "../src/documents.js";
 
-const SHELL = '<!doctype html><html lang="en"><head><title data-text="page-title">Plurnk</title></head><body><header><a href="/search" data-nav="search" data-bind="href:search-path">Search</a><nav aria-label="Main navigation"><ul></ul></nav></header><main id="main" data-page="home">Home</main></body></html>';
+const MINIMAL_DOC_OPTS = Object.freeze({ templatesHtml: "" });
 
 test("{§web-assets} the compiled head names one origin-relative application stylesheet", () => {
     assert.equal(
@@ -24,7 +25,8 @@ test("{§web-assets} the compiled head names one origin-relative application sty
 });
 
 test("{§web-document} {§web-configuration} {§web-arrival} {§web-oidc} home and callback shells stamp boot data-* attributes without inline scripts or env dumps", () => {
-    const documents = new Documents(SHELL, {
+    const documents = new Documents({
+        ...MINIMAL_DOC_OPTS,
         acpUrl: "https://acp.example/acp",
         overviewSessions: 150,
         overviewExcerptChars: 120,
@@ -32,7 +34,7 @@ test("{§web-document} {§web-configuration} {§web-arrival} {§web-oidc} home a
     const home = documents.home().toString();
     assert.match(home, /<html lang="en" data-acp-url="https:\/\/acp\.example\/acp" data-app-name="Plurnk" data-overview-sessions="150" data-overview-excerpt-chars="120" data-web-version="\d+\.\d+\.\d+">/u);
     assert.match(home, /<title data-text="page-title">Plurnk<\/title>/u);
-    assert.match(home, /<main id="main" data-page="home">Home<\/main>/u);
+    assert.match(home, /<main id="main" data-page="home"><\/main>/u);
     assert.doesNotMatch(home, /<script|PLURNK_|process\.env/iu);
 
     const callback = documents.callback().toString();
@@ -42,7 +44,7 @@ test("{§web-document} {§web-configuration} {§web-arrival} {§web-oidc} home a
 });
 
 test("{§web-directory-documents} {§web-page-shell} {§web-workspace-tabs} {§web-session-creation} {§web-workspace-folder} session shell escapes workspace identities, renders Regular top bar, and includes mobile session select", () => {
-    const documents = new Documents(SHELL);
+    const documents = new Documents(MINIMAL_DOC_OPTS);
     for (const name of ["~/project", 'research<&>"', "42#alice"]) {
         const html = documents.session(name).toString();
         const escaped = name
@@ -63,7 +65,7 @@ test("{§web-directory-documents} {§web-page-shell} {§web-workspace-tabs} {§w
 });
 
 test("{§web-search} {§web-session-directory} /search escapes filter parameters and preserves active context without server-side session scraping", () => {
-    const documents = new Documents(SHELL);
+    const documents = new Documents(MINIMAL_DOC_OPTS);
     const html = documents.search({
         workspace: "alpha",
         session: "session1",
@@ -89,7 +91,7 @@ test("{§web-search} {§web-session-directory} /search escapes filter parameters
 });
 
 test("{§web-workspace-settings} {§web-workspace-files} {§web-workspace-creation} {§web-workspace-rename} {§web-workspace-archive} {§web-session-creation} {§web-session-archive} single-row scope bar and scope-matched tab strip render cleanly across all scopes", () => {
-    const documents = new Documents(SHELL);
+    const documents = new Documents(MINIMAL_DOC_OPTS);
     const wsHtml = documents.settings("workspaces", { workspace: "alpha", session: "session1" }).toString();
     assert.match(wsHtml, /<title data-text="page-title">alpha · Workspace — Plurnk<\/title>/u);
     assert.doesNotMatch(wsHtml, /data-nav="search"/u);
@@ -129,7 +131,7 @@ test("{§web-workspace-settings} {§web-workspace-files} {§web-workspace-creati
     assert.match(svcHtml, /data-export-service="sqlite"/u);
     assert.match(svcHtml, /data-export-service="digest-tar"/u);
     assert.match(svcHtml, /unredacted prompts and outputs/u);
-    assert.match(svcHtml, /<ul data-entity-list="flat" data-workspaces-rows><\/ul>/u);
+    assert.match(svcHtml, /<ul data-entity-list="flat" data-workspaces-rows data-bind="hidden:collection-empty" hidden><\/ul>/u);
     const wsRowsPos = svcHtml.indexOf("data-workspaces-rows");
     const storagePos = svcHtml.indexOf("data-service-storage");
     const exportPos = svcHtml.indexOf("data-service-export");
@@ -195,40 +197,43 @@ test("{§web-workspace-settings} {§web-workspace-files} {§web-workspace-creati
     assert.throws(() => documents.settings("unknown"), /Unknown settings section/u);
 });
 
-test("{§web-page-shell} error shell escapes untrusted failure text and validates document slots at construction", () => {
-    const documents = new Documents(SHELL);
+test("{§web-page-shell} {§web-build} {§web-document} error shell escapes untrusted failure text and default shells assemble all partial templates without include directives", async () => {
+    const documents = new Documents(MINIMAL_DOC_OPTS);
     const error = documents.error(403, 'Rejected <script> & "details"', { recovery: "Use same-origin." }).toString();
     assert.match(error, /<title data-text="page-title">403 Forbidden — Plurnk<\/title>/u);
     assert.match(error, /<main id="main" data-page="error"><article aria-labelledby="error-title"><header><h1 id="error-title"><span aria-hidden="true">⚠️<\/span> <span data-text="error-title">403 Forbidden<\/span><\/h1><\/header><p data-text="error-message">Rejected &lt;script&gt; &amp; &quot;details&quot;<\/p><p data-text="error-recovery">Use same-origin\.<\/p><footer><a href="\/" data-i18n="home">Home<\/a><\/footer><\/article><\/main>/u);
     assert.doesNotMatch(error, /<form|<script>/u);
+    assert.throws(() => documents.error(999, "Invalid"), /Unknown HTTP status: 999/u);
 
-    for (const badHtml of [
-        "<head><title>Plurnk</title></head><body><header></header><main>Home</main></body>",
-        "<html><head><title>Plurnk</title></head><body><header></header></body></html>",
-        "<html><head></head><body><header></header><main>Home</main></body></html>",
-        "<html><head><title>Plurnk</title></head><body><main>Home</main></body></html>",
+    const fullRendered = new Documents({
+        stylesheetHref: "/assets/index.css",
+        scriptHrefs: ["/assets/app.js"],
+        preloadHrefs: ["/assets/chunk.js"],
+    }).home().toString();
+    assert.ok(fullRendered.includes('<link rel="stylesheet" href="/assets/index.css">'));
+    assert.ok(fullRendered.includes('<link rel="modulepreload" crossorigin href="/assets/chunk.js">'));
+    assert.ok(fullRendered.includes('<script type="module" src="/assets/app.js"></script>'));
+    for (const id of [
+        "storage-indicator-item",
+        "workspace-card",
+        "workspace-tab-item",
+        "settings-panel-models",
+        "workspace-settings-schedule",
+        "session-controls",
+        "conversation-diagram",
     ]) {
-        assert.throws(() => new Documents(badHtml));
+        assert.match(fullRendered, new RegExp(`<template id="${id}"(?:\\s|>)`, "u"), `default Documents embeds template #${id}`);
     }
-
-    const withTemplates = new Documents(
-        '<!doctype html><html lang="en"><head><title>Plurnk</title></head><body><header><template id="lead"><span>Lead</span></template><nav></nav><template id="tail"><a>Tab</a></template></header><main>Home</main></body></html>',
+    const documentsSource = (await readFile(new URL("../src/documents.js", import.meta.url), "utf8"))
+        .replace(/\/\*[\s\S]*?\*\/|\/\/.*/gu, "");
+    assert.doesNotMatch(
+        documentsSource,
+        /["'`]<(?:!doctype|html|meta|title|link|script|template|header|nav|main|footer|section|article|aside|form|fieldset|div|p|h[1-6]|ul|ol|li|dl|dt|dd|a|button|select|option|input|textarea|span)\b/iu,
+        "src/documents.js holds zero raw HTML element literals",
     );
-    const rendered = withTemplates.home().toString();
-    assert.ok(rendered.includes('<template id="lead"><span>Lead</span></template>'));
-    assert.ok(rendered.includes('<template id="tail"><a>Tab</a></template>'));
 });
 
 test("{§web-brand} {§web-document} Documents stamps custom brand identity, theme stylesheet, icon, and About links with strict escaping", () => {
-    const brandedShell = '<!doctype html><html lang="en"><head>'
-        + '<meta name="theme-color" content="#148800">'
-        + '<meta name="application-name" content="Plurnk">'
-        + '<meta name="description" content="Plurnk agent workspace.">'
-        + '<title data-text="page-title">Plurnk</title>'
-        + '<link rel="icon" href="/icons/plurnk.svg" type="image/svg+xml" sizes="any">'
-        + '<link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png">'
-        + '<link rel="stylesheet" href="/assets/app.css">'
-        + '</head><body><header><nav></nav></header><main id="main" data-page="home"></main></body></html>';
     const brand = {
         appName: 'Acme & "Co"',
         appDescription: "Acme <AI> workbench.",
@@ -243,7 +248,7 @@ test("{§web-brand} {§web-document} Documents stamps custom brand identity, the
         maskableIcon: null,
         settingsTabs: [],
     };
-    const docs = new Documents(brandedShell, { brand });
+    const docs = new Documents({ ...MINIMAL_DOC_OPTS, stylesheetHref: "/assets/app.css", brand });
     const home = docs.home().toString();
     assert.ok(home.includes('data-app-name="Acme &amp; &quot;Co&quot;"'));
     assert.ok(home.includes('<meta name="theme-color" content="#0055aa">'));
@@ -255,7 +260,9 @@ test("{§web-brand} {§web-document} Documents stamps custom brand identity, the
     assert.ok(!home.includes("/icons/apple-touch-icon.png"));
     assert.ok(home.includes('<link rel="stylesheet" href="/assets/app.css"><link rel="stylesheet" href="/brand/theme.css">'));
 
-    const svgBrandedHome = new Documents(brandedShell, {
+    const svgBrandedHome = new Documents({
+        ...MINIMAL_DOC_OPTS,
+        stylesheetHref: "/assets/app.css",
         brand: {
             ...brand,
             icon: { filePath: "/etc/acme/logo.svg", href: "/brand/icon.svg", mediaType: /** @type {const} */ ("image/svg+xml"), sizes: "any" },
@@ -273,7 +280,9 @@ test("{§web-brand} {§web-document} Documents stamps custom brand identity, the
     assert.doesNotMatch(settings, /github\.com\/plurnk\/plurnk\/issues/u);
     assert.ok(settings.includes(`<dt data-i18n="license">License</dt><dd>${WEB_LICENSE}</dd>`));
 
-    const relativeAndMailto = new Documents(brandedShell, {
+    const relativeAndMailto = new Documents({
+        ...MINIMAL_DOC_OPTS,
+        stylesheetHref: "/assets/app.css",
         brand: {
             ...brand,
             aboutLinks: [
@@ -286,12 +295,17 @@ test("{§web-brand} {§web-document} Documents stamps custom brand identity, the
     assert.ok(relativeAndMailto.includes('<dt data-about-link-term>Contact</dt><dd data-about-link-value><a href="mailto:support@acme.example">support@acme.example</a></dd>'));
     assert.doesNotMatch(relativeAndMailto, /target="_blank"/u);
 
-    const noLinks = new Documents(brandedShell, { brand: { ...brand, aboutLinks: [] } }).settings("help").toString();
+    const noLinks = new Documents({
+        ...MINIMAL_DOC_OPTS,
+        stylesheetHref: "/assets/app.css",
+        brand: { ...brand, aboutLinks: [] },
+    }).settings("help").toString();
     assert.doesNotMatch(noLinks, /Support &amp; Help|github\.com\/plurnk/u);
 });
 
 test("{§web-settings-extensions} {§web-workspace-settings} {§web-document} Documents inserts host Settings tabs between Environment and Help in Service scope and loads each extension script only on its own /settings/<id> page", () => {
-    const docs = new Documents(SHELL, {
+    const docs = new Documents({
+        ...MINIMAL_DOC_OPTS,
         settingsTabs: [
             {
                 id: "account",
@@ -346,10 +360,11 @@ test("{§web-settings-extensions} {§web-workspace-settings} {§web-document} Do
 });
 
 test("{§web-bff-auth} {§web-document} Documents stamps optional BFF auth data-* attributes only when configured", () => {
-    const defaultHtml = new Documents(SHELL).home().toString();
+    const defaultHtml = new Documents(MINIMAL_DOC_OPTS).home().toString();
     assert.doesNotMatch(defaultHtml, /data-auth-login-url|data-auth-logout-url|data-auth-logout-method/u);
 
-    const bffDocs = new Documents(SHELL, {
+    const bffDocs = new Documents({
+        ...MINIMAL_DOC_OPTS,
         auth: {
             loginUrl: "/oauth2/start?rd={returnTo}&prompt=login",
             logoutUrl: "/auth/logout",
@@ -361,7 +376,8 @@ test("{§web-bff-auth} {§web-document} Documents stamps optional BFF auth data-
     assert.ok(html.includes('data-auth-logout-url="/auth/logout"'));
     assert.ok(html.includes('data-auth-logout-method="POST"'));
 
-    const getLogoutHtml = new Documents(SHELL, {
+    const getLogoutHtml = new Documents({
+        ...MINIMAL_DOC_OPTS,
         auth: {
             loginUrl: null,
             logoutUrl: "/oauth2/sign_out",

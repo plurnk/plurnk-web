@@ -1,0 +1,18 @@
+<section id="workspaces" data-settings-panel="workspaces" data-standalone-create="workspace" aria-label="New workspace">
+    <header data-panel-toolbar><h2 data-i18n="ws-settings-add-workspace">New workspace</h2></header>
+    <form id="workspace-create" data-workspace-create-form>
+        <fieldset data-form-stack data-bind="disabled:ws-settings-busy">
+            <div data-field>
+                <label for="ws-create-name-input" data-i18n="workspace-name-optional">Workspace name (optional)</label>
+                <input id="ws-create-name-input" type="text" name="name" value="" placeholder="Auto-generated if left blank" aria-label="Workspace name" autocomplete="off" spellcheck="false">
+            </div>
+            <label data-project-folder-toggle><input type="checkbox" name="useProjectFolder" value="1" data-toggle-project-folder> <span data-i18n="project-folder">Project folder</span></label>
+            <div data-field data-project-folder-field>
+                <label for="ws-create-root-input" data-i18n="project-folder-path">Project folder path</label>
+                <input id="ws-create-root-input" type="text" name="projectRoot" value="" placeholder="/path/to/project" aria-label="Project path" data-project-folder-input>
+            </div>
+            <small data-project-folder-note hidden></small>
+            <footer><a href="/settings/service" data-create-cancel data-i18n="cancel">Cancel</a><button type="submit" data-i18n="create-workspace">Create workspace</button></footer>
+        </fieldset>
+    </form>
+</section>

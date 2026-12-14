@@ -11,7 +11,7 @@
     "lib": ["ESNext", "DOM", "DOM.Iterable"],
     "module": "NodeNext",
     "moduleResolution": "NodeNext",
-    "types": ["node", "vite/client"]
+    "types": ["node"]
   },
-  "include": ["test/*.js", "test/*.d.ts"]
+  "include": ["test/*.js", "test/*.d.ts", "web/*.d.ts"]
 }

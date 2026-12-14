@@ -28,9 +28,10 @@ apply ARCHITECTURE.md's configuration-authority rule: identify the panel choice 
 the mechanism that justifies it. Configuration belongs in .env.defaults,
 read through Knob with no local fallback. Do not create browser-side daemon policy.
 
-Frontend source lives in web/. Vite owns development serving and production
-compilation; the module serves only the built dist/ asset inventory.
-Keep Vite out of runtime dependencies. Generated assets are packed, not committed.
+Frontend source lives in `web/` and server document shells live in `src/shells/`.
+`esbuild` (`scripts/build.mjs` and `scripts/dev-server.mjs`) owns development serving and
+production compilation; the module serves only the built `dist/` asset inventory and `src/shells/`.
+Keep `esbuild` out of runtime dependencies. Generated assets are packed, not committed.
 
 Commit, then run `npm run test:candidate -- <packed-platform-directory>` with published or
 candidate platform and terminal client archives. It gates the committed HEAD in a throwaway

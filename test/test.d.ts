@@ -1,3 +1,5 @@
+/// <reference types="node" />
+
 interface Window {
     [key: string]: any;
 }

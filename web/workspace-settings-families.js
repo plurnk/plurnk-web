@@ -1,4 +1,4 @@
-import { $, $$, on, the } from "on_the_money";
+import { $, on, the } from "on_the_money";
 import { EFFORTS } from "@plurnk/plurnk-contracts";
 import { resolveSettingsScope } from "../src/directory-addresses.js";
 import { attachModelCombobox } from "./combobox.js";
@@ -357,28 +357,32 @@ export function mountFamilyAndEnvSections(article, {
             const detailsFull = formatFamilyDetailsFull(family, item);
             const bodyFull = extractFamilyBody(family, item);
             const schemaFull = extractFamilyOutputSchema(family, item);
+            const canToggleState = !(family === "personas" && scope === "session");
             the(rowEl, {
                 "family-alias": alias,
                 "family-origin": origin,
                 "family-origin-detail": origin,
                 "family-summary": detailsSummary,
                 "family-details-full": detailsFull || "—",
-                "family-has-body": bodyFull ? "true" : "false",
+                "family-has-body": Boolean(bodyFull),
                 "family-body-full": bodyFull,
-                "family-has-schema": schemaFull ? "true" : "false",
+                "family-has-schema": Boolean(schemaFull),
                 "family-schema-full": schemaFull,
-                "family-has-problem": problemDetail ? "true" : "false",
+                "family-has-problem": Boolean(problemDetail),
                 "family-problem-detail": problemDetail,
                 "family-status": statusText,
                 "family-status-title": problemDetail ? `${statusText}: ${problemDetail}` : statusText,
                 "family-badge": badgeTone,
-                "family-editable": editableRow ? "true" : "false",
-                "family-removable": scope !== "session" && origin === scope ? "true" : "false",
+                "family-editable": editableRow,
+                "family-removable": scope !== "session" && origin === scope,
                 "family-state": rowState,
-                "family-auth": supportsOAuth ? "true" : "false",
-                "family-secrets-capable": family === "mcp" ? "true" : "false",
+                "family-can-enable": canToggleState && rowState === "disabled",
+                "family-can-retry": canToggleState && rowState === "retryable",
+                "family-can-disable": canToggleState && rowState !== "disabled",
+                "family-auth": supportsOAuth,
+                "family-secrets-capable": family === "mcp",
                 "family-secrets-label": secretsLabel,
-                "family-session-usable": sessionUsable ? "true" : "false",
+                "family-session-usable": sessionUsable,
             });
             const detailsEl = $(rowEl, "details[data-entity-disclosure]");
             if (detailsEl instanceof HTMLDetailsElement && openAliases.has(alias)) {
@@ -388,11 +392,13 @@ export function mountFamilyAndEnvSections(article, {
         panel.setAttribute("data-panel-scope", scope);
         const filtered = collectionBars.get(family)?.isFiltered() === true;
         const emptyCopy = filtered ? FAMILY_EMPTY_LABELS[family].filtered : FAMILY_EMPTY_LABELS[family].empty;
-        the(panel, { "family-count": items.length, "family-empty-message": emptyCopy });
-        const currentlyBusy = isBusy();
-        for (const fieldset of $$(list, 'fieldset[data-bind~="disabled:ws-settings-busy"]')) {
-            if (fieldset instanceof HTMLFieldSetElement) fieldset.disabled = currentlyBusy;
-        }
+        the(panel, {
+            "family-count": items.length,
+            "family-empty": items.length === 0,
+            "family-empty-message": emptyCopy,
+            ...(family === "personas" ? { "family-is-session": scope === "session" } : {}),
+        });
+        if (isBusy()) the(list, "ws-settings-busy", true);
         if (family === "mcp" && mcpController.hasOpenSecretsTarget()) {
             mcpController.renderOpenSecretsBox();
         }
@@ -416,7 +422,7 @@ export function mountFamilyAndEnvSections(article, {
             the(li, {
                 "candidate-alias": alias || family,
                 "candidate-summary": summary,
-                "candidate-addable": addable ? "true" : "false",
+                "candidate-addable": addable,
             });
             const form = $(li, "form[data-candidate-add-form]");
             if (addable && form && def) {
@@ -427,7 +433,10 @@ export function mountFamilyAndEnvSections(article, {
                 });
             }
         });
-        the(panel, { "candidate-count": candidates.length });
+        the(panel, {
+            "candidate-count": candidates.length,
+            "candidates-empty": candidates.length === 0,
+        });
     }
 
     /**
