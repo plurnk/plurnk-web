@@ -162,12 +162,12 @@ export function applyWorkbenchNotification(raw, ctx) {
             if (isRecord(wsMeta)) {
                 ctx.onWorkspaceMetaFromSession({
                     ...(typeof wsMeta.name === "string" ? { workspaceName: wsMeta.name } : {}),
-                    ...(typeof wsMeta.projectRoot === "string" || wsMeta.projectRoot === null
+                    ...(typeof wsMeta.projectRoot === "string"
                         ? { projectRoot: wsMeta.projectRoot }
-                        : {}),
-                    ...(typeof wsMeta.projectLabel === "string" || wsMeta.projectLabel === null
+                        : wsMeta.projectRoot === null ? { projectRoot: null } : {}),
+                    ...(typeof wsMeta.projectLabel === "string"
                         ? { projectLabel: wsMeta.projectLabel }
-                        : {}),
+                        : wsMeta.projectLabel === null ? { projectLabel: null } : {}),
                 });
             }
             const rawSessions = Array.isArray(data.sessions) ? data.sessions : [];
@@ -270,8 +270,12 @@ export function applyWorkbenchNotification(raw, ctx) {
             if (id === null || wsId !== workspaceId || typeof data.name !== "string") return;
             ctx.onWorkspaceMetaFromSession({
                 ...(typeof data.workspaceName === "string" ? { workspaceName: data.workspaceName } : {}),
-                ...(typeof data.projectRoot === "string" || data.projectRoot === null ? { projectRoot: data.projectRoot } : {}),
-                ...(typeof data.projectLabel === "string" || data.projectLabel === null ? { projectLabel: data.projectLabel } : {}),
+                ...(typeof data.projectRoot === "string"
+                    ? { projectRoot: data.projectRoot }
+                    : data.projectRoot === null ? { projectRoot: null } : {}),
+                ...(typeof data.projectLabel === "string"
+                    ? { projectLabel: data.projectLabel }
+                    : data.projectLabel === null ? { projectLabel: null } : {}),
             });
             if (data.origin !== "model") return;
             const parentSessionId = typeof data.parentSessionId === "number" ? data.parentSessionId : null;

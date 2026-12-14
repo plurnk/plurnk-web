@@ -55,10 +55,11 @@ function failing(subscriber, fail) {
  *   main?: Element | null,
  *   transport?: "http" | "ws",
  *   onNavigate?: (targetPath: string) => void,
+ *   onWorkspaceRenamed?: (name: string) => void,
  *   getWorkbenchSnapshot?: () => { readonly workspaces: readonly string[], readonly sessions: readonly string[], readonly projectRoot: string | null },
  * }} [options]
  */
-export default function observeSession(element, { main: suppliedMain = $("#main"), transport, onNavigate, getWorkbenchSnapshot } = {}) {
+export default function observeSession(element, { main: suppliedMain = $("#main"), transport, onNavigate, onWorkspaceRenamed, getWorkbenchSnapshot } = {}) {
     const { sessionId } = element.dataset;
     if (!sessionId) throw new Error("Session document metadata is incomplete.");
     if (!(suppliedMain instanceof HTMLElement)) throw new Error("Session document has no main region.");
@@ -405,6 +406,7 @@ export default function observeSession(element, { main: suppliedMain = $("#main"
                             }
                             if (typeof snapshot.plurnk.workspace.name === "string" && snapshot.plurnk.workspace.name) {
                                 latestWorkspaceName = snapshot.plurnk.workspace.name;
+                                onWorkspaceRenamed?.(latestWorkspaceName);
                             }
                         }
                         presentState(snapshot, Date.now());
