@@ -125,7 +125,8 @@ export function mountModelProvidersPanel(article, {
             "providers-empty-message": needle
                 ? "No matching providers."
                 : "No ready providers configured.",
-            "providers-count": String(visible.length),
+            "providers-count": visible.length,
+            "providers-empty": visible.length === 0,
         });
         if (!autoOpenedProviders && !userToggledProviders) {
             autoOpenedProviders = true;
@@ -156,8 +157,8 @@ export function mountModelProvidersPanel(article, {
                 "provider-keys-summary": keysSummary,
                 "provider-status": statusText,
                 "provider-badge": provider.ready ? "ok" : "muted",
-                "provider-ready": provider.ready ? "true" : "false",
-                "provider-show-id": showId ? "true" : "false",
+                "provider-ready": provider.ready,
+                "provider-show-id": showId,
             });
             const detailsEl = $(row, "details[data-entity-disclosure]");
             if (detailsEl instanceof HTMLDetailsElement) {
@@ -184,10 +185,11 @@ export function mountModelProvidersPanel(article, {
                     "provider-key-action-label": keyInfo.configured ? "Change" : "Set",
                     "provider-key-aria": `${provider.providerName} ${keyInfo.key}`,
                     "provider-key-placeholder": placeholder,
-                    "key-configured": keyInfo.configured ? "true" : "false",
-                    "key-editable": keyInfo.editable ? "true" : "false",
-                    "key-clearable": clearable ? "true" : "false",
-                    "key-editing": isEditing ? "true" : "false",
+                    "key-configured": keyInfo.configured,
+                    "key-editable": keyInfo.editable,
+                    "key-clearable": clearable,
+                    "key-editing": isEditing,
+                    "key-actions-visible": keyInfo.editable && !isEditing,
                 });
                 if (isEditing) {
                     const input = $(itemEl, "input[data-provider-key-input]");

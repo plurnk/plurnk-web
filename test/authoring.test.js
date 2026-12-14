@@ -59,7 +59,7 @@ test("{§web-authoring} browser lint admits native forms and content outlets whi
 
 test("{§web-authoring} all owned JavaScript is checked without imposing browser rules on Node", async () => {
     const lint = new ESLint({ cwd: fileURLToPath(new URL("../", import.meta.url)) });
-    for (const filePath of ["src/specimen.js", "web/specimen.js", "scripts/specimen.mjs", "test/specimen.js", "vite.config.js"]) {
+    for (const filePath of ["src/specimen.js", "web/specimen.js", "scripts/specimen.mjs", "test/specimen.js"]) {
         for (const [code, rule] of [
             ['var value = 1; console.log(value);', "no-var"],
             ['let value = 1; console.log(value);', "prefer-const"],

@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { STATUS_CODES } from "node:http";
 import {
     BUG_REPORT_URL,
@@ -27,9 +27,19 @@ export const WEB_VERSION = WEB_MANIFEST.version;
 export const WEB_LICENSE = typeof WEB_MANIFEST.license === "string" && WEB_MANIFEST.license.length > 0 ? WEB_MANIFEST.license : "MIT";
 export { BUG_REPORT_URL };
 
-const SETTINGS_GEAR_SVG = '<svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="2.1"/><path d="M6.91 1.8h2.18l.06 1.59 1.3.54 1.16-1.09 1.55 1.55-1.09 1.16.54 1.3 1.59.06v2.18l-1.59.06-.54 1.3 1.09 1.16-1.55 1.55-1.16-1.09-1.3.54-.06 1.59H6.91l-.06-1.59-1.3-.54-1.16 1.09-1.55-1.55 1.09-1.16-.54-1.3-1.59-.06V6.91l1.59-.06.54-1.3-1.09-1.16 1.55-1.55 1.16 1.09 1.3-.54.06-1.59Z"/></svg>';
-const CLOSE_SVG = '<svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3.75 3.75 12.25 12.25M12.25 3.75 3.75 12.25"/></svg>';
-const SEARCH_SVG = '<svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="7" cy="7" r="4.25"/><path d="m10.25 10.25 3.25 3.25"/></svg>';
+export const DEFAULT_SHELLS_DIR = new URL("./shells/", import.meta.url);
+export const DEFAULT_TEMPLATES_DIR = new URL("../web/templates/", import.meta.url);
+const PACKED_TEMPLATES_FILE = new URL("../dist/templates.html", import.meta.url);
+
+export const TEMPLATE_BANK_ORDER = Object.freeze([
+    "shell.html",
+    "overview.html",
+    "workbench.html",
+    "settings.html",
+    "schedule.html",
+    "session.html",
+    "conversation.html",
+]);
 
 /** @type {Readonly<Record<string, { readonly label: string, readonly glyph: string, readonly i18n: string }>>} */
 export const BUILTIN_SECTION_META = Object.freeze({
@@ -46,153 +56,92 @@ export const BUILTIN_SECTION_META = Object.freeze({
     help: { label: "Help", glyph: "❓", i18n: "ws-settings-tab-help" },
 });
 
-/** @typedef {"htmlAttrs" | "themeColor" | "appName" | "description" | "title" | "icon" | "appleTouchIcon" | "themeStylesheet" | "pageScripts" | "headerLead" | "headerNavTail" | "main" | "afterMain"} DocumentSlotName */
-/** @typedef {{ readonly literal: string } | { readonly slot: DocumentSlotName }} DocumentToken */
-
 /**
- * @param {string} source
- * @param {RegExp} pattern
+ * Assemble all client `<template>` partial files in deterministic order.
+ * @param {URL} [templatesDir]
+ * @returns {string}
  */
-function locateOptionalTag(source, pattern) {
-    const matches = [...source.matchAll(pattern)];
-    if (matches.length !== 1) return null;
-    const [match] = matches;
-    return { start: match.index, end: match.index + match[0].length };
+export function assembleTemplatesHtml(templatesDir = DEFAULT_TEMPLATES_DIR) {
+    const entries = readdirSync(templatesDir).filter((name) => name.endsWith(".html"));
+    const known = new Set(entries);
+    const ordered = [
+        ...TEMPLATE_BANK_ORDER.filter((name) => known.has(name)),
+        ...entries.filter((name) => !TEMPLATE_BANK_ORDER.includes(name)).toSorted(),
+    ];
+    return ordered
+        .map((name) => readFileSync(new URL(name, templatesDir), "utf8").trim())
+        .filter(Boolean)
+        .join("\n");
 }
 
 /**
- * @param {string} source
- * @param {RegExp} openPattern
- * @param {RegExp} closePattern
- * @param {string} message
+ * Single-pass placeholder interpolation over plain `.html` shell templates.
+ * @param {string} template
+ * @param {Readonly<Record<string, string>>} values
+ * @returns {string}
  */
-function locatePairedElement(source, openPattern, closePattern, message) {
-    const opens = [...source.matchAll(openPattern)];
-    const closes = [...source.matchAll(closePattern)];
-    if (opens.length !== 1 || closes.length !== 1) throw new Error(message);
-    const [open] = opens;
-    const [close] = closes;
-    const openEnd = open.index + open[0].length;
-    if (openEnd > close.index) throw new Error(message);
-    return {
-        start: open.index,
-        end: close.index + close[0].length,
-        inner: source.slice(openEnd, close.index),
-    };
-}
-
-/** @param {string} document */
-function compileDocumentSlots(document) {
-    const outsideTemplates = document.replace(/<template\b[^>]*>[\s\S]*?<\/template>/gu, (match) => " ".repeat(match.length));
-    const htmlMatches = [...outsideTemplates.matchAll(/<html\b[^>]*>/gu)];
-    if (htmlMatches.length !== 1) {
-        throw new Error("The web document must contain exactly one html root element.");
-    }
-    const htmlOpen = htmlMatches[0];
-    const htmlAttrsIndex = htmlOpen.index + htmlOpen[0].length - 1;
-
-    const main = locatePairedElement(
-        outsideTemplates,
-        /<main\b[^>]*>/gu,
-        /<\/main>/gu,
-        "The web document must contain exactly one main element.",
-    );
-    const mainInner = document.slice(
-        main.start + (/<main\b[^>]*>/u.exec(document.slice(main.start))?.[0].length ?? 0),
-        main.end - "</main>".length,
-    );
-    const beforeMain = outsideTemplates.slice(0, main.start);
-    const title = locatePairedElement(
-        beforeMain,
-        /<title\b[^>]*>/gu,
-        /<\/title>/gu,
-        "The web document must contain exactly one title element before main.",
-    );
-    const header = locatePairedElement(
-        beforeMain,
-        /<header\b[^>]*>/gu,
-        /<\/header>/gu,
-        "The web document must contain exactly one header element before main.",
-    );
-    const headerOpenLen = /<header\b[^>]*>/u.exec(beforeMain.slice(header.start))?.[0].length ?? 0;
-    const headerInnerStart = header.start + headerOpenLen;
-    const headerInnerEnd = header.end - "</header>".length;
-    const headerInner = beforeMain.slice(headerInnerStart, headerInnerEnd);
-    const mainNavMatch = /<nav\b[^>]*>/u.exec(headerInner);
-    const headerLeadStart = headerInnerStart;
-    const headerLeadEnd = mainNavMatch ? headerInnerStart + mainNavMatch.index : headerInnerEnd;
-    const defaultHeaderLead = document.slice(headerLeadStart, headerLeadEnd);
-    const navCloseUl = mainNavMatch ? /<\/ul>/u.exec(headerInner.slice(mainNavMatch.index)) : null;
-    const navClose = mainNavMatch ? /<\/nav>/u.exec(headerInner.slice(mainNavMatch.index)) : null;
-    const headerNavTailIndex = mainNavMatch
-        ? (navCloseUl !== null
-            ? headerInnerStart + mainNavMatch.index + navCloseUl.index
-            : navClose !== null
-                ? headerInnerStart + mainNavMatch.index + navClose.index
-                : headerInnerEnd)
-        : headerInnerEnd;
-    const headerNavHasUl = navCloseUl !== null;
-
-    const headCloseMatch = /<\/head>/u.exec(beforeMain);
-    const headSection = headCloseMatch ? beforeMain.slice(0, headCloseMatch.index) : beforeMain;
-    const themeColorSpan = locateOptionalTag(headSection, /<meta\b[^>]*\bname="theme-color"[^>]*>/gu);
-    const appNameSpan = locateOptionalTag(headSection, /<meta\b[^>]*\bname="application-name"[^>]*>/gu);
-    const descriptionSpan = locateOptionalTag(headSection, /<meta\b[^>]*\bname="description"[^>]*>/gu);
-    const iconSpan = locateOptionalTag(headSection, /<link\b[^>]*\brel="icon"[^>]*>/gu);
-    const appleTouchIconSpan = locateOptionalTag(headSection, /<link\b[^>]*\brel="apple-touch-icon"[^>]*>/gu);
-    const stylesheetSpan = locateOptionalTag(headSection, /<link\b(?=[^>]*\brel="stylesheet")[^>]*>/gu);
-    const themeStylesheetIndex = stylesheetSpan !== null
-        ? stylesheetSpan.end
-        : headCloseMatch !== null
-            ? headCloseMatch.index
-            : null;
-    const pageScriptsIndex = headCloseMatch !== null ? headCloseMatch.index : null;
-
-    /** @type {readonly { readonly name: DocumentSlotName, readonly start: number, readonly end: number }[]} */
-    const spans = [
-        { name: /** @type {const} */ ("htmlAttrs"), start: htmlAttrsIndex, end: htmlAttrsIndex },
-        ...(themeColorSpan ? [{ name: /** @type {const} */ ("themeColor"), ...themeColorSpan }] : []),
-        ...(appNameSpan ? [{ name: /** @type {const} */ ("appName"), ...appNameSpan }] : []),
-        ...(descriptionSpan ? [{ name: /** @type {const} */ ("description"), ...descriptionSpan }] : []),
-        { name: /** @type {const} */ ("title"), start: title.start, end: title.end },
-        ...(iconSpan ? [{ name: /** @type {const} */ ("icon"), ...iconSpan }] : []),
-        ...(appleTouchIconSpan ? [{ name: /** @type {const} */ ("appleTouchIcon"), ...appleTouchIconSpan }] : []),
-        ...(themeStylesheetIndex !== null ? [{ name: /** @type {const} */ ("themeStylesheet"), start: themeStylesheetIndex, end: themeStylesheetIndex }] : []),
-        ...(pageScriptsIndex !== null ? [{ name: /** @type {const} */ ("pageScripts"), start: pageScriptsIndex, end: pageScriptsIndex }] : []),
-        { name: /** @type {const} */ ("headerLead"), start: headerLeadStart, end: headerLeadEnd },
-        { name: /** @type {const} */ ("headerNavTail"), start: headerNavTailIndex, end: headerNavTailIndex },
-        { name: /** @type {const} */ ("main"), start: main.start, end: main.end },
-        { name: /** @type {const} */ ("afterMain"), start: main.end, end: main.end },
-    ].toSorted((a, b) => a.start - b.start || a.end - b.end);
-
-    /** @type {DocumentToken[]} */
-    const tokens = [];
-    let cursor = 0;
-    for (const span of spans) {
-        if (span.start < cursor) throw new Error(`Document slot ${span.name} overlaps an earlier slot.`);
-        if (span.start > cursor) tokens.push({ literal: document.slice(cursor, span.start) });
-        tokens.push({ slot: span.name });
-        cursor = span.end;
-    }
-    if (cursor < document.length) tokens.push({ literal: document.slice(cursor) });
-
-    return Object.freeze({
-        home: mainInner,
-        defaultHeaderLead,
-        headerNavHasUl,
-        /** @param {Readonly<Record<DocumentSlotName, string>>} values */
-        render(values) {
-            let html = "";
-            for (const token of tokens) {
-                html += "literal" in token ? token.literal : values[token.slot];
-            }
-            return html;
-        },
+function fill(template, values) {
+    return template.replace(/\{\{([a-zA-Z0-9_]+)\}\}/gu, (_match, key) => {
+        if (!Object.hasOwn(values, key)) {
+            throw new Error(`Missing shell placeholder value: {{${key}}}`);
+        }
+        return values[key];
     });
 }
 
 /**
+ * @param {URL} shellsDir
+ */
+function loadShells(shellsDir) {
+    /** @param {string} file */
+    const read = (file) => readFileSync(new URL(file, shellsDir), "utf8").trim();
+    return Object.freeze({
+        document: `${read("document.html")}\n`,
+        headAppleTouchIcon: read("head-apple-touch-icon.html"),
+        headStylesheet: read("head-stylesheet.html"),
+        headPreload: read("head-preload.html"),
+        headScript: read("head-script.html"),
+        headerSearch: read("header-search.html"),
+        headerSearchSelect: read("header-search-select.html"),
+        headerSessionSelect: read("header-session-select.html"),
+        headerSettingsItem: read("header-settings-item.html"),
+        headerCloseItem: read("header-close-item.html"),
+        scopeBar: read("scope-bar.html"),
+        scopeOption: read("scope-option.html"),
+        callback: read("callback.html"),
+        error: read("error.html"),
+        errorRecovery: read("error-recovery.html"),
+        search: read("search.html"),
+        searchHiddenInput: read("search-hidden-input.html"),
+        session: read("session.html"),
+        workspaceTabs: read("workspace-tabs.html"),
+        settings: read("settings.html"),
+        settingsSubtabBuiltin: read("settings-subtab-builtin.html"),
+        settingsSubtabExtension: read("settings-subtab-extension.html"),
+        settingsExtensionPanel: read("settings-extension-panel.html"),
+        settingsSubsystemsOutlet: read("settings-subsystems-outlet.html"),
+        settingsService: read("settings-service.html"),
+        settingsWorkspaceCreate: read("settings-workspace-create.html"),
+        settingsSessionCreate: read("settings-session-create.html"),
+        settingsAbout: read("settings-about.html"),
+        settingsAboutLink: read("settings-about-link.html"),
+    });
+}
+
+const DEFAULT_SHELLS = loadShells(DEFAULT_SHELLS_DIR);
+const DEFAULT_TEMPLATES_HTML = existsSync(DEFAULT_TEMPLATES_DIR)
+    ? assembleTemplatesHtml(DEFAULT_TEMPLATES_DIR)
+    : readFileSync(PACKED_TEMPLATES_FILE, "utf8").trim();
+
+/**
  * @typedef {{
+ *   readonly stylesheetHref?: string | null,
+ *   readonly scriptHrefs?: readonly string[],
+ *   readonly preloadHrefs?: readonly string[],
+ *   readonly templatesHtml?: string,
+ *   readonly templatesDir?: URL,
+ *   readonly shellsDir?: URL,
+ *   readonly includeBootAttributes?: boolean,
  *   readonly acpUrl?: string | null,
  *   readonly overviewSessions?: number | null,
  *   readonly overviewExcerptChars?: number | null,
@@ -202,9 +151,14 @@ function compileDocumentSlots(document) {
  * }} DocumentBootOptions
  */
 
-/** {§web-document} {§web-directory-documents} {§web-page-shell} {§web-brand} {§web-settings-extensions} {§web-bff-auth} Static HTML shell compiler stamping boot data attributes without daemon seams or inline scripts. */
+/** {§web-document} {§web-directory-documents} {§web-page-shell} {§web-brand} {§web-settings-extensions} {§web-bff-auth} Deterministic HTML shell assembler reading real `.html` files without regex surgery or inline scripts. */
 export default class Documents {
-    #template;
+    #shells;
+    #templatesHtml;
+    #stylesheetHref;
+    #scriptHrefs;
+    #preloadHrefs;
+    #includeBootAttributes;
     #acpUrl;
     #overviewSessions;
     #overviewExcerptChars;
@@ -213,7 +167,7 @@ export default class Documents {
     #settingsSections;
     #auth;
 
-    /** {§web-assets} Read the stylesheet declaration from our compiled head, not unrelated lazy assets.
+    /** {§web-assets} Read the stylesheet declaration from a compiled head, not unrelated lazy assets.
      * @param {string} document
      */
     static stylesheet(document) {
@@ -225,10 +179,32 @@ export default class Documents {
     }
 
     /**
+     * Extract origin-relative module script entry paths from a compiled `<head>`.
      * @param {string} document
+     * @returns {readonly string[]}
+     */
+    static scripts(document) {
+        const head = document.split("</head>")[0] ?? "";
+        const paths = [];
+        for (const match of head.matchAll(/<script\b(?=[^>]*\btype="module")[^>]*\bsrc="(\/[^"]+)"[^>]*>/gu)) {
+            if (match[1] && !match[1].startsWith("//")) {
+                paths.push(match[1]);
+            }
+        }
+        return paths;
+    }
+
+    /**
      * @param {DocumentBootOptions} [options]
      */
-    constructor(document, {
+    constructor({
+        stylesheetHref = null,
+        scriptHrefs = [],
+        preloadHrefs = [],
+        templatesHtml,
+        templatesDir,
+        shellsDir,
+        includeBootAttributes = true,
         acpUrl = DEFAULT_ACP_URL,
         overviewSessions = 200,
         overviewExcerptChars = 160,
@@ -236,6 +212,14 @@ export default class Documents {
         settingsTabs = [],
         auth = DEFAULT_AUTH_CONFIG,
     } = {}) {
+        this.#shells = shellsDir ? loadShells(shellsDir) : DEFAULT_SHELLS;
+        this.#templatesHtml = templatesHtml !== undefined
+            ? templatesHtml
+            : (templatesDir ? assembleTemplatesHtml(templatesDir) : DEFAULT_TEMPLATES_HTML);
+        this.#stylesheetHref = stylesheetHref;
+        this.#scriptHrefs = [...scriptHrefs];
+        this.#preloadHrefs = [...preloadHrefs];
+        this.#includeBootAttributes = includeBootAttributes;
         this.#acpUrl = acpUrl;
         this.#overviewSessions = overviewSessions;
         this.#overviewExcerptChars = overviewExcerptChars;
@@ -243,7 +227,6 @@ export default class Documents {
         this.#settingsTabs = settingsTabs;
         this.#settingsSections = new Set([...BUILTIN_SETTINGS_SECTIONS, ...settingsTabs.map(({ id }) => id)]);
         this.#auth = auth;
-        this.#template = compileDocumentSlots(document);
     }
 
     /** @returns {ReadonlySet<string>} */
@@ -263,6 +246,7 @@ export default class Documents {
 
     /** @param {string | null} [styleNonce] */
     #htmlBootAttributes(styleNonce = null) {
+        if (!this.#includeBootAttributes) return "";
         const acpAttr = this.#acpUrl === null ? "invalid" : this.#acpUrl;
         const sessionsAttr = this.#overviewSessions === null ? "invalid" : String(this.#overviewSessions);
         const excerptAttr = this.#overviewExcerptChars === null ? "invalid" : String(this.#overviewExcerptChars);
@@ -281,70 +265,91 @@ export default class Documents {
                 : "");
     }
 
-    #iconLinkTag() {
-        const href = this.#brand.icon?.href ?? DEFAULT_ICON_HREF;
-        const mediaType = this.#brand.icon?.mediaType ?? "image/svg+xml";
-        const sizesAttr = (this.#brand.icon ? this.#brand.icon.sizes : "any") === "any" ? ' sizes="any"' : "";
-        return `<link rel="icon" href="${escapeHtml(href)}" type="${escapeHtml(mediaType)}"${sizesAttr}>`;
-    }
-
-    #appleTouchIconLinkTag() {
+    #appleTouchIconTag() {
         if (this.#brand.icon === null) {
-            return `<link rel="apple-touch-icon" sizes="180x180" href="${DEFAULT_APPLE_TOUCH_ICON_HREF}">`;
+            return fill(this.#shells.headAppleTouchIcon, {
+                sizesAttr: ' sizes="180x180"',
+                href: DEFAULT_APPLE_TOUCH_ICON_HREF,
+            });
         }
         if (this.#brand.icon.mediaType === "image/png") {
-            return `<link rel="apple-touch-icon" href="${escapeHtml(this.#brand.icon.href)}">`;
+            return fill(this.#shells.headAppleTouchIcon, {
+                sizesAttr: "",
+                href: escapeHtml(this.#brand.icon.href),
+            });
         }
         return "";
     }
 
-    /**
-     * @param {string} title
-     * @param {string} body
-     * @param {"home" | "search" | "session" | "settings" | "callback" | "error"} kind
-     * @param {{ headerLead?: string, headerNavTail?: string, footer?: string, mainAttributes?: string, pageScripts?: string, styleNonce?: string | null }} [slots]
-     */
-    #render(title, body, kind, {
-        headerLead = this.#template.defaultHeaderLead,
-        headerNavTail = "",
-        footer = "",
-        mainAttributes = "",
-        pageScripts = "",
-        styleNonce = null,
-    } = {}) {
-        const label = kind === "home" ? title : `${title} — ${this.#brand.appName}`;
-        const themeStylesheet = this.#brand.themeCssHref !== null
-            ? `<link rel="stylesheet" href="${escapeHtml(this.#brand.themeCssHref)}">`
-            : "";
-        const navTailHtml = headerNavTail === ""
-            ? ""
-            : (this.#template.headerNavHasUl ? headerNavTail : `<ul>${headerNavTail}</ul>`);
-        return Buffer.from(this.#template.render({
-            htmlAttrs: this.#htmlBootAttributes(styleNonce),
-            themeColor: `<meta name="theme-color" content="${escapeHtml(this.#brand.themeColor)}">`,
-            appName: `<meta name="application-name" content="${escapeHtml(this.#brand.appName)}">`,
-            description: `<meta name="description" content="${escapeHtml(this.#brand.appDescription)}">`,
-            title: `<title data-text="page-title">${escapeHtml(label)}</title>`,
-            icon: this.#iconLinkTag(),
-            appleTouchIcon: this.#appleTouchIconLinkTag(),
-            themeStylesheet,
-            pageScripts,
-            headerLead,
-            headerNavTail: navTailHtml,
-            main: `<main id="main" data-page="${kind}"${mainAttributes}>${body}</main>`,
-            afterMain: footer,
-        }));
+    /** @param {readonly string[]} [pageScriptHrefs] */
+    #headExtraTags(pageScriptHrefs = []) {
+        const parts = [];
+        const appleTouch = this.#appleTouchIconTag();
+        if (appleTouch) parts.push(appleTouch);
+        if (this.#stylesheetHref !== null) {
+            parts.push(fill(this.#shells.headStylesheet, { href: escapeHtml(this.#stylesheetHref) }));
+        }
+        if (this.#brand.themeCssHref !== null) {
+            parts.push(fill(this.#shells.headStylesheet, { href: escapeHtml(this.#brand.themeCssHref) }));
+        }
+        for (const href of this.#preloadHrefs) {
+            parts.push(fill(this.#shells.headPreload, { href: escapeHtml(href) }));
+        }
+        for (const src of [...this.#scriptHrefs, ...pageScriptHrefs]) {
+            parts.push(fill(this.#shells.headScript, { src: escapeHtml(src) }));
+        }
+        return parts.join("");
     }
 
     /**
      * @param {{ readonly current?: boolean }} [options]
      */
     #regularSearchLink({ current = false } = {}) {
-        const baseLead = this.#template.defaultHeaderLead.includes('data-nav="search"')
-            ? this.#template.defaultHeaderLead
-            : `<a href="/search" data-nav="search" data-bind="href:search-path" aria-label="Search" title="Search (Ctrl+K)">${SEARCH_SVG}</a>`;
-        if (!current) return baseLead;
-        return baseLead.replace(/<a\b([^>]*\bdata-nav="search"[^>]*)>/u, '<a$1 aria-current="page">');
+        return fill(this.#shells.headerSearch, {
+            currentAttr: current ? ' aria-current="page"' : "",
+        });
+    }
+
+    /**
+     * @param {string} title
+     * @param {string} body
+     * @param {"home" | "search" | "session" | "settings" | "callback" | "error"} kind
+     * @param {{ headerLead?: string, headerNavTail?: string, footer?: string, mainAttributes?: string, pageScriptHrefs?: readonly string[], styleNonce?: string | null }} [slots]
+     */
+    #render(title, body, kind, {
+        headerLead = this.#regularSearchLink(),
+        headerNavTail = "",
+        footer = "",
+        mainAttributes = "",
+        pageScriptHrefs = [],
+        styleNonce = null,
+    } = {}) {
+        const label = kind === "home" ? title : `${title} — ${this.#brand.appName}`;
+        const iconHref = this.#brand.icon?.href ?? DEFAULT_ICON_HREF;
+        const iconType = this.#brand.icon?.mediaType ?? "image/svg+xml";
+        const iconSizesAttr = (this.#brand.icon ? this.#brand.icon.sizes : "any") === "any" ? ' sizes="any"' : "";
+        const headExtra = this.#headExtraTags(pageScriptHrefs);
+        const docShell = headExtra
+            ? this.#shells.document.replace("</head>", () => `${headExtra}</head>`)
+            : this.#shells.document;
+        const html = fill(docShell, {
+            htmlAttrs: this.#htmlBootAttributes(styleNonce),
+            themeColor: escapeHtml(this.#brand.themeColor),
+            appName: escapeHtml(this.#brand.appName),
+            appDescription: escapeHtml(this.#brand.appDescription),
+            title: escapeHtml(label),
+            iconHref: escapeHtml(iconHref),
+            iconType: escapeHtml(iconType),
+            iconSizesAttr,
+            headerLead,
+            headerNavTail,
+            pageKind: kind,
+            mainAttrs: mainAttributes,
+            mainBody: body,
+            afterMain: footer,
+            templates: this.#templatesHtml,
+        });
+        return Buffer.from(html);
     }
 
     /**
@@ -352,7 +357,7 @@ export default class Documents {
      * @param {{ readonly styleNonce?: string | null }} [options]
      */
     home({ styleNonce = null } = {}) {
-        return this.#render(this.#brand.appName, this.#template.home, "home", { styleNonce });
+        return this.#render(this.#brand.appName, "", "home", { styleNonce });
     }
 
     /**
@@ -360,12 +365,7 @@ export default class Documents {
      * @param {{ readonly styleNonce?: string | null }} [options]
      */
     callback({ styleNonce = null } = {}) {
-        const body = '<article id="auth-callback" aria-labelledby="auth-callback-title">'
-            + '<header><h1 id="auth-callback-title" data-text="callback-title">Signing in…</h1></header>'
-            + '<p role="status" data-text="callback-message">Completing sign-in…</p>'
-            + '<footer data-callback-footer hidden><a href="/" data-i18n="home">Home</a></footer>'
-            + "</article>";
-        return this.#render("Sign in", body, "callback", { styleNonce });
+        return this.#render("Sign in", this.#shells.callback, "callback", { styleNonce });
     }
 
     /**
@@ -387,32 +387,53 @@ export default class Documents {
         const trimmedFilterWs = (query.filterWorkspace ?? "").trim();
         const statusFilter = ["all", "active", "gated", "failed", "archived"].includes(query.status ?? "") ? (query.status ?? "all") : "all";
         const kindFilter = ["all", "root", "work"].includes(query.kind ?? "") ? (query.kind ?? "all") : "all";
-        const statusOption = (/** @type {string} */ val, /** @type {string} */ label) =>
-            `<option value="${val}"${statusFilter === val ? " selected" : ""}>${label}</option>`;
 
-        const wsOptions = '<option value="" selected disabled data-i18n="ws-settings-select-workspace">Workspace…</option>'
-            + '<option value="__new__" data-i18n="ws-settings-new-workspace-option">+ New workspace…</option>';
-        const headerLead = `${this.#regularSearchLink({ current: true })}<select data-header-workspace-select aria-label="Open workspace">${wsOptions}</select>`;
-        const headerNavTail = `<li data-header-settings><a href="/settings/service?from=search" data-nav="settings" data-bind="href:settings-path" aria-label="Settings" title="Settings">${SETTINGS_GEAR_SVG}</a></li>`;
+        const headerLead = `${this.#regularSearchLink({ current: true })}${this.#shells.headerSearchSelect}`;
+        const headerNavTail = fill(this.#shells.headerSettingsItem, {
+            href: "/settings/service?from=search",
+        });
 
-        const body = '<section id="search" aria-labelledby="search-title">'
-            + '<header data-panel-toolbar><h1 id="search-title" data-i18n="search">Search</h1></header>'
-            + '<form id="search-controls" method="get" action="/search" aria-label="Search workspaces and sessions">'
-            + (workspace ? `<input type="hidden" name="workspace" value="${escapeHtml(workspace)}" data-bind="value:workspace-name">` : "")
-            + (workspace && session ? `<input type="hidden" name="session" value="${escapeHtml(session)}" data-bind="value:active-session-name">` : "")
-            + `<input type="search" name="q" list="search-suggestions" data-overview-search value="${escapeHtml(trimmedQ)}" placeholder="Search workspaces and sessions…" aria-label="Search workspaces and sessions" autocomplete="off">`
-            + '<datalist id="search-suggestions"></datalist>'
-            + (trimmedFilterWs ? `<input type="hidden" name="filterWorkspace" value="${escapeHtml(trimmedFilterWs)}" data-search-workspace>` : "")
-            + (kindFilter !== "all" ? `<input type="hidden" name="kind" value="${escapeHtml(kindFilter)}" data-search-kind>` : "")
-            + `<select name="status" data-overview-scope aria-label="Status filter">${statusOption("all", "All statuses")}${statusOption("active", "Active")}${statusOption("gated", "Needs input")}${statusOption("failed", "Failed")}${statusOption("archived", "Archived")}</select>`
-            + '<button type="submit" data-search-submit data-i18n="filter">Filter</button>'
-            + "</form>"
-            + '<aside data-search-feedback data-feedback-level="idle" role="status" aria-live="polite" hidden>'
-            + '<span data-feedback-glyph aria-hidden="true"></span>'
-            + '<div data-feedback-body><p data-text="search-message"></p><p data-text="search-recovery"></p></div>'
-            + "</aside>"
-            + '<section id="search-workspaces" aria-label="Workspaces"></section>'
-            + "</section>";
+        const contextInputs = [];
+        if (workspace) {
+            contextInputs.push(fill(this.#shells.searchHiddenInput, {
+                name: "workspace",
+                value: escapeHtml(workspace),
+                extraAttrs: ' data-bind="value:workspace-name"',
+            }));
+            if (session) {
+                contextInputs.push(fill(this.#shells.searchHiddenInput, {
+                    name: "session",
+                    value: escapeHtml(session),
+                    extraAttrs: ' data-bind="value:active-session-name"',
+                }));
+            }
+        }
+        const filterInputs = [];
+        if (trimmedFilterWs) {
+            filterInputs.push(fill(this.#shells.searchHiddenInput, {
+                name: "filterWorkspace",
+                value: escapeHtml(trimmedFilterWs),
+                extraAttrs: " data-search-workspace",
+            }));
+        }
+        if (kindFilter !== "all") {
+            filterInputs.push(fill(this.#shells.searchHiddenInput, {
+                name: "kind",
+                value: escapeHtml(kindFilter),
+                extraAttrs: " data-search-kind",
+            }));
+        }
+
+        const body = fill(this.#shells.search, {
+            contextFields: contextInputs.join(""),
+            query: escapeHtml(trimmedQ),
+            filterFields: filterInputs.join(""),
+            statusAllSelected: statusFilter === "all" ? " selected" : "",
+            statusActiveSelected: statusFilter === "active" ? " selected" : "",
+            statusGatedSelected: statusFilter === "gated" ? " selected" : "",
+            statusFailedSelected: statusFilter === "failed" ? " selected" : "",
+            statusArchivedSelected: statusFilter === "archived" ? " selected" : "",
+        });
 
         const mainAttributes = (workspace ? ` data-workspace-name="${escapeHtml(workspace)}"` : "")
             + (workspace && session ? ` data-session-name="${escapeHtml(session)}"` : "")
@@ -434,114 +455,41 @@ export default class Documents {
     session(workspaceName, { styleNonce = null } = {}) {
         const workspacesHref = settingsPath("workspaces", { workspace: workspaceName }) ?? "/settings/workspaces";
         const newSessionHref = settingsPath("sessions", { workspace: workspaceName, extra: { new: "1" } }) ?? "/settings/sessions?new=1";
+        const escapedWorkspace = escapeHtml(workspaceName);
 
-        const wsOptions = `<option value="${escapeHtml(workspaceName)}" selected>☁️ ${escapeHtml(workspaceName)}</option>`
-            + '<option value="__new__" data-i18n="ws-settings-new-workspace-option">+ New workspace…</option>';
-        const headerLead = `${this.#regularSearchLink()}<select data-header-workspace-select aria-label="Switch workspace">${wsOptions}</select>`;
-        const headerNavTail = `<li data-header-settings><a href="${escapeHtml(workspacesHref)}" data-nav="settings" data-bind="href:settings-path" aria-label="Settings" title="Settings">${SETTINGS_GEAR_SVG}</a></li>`;
-        const body = '<p id="session-folder" data-project-label=""><span role="img" aria-label="Project folder">🗂️</span> <span data-text="project-label"></span></p>';
-        const tabs = `<nav id="workspace-tabs" aria-label="Workspace sessions" data-workspace-name="${escapeHtml(workspaceName)}" data-tab-count="0">`
-            + `<a href="${escapeHtml(newSessionHref)}" data-tab-new data-bind="href:new-session-path" aria-label="New session" title="New session (Alt+N)">+</a>`
-            + "<ul></ul>"
-            + '<select data-mobile-session-select aria-label="Switch session" hidden></select>'
-            + "</nav>";
-        return this.#render(workspaceName, body, "session", {
+        const headerLead = `${this.#regularSearchLink()}${fill(this.#shells.headerSessionSelect, { workspaceName: escapedWorkspace })}`;
+        const headerNavTail = fill(this.#shells.headerSettingsItem, {
+            href: escapeHtml(workspacesHref),
+        });
+        const tabs = fill(this.#shells.workspaceTabs, {
+            workspaceName: escapedWorkspace,
+            newSessionHref: escapeHtml(newSessionHref),
+        });
+        return this.#render(workspaceName, this.#shells.session, "session", {
             headerLead,
             headerNavTail,
             footer: tabs,
-            mainAttributes: ` data-requested-workspace="${escapeHtml(workspaceName)}"`,
+            mainAttributes: ` data-requested-workspace="${escapedWorkspace}"`,
             styleNonce,
         });
     }
 
     /**
-     * {§web-workspace-settings} Render the `Service` panel (`/settings/service`).
+     * @param {string} value
+     * @param {string} label
+     * @param {string} [attrs]
      */
-    #servicePanel() {
-        return '<section id="service" data-settings-panel="service" aria-label="Service" data-collection-count="0">'
-            + '<header data-section-header>'
-            + '<h3 data-i18n="workspaces">Workspaces</h3>'
-            + '<a href="/settings/workspaces?new=1" role="button" data-new-workspace-link data-i18n="ws-settings-new-workspace">+ New workspace</a>'
-            + "</header>"
-            + '<div data-collection-bar-outlet></div>'
-            + '<p data-workspaces-empty data-i18n="no-workspaces">No matching workspaces.</p>'
-            + '<ul data-entity-list="flat" data-workspaces-rows></ul>'
-            + '<section data-service-storage aria-label="Storage" hidden>'
-            + '<header data-service-storage-header>'
-            + '<h3 data-i18n="storage">Storage</h3>'
-            + '<span data-badge="muted" data-bind="data-badge:storage-badge" data-text="storage-state">Unlimited</span>'
-            + "</header>"
-            + '<p data-service-storage-usage data-mono data-text="storage-usage">0 B</p>'
-            + '<p data-service-storage-breakdown data-mono data-text="storage-breakdown"></p>'
-            + "</section>"
-            + '<section data-service-export aria-label="Export">'
-            + '<header data-export-header>'
-            + '<h3 data-i18n="export">Export</h3>'
-            + '<div data-export-actions>'
-            + '<button type="button" data-export-service="sqlite" data-bind="disabled:ws-settings-busy" data-i18n="export-database">Export database (.db)</button>'
-            + '<button type="button" data-export-service="digest-tar" data-bind="disabled:ws-settings-busy" data-i18n="export-digest">Export digest (.tar.gz)</button>'
-            + "</div>"
-            + "</header>"
-            + '<small data-export-notice data-i18n="share-unredacted-notice">Exports contain unredacted prompts and outputs; review before sharing.</small>'
-            + "</section>"
-            + "</section>";
+    #scopeOption(value, label, attrs = "") {
+        return fill(this.#shells.scopeOption, {
+            value: escapeHtml(value),
+            attrs,
+            label: escapeHtml(label),
+        });
     }
 
     /**
-     * {§web-workspace-settings} {§web-workspace-creation} {§web-workspace-rename} {§web-workspace-archive} {§web-session-archive}
-     * Render standalone `New workspace` view (`?new=1`), or mount the shared `workspaces` panel template via `[data-settings-subsystems]`.
-     * @param {boolean} openCreate
+     * {§web-workspace-settings} {§web-brand} Render the embedded `#about` attribution section inside `/settings/help`.
      */
-    #workspacesPanel(openCreate) {
-        if (!openCreate) return '<div data-settings-subsystems></div>';
-        const projectControls = '<label data-project-folder-toggle><input type="checkbox" name="useProjectFolder" value="1" data-toggle-project-folder> <span data-i18n="project-folder">Project folder</span></label>'
-            + '<div data-field data-project-folder-field>'
-            + '<label for="ws-create-root-input" data-i18n="project-folder-path">Project folder path</label>'
-            + '<input id="ws-create-root-input" type="text" name="projectRoot" value="" placeholder="/path/to/project" aria-label="Project path" data-project-folder-input>'
-            + "</div>"
-            + '<small data-project-folder-note hidden></small>';
-        return '<section id="workspaces" data-settings-panel="workspaces" data-standalone-create="workspace" aria-label="New workspace">'
-            + '<header data-panel-toolbar><h2 data-i18n="ws-settings-add-workspace">New workspace</h2></header>'
-            + '<form id="workspace-create" data-workspace-create-form>'
-            + '<fieldset data-form-stack data-bind="disabled:ws-settings-busy">'
-            + '<div data-field>'
-            + '<label for="ws-create-name-input" data-i18n="workspace-name-optional">Workspace name (optional)</label>'
-            + '<input id="ws-create-name-input" type="text" name="name" value="" placeholder="Auto-generated if left blank" aria-label="Workspace name" autocomplete="off" spellcheck="false">'
-            + "</div>"
-            + projectControls
-            + '<footer><a href="/settings/service" data-create-cancel data-i18n="cancel">Cancel</a><button type="submit" data-i18n="create-workspace">Create workspace</button></footer>'
-            + "</fieldset></form>"
-            + "</section>";
-    }
-
-    /**
-     * {§web-workspace-settings} {§web-session-creation} {§web-session-archive}
-     * Render standalone `New session` view (`?new=1`), or mount the shared `sessions` panel template via `[data-settings-subsystems]`.
-     * @param {string} workspaceName
-     * @param {boolean} openCreate
-     */
-    #sessionsPanel(workspaceName, openCreate) {
-        if (!openCreate) return '<div data-settings-subsystems></div>';
-        const cancelHref = settingsPath("workspaces", { workspace: workspaceName || null }) ?? "/settings/service";
-        return '<section id="sessions" data-settings-panel="sessions" data-standalone-create="session" aria-label="New session">'
-            + '<header data-panel-toolbar><h2 data-i18n="ws-settings-add-session">New session</h2></header>'
-            + '<form id="session-create" data-session-create-form>'
-            + '<fieldset data-form-stack data-bind="disabled:ws-settings-busy">'
-            + `<input type="hidden" name="workspace" value="${escapeHtml(workspaceName)}" data-bind="value:workspace-name">`
-            + '<div data-field>'
-            + '<label for="sess-create-name-input" data-i18n="session-name-optional">Session name (optional)</label>'
-            + '<input id="sess-create-name-input" type="text" name="name" value="" placeholder="Auto-generated if left blank" aria-label="Session name" autocomplete="off" spellcheck="false">'
-            + "</div>"
-            + '<div data-field>'
-            + '<label for="sess-create-title-input" data-i18n="session-title-optional">Session title (optional)</label>'
-            + '<input id="sess-create-title-input" type="text" name="title" value="" placeholder="Optional display title" aria-label="Session title" autocomplete="off">'
-            + "</div>"
-            + `<footer><a href="${escapeHtml(cancelHref)}" data-create-cancel data-i18n="cancel">Cancel</a><button type="submit" data-i18n="create-session">Create session</button></footer>`
-            + "</fieldset></form>"
-            + "</section>";
-    }
-
-    /** {§web-workspace-settings} {§web-brand} Render the embedded `#about` attribution section inside `/settings/help`. */
     #aboutSection() {
         const aboutLinksHtml = this.#brand.aboutLinks.map(({ label, url }) => {
             const i18nAttr = label === "Report an issue" && url === BUG_REPORT_URL ? ' data-i18n="report-issue"' : "";
@@ -550,16 +498,19 @@ export default class Documents {
                 ? url.replace(/^https?:\/\//iu, "")
                 : url.replace(/^mailto:/iu, "");
             const externalAttrs = isExternalHttp ? ' target="_blank" rel="noopener noreferrer"' : "";
-            return `<dt data-about-link-term${i18nAttr}>${escapeHtml(label)}</dt><dd data-about-link-value><a href="${escapeHtml(url)}"${externalAttrs}>${escapeHtml(display)}</a></dd>`;
+            return fill(this.#shells.settingsAboutLink, {
+                i18nAttr,
+                label: escapeHtml(label),
+                url: escapeHtml(url),
+                externalAttrs,
+                display: escapeHtml(display),
+            });
         }).join("");
-        return '<section id="about" data-about-section aria-label="About">'
-            + '<header data-panel-toolbar><h2 data-i18n="about">About</h2></header>'
-            + '<dl data-about-facts data-links-hydrated="true">'
-            + '<dt data-about-service-term hidden>@plurnk/plurnk-service</dt><dd data-about-service-value hidden><code data-text="about-service-version"></code></dd>'
-            + `<dt>@plurnk/plurnk-web</dt><dd><code data-text="about-web-version">${escapeHtml(WEB_VERSION)}</code></dd>`
-            + `<dt data-i18n="license">License</dt><dd>${escapeHtml(WEB_LICENSE)}</dd>`
-            + aboutLinksHtml
-            + "</dl></section>";
+        return fill(this.#shells.settingsAbout, {
+            webVersion: escapeHtml(WEB_VERSION),
+            webLicense: escapeHtml(WEB_LICENSE),
+            aboutLinks: aboutLinksHtml,
+        });
     }
 
     /**
@@ -593,37 +544,58 @@ export default class Documents {
             from,
         });
 
-        const serviceCurrent = isServiceCurrent ? ' aria-current="true"' : "";
-        const wsCurrent = isWsCurrent ? ' aria-current="true"' : "";
-        const sessCurrent = isSessCurrent ? ' aria-current="true"' : "";
-
         const wsOptions = creatingWorkspace
-            ? '<option value="" disabled data-i18n="ws-settings-select-workspace">Workspace…</option><option value="__new__" selected data-i18n="ws-settings-new-workspace-option">+ New workspace…</option>'
+            ? [
+                this.#scopeOption("", "Workspace…", ' disabled data-i18n="ws-settings-select-workspace"'),
+                this.#scopeOption("__new__", "+ New workspace…", ' selected data-i18n="ws-settings-new-workspace-option"'),
+            ].join("")
             : wsParam !== null
-                ? `<option value="" selected hidden></option><option value="${escapeHtml(wsParam)}">${escapeHtml(wsParam)}</option><option value="__new__" data-i18n="ws-settings-new-workspace-option">+ New workspace…</option>`
-                : '<option value="" selected disabled data-i18n="ws-settings-select-workspace">Workspace…</option><option value="__new__" data-i18n="ws-settings-new-workspace-option">+ New workspace…</option>';
+                ? [
+                    this.#scopeOption("", "", " selected hidden"),
+                    this.#scopeOption(wsParam, wsParam),
+                    this.#scopeOption("__new__", "+ New workspace…", ' data-i18n="ws-settings-new-workspace-option"'),
+                ].join("")
+                : [
+                    this.#scopeOption("", "Workspace…", ' selected disabled data-i18n="ws-settings-select-workspace"'),
+                    this.#scopeOption("__new__", "+ New workspace…", ' data-i18n="ws-settings-new-workspace-option"'),
+                ].join("");
+
         const sessOptions = creatingSession
-            ? '<option value="" disabled data-i18n="ws-settings-select-session">Session…</option><option value="__new__" selected data-i18n="ws-settings-new-session-option">+ New session…</option>'
+            ? [
+                this.#scopeOption("", "Session…", ' disabled data-i18n="ws-settings-select-session"'),
+                this.#scopeOption("__new__", "+ New session…", ' selected data-i18n="ws-settings-new-session-option"'),
+            ].join("")
             : sessParam !== null
-                ? `<option value="" selected hidden></option><option value="${escapeHtml(sessParam)}">${escapeHtml(sessParam)}</option><option value="__new__" data-i18n="ws-settings-new-session-option">+ New session…</option>`
-                : '<option value="" selected disabled data-i18n="ws-settings-select-session">Session…</option><option value="__new__" data-i18n="ws-settings-new-session-option">+ New session…</option>';
+                ? [
+                    this.#scopeOption("", "", " selected hidden"),
+                    this.#scopeOption(sessParam, sessParam),
+                    this.#scopeOption("__new__", "+ New session…", ' data-i18n="ws-settings-new-session-option"'),
+                ].join("")
+                : [
+                    this.#scopeOption("", "Session…", ' selected disabled data-i18n="ws-settings-select-session"'),
+                    this.#scopeOption("__new__", "+ New session…", ' data-i18n="ws-settings-new-session-option"'),
+                ].join("");
 
-        const wsSelectLabel = wsParam !== null ? "Switch workspace" : "Select workspace";
-        const sessSelectLabel = sessParam !== null ? "Switch session" : "Select session";
-
-        return `<nav aria-label="Configuration scope" data-service-scope-bar data-active-scope="${activeScope}">`
-            + `<a href="${escapeHtml(serviceHref)}" data-scope-link="service" data-bind="href:scope-service-href"${serviceCurrent} title="Service scope"><span data-i18n="ws-settings-scope-service">Service</span></a>`
-            + '<span aria-hidden="true" data-scope-sep>›</span>'
-            + `<div data-scope-segment="workspace" data-scope-active="${wsSegmentActive ? "true" : "false"}">`
-            + `<a href="${escapeHtml(workspaceHref)}" data-scope-link="workspace" data-bind="href:scope-workspace-href"${wsCurrent}${wsParam !== null ? "" : " hidden"} title="Workspace scope"><span aria-hidden="true" data-text="scope-workspace-glyph">☁️</span> <span data-text="scope-workspace-label">${escapeHtml(wsParam ?? "")}</span></a>`
-            + `<select data-scope-workspace-select aria-label="${wsSelectLabel}" data-bind="aria-label:scope-workspace-select-label">${wsOptions}</select>`
-            + "</div>"
-            + `<span aria-hidden="true" data-scope-sep data-scope-session-sep${showSessionSegment ? "" : " hidden"}>›</span>`
-            + `<div data-scope-segment="session" data-scope-active="${sessSegmentActive ? "true" : "false"}"${showSessionSegment ? "" : " hidden"}>`
-            + `<a href="${escapeHtml(sessionHref)}" data-scope-link="session" data-bind="href:scope-session-href"${sessCurrent}${sessParam !== null ? "" : " hidden"} title="Session scope"><span data-text="scope-session-label">${sessParam !== null ? escapeHtml(sessParam) : ""}</span></a>`
-            + `<select data-scope-session-select aria-label="${sessSelectLabel}" data-bind="aria-label:scope-session-select-label">${sessOptions}</select>`
-            + "</div>"
-            + "</nav>";
+        return fill(this.#shells.scopeBar, {
+            activeScope,
+            serviceHref: escapeHtml(serviceHref),
+            serviceCurrent: isServiceCurrent ? ' aria-current="true"' : "",
+            wsSegmentActive: wsSegmentActive ? "true" : "false",
+            workspaceHref: escapeHtml(workspaceHref),
+            wsCurrent: isWsCurrent ? ' aria-current="true"' : "",
+            wsHidden: wsParam !== null ? "" : " hidden",
+            workspaceLabel: escapeHtml(wsParam ?? ""),
+            wsSelectLabel: wsParam !== null ? "Switch workspace" : "Select workspace",
+            wsOptions,
+            sessionHidden: showSessionSegment ? "" : " hidden",
+            sessSegmentActive: sessSegmentActive ? "true" : "false",
+            sessionHref: escapeHtml(sessionHref),
+            sessCurrent: isSessCurrent ? ' aria-current="true"' : "",
+            sessLinkHidden: sessParam !== null ? "" : " hidden",
+            sessionLabel: sessParam !== null ? escapeHtml(sessParam) : "",
+            sessSelectLabel: sessParam !== null ? "Switch session" : "Select session",
+            sessOptions,
+        });
     }
 
     /**
@@ -665,7 +637,9 @@ export default class Documents {
             session: sessionName || null,
             from,
         });
-        const headerNavTail = `<li data-header-close><a href="${escapeHtml(closeHref)}" data-settings-close data-bind="href:workspace-back-path" aria-label="Close settings" title="Close settings (Esc)">${CLOSE_SVG}</a></li>`;
+        const headerNavTail = fill(this.#shells.headerCloseItem, {
+            href: escapeHtml(closeHref),
+        });
 
         const extensionById = new Map(this.#settingsTabs.map((tab) => [tab.id, tab]));
         const extensionIds = this.#settingsTabs.map(({ id }) => id);
@@ -682,48 +656,67 @@ export default class Documents {
                 const currentAttr = id === section ? ' aria-current="page"' : "";
                 if (ext !== undefined) {
                     const glyph = ext.glyph ?? DEFAULT_SETTINGS_TAB_GLYPH;
-                    return `<li><a href="${escapeHtml(href)}" data-settings-section="${escapeHtml(id)}" data-settings-extension="true"${currentAttr} title="${escapeHtml(label)}"><span aria-hidden="true" data-tab-glyph>${escapeHtml(glyph)}</span> <span data-tab-label>${escapeHtml(label)}</span></a></li>`;
+                    return fill(this.#shells.settingsSubtabExtension, {
+                        href: escapeHtml(href),
+                        id: escapeHtml(id),
+                        currentAttr,
+                        label: escapeHtml(label),
+                        glyph: escapeHtml(glyph),
+                    });
                 }
                 const i18nAttr = meta !== undefined ? ` data-i18n="${meta.i18n}"` : "";
-                return `<li><a href="${escapeHtml(href)}" data-settings-section="${escapeHtml(id)}"${currentAttr} title="${escapeHtml(label)}"><span data-tab-label${i18nAttr}>${escapeHtml(label)}</span></a></li>`;
+                return fill(this.#shells.settingsSubtabBuiltin, {
+                    href: escapeHtml(href),
+                    id: escapeHtml(id),
+                    currentAttr,
+                    label: escapeHtml(label),
+                    i18nAttr,
+                });
             }).join("");
-        const subnavHtml = `<nav aria-label="Settings sections" data-service-subnav-wrap${standaloneCreate ? " hidden" : ""}><ul data-service-subnav>${subtabItems}</ul></nav>`;
 
         const activeExtension = extensionById.get(section) ?? null;
         let panelHtml;
         if (section === "service") {
-            panelHtml = this.#servicePanel();
+            panelHtml = this.#shells.settingsService;
         } else if (section === "workspaces") {
-            panelHtml = this.#workspacesPanel(openCreate);
+            panelHtml = openCreate
+                ? this.#shells.settingsWorkspaceCreate
+                : this.#shells.settingsSubsystemsOutlet;
         } else if (section === "sessions") {
-            panelHtml = this.#sessionsPanel(workspaceName, openCreate);
+            if (openCreate) {
+                const cancelHref = settingsPath("workspaces", { workspace: workspaceName || null }) ?? "/settings/service";
+                panelHtml = fill(this.#shells.settingsSessionCreate, {
+                    workspaceName: escapeHtml(workspaceName),
+                    cancelHref: escapeHtml(cancelHref),
+                });
+            } else {
+                panelHtml = this.#shells.settingsSubsystemsOutlet;
+            }
         } else if (section === "help") {
-            panelHtml = `<div data-settings-subsystems></div>${this.#aboutSection()}`;
+            panelHtml = `${this.#shells.settingsSubsystemsOutlet}${this.#aboutSection()}`;
         } else if (activeExtension !== null) {
-            panelHtml = `<section id="${escapeHtml(activeExtension.id)}" data-settings-panel="${escapeHtml(activeExtension.id)}" data-settings-extension="true" aria-label="${escapeHtml(activeExtension.label)}">${activeExtension.html}</section>`;
+            panelHtml = fill(this.#shells.settingsExtensionPanel, {
+                id: escapeHtml(activeExtension.id),
+                label: escapeHtml(activeExtension.label),
+                html: activeExtension.html,
+            });
         } else {
-            panelHtml = '<div data-settings-subsystems></div>';
+            panelHtml = this.#shells.settingsSubsystemsOutlet;
         }
 
-        const pageScripts = activeExtension !== null && activeExtension.scriptHref !== null
-            ? `<script type="module" src="${escapeHtml(activeExtension.scriptHref)}"></script>`
-            : "";
+        const pageScriptHrefs = activeExtension !== null && activeExtension.scriptHref !== null
+            ? [activeExtension.scriptHref]
+            : [];
 
         const sectionLabel = activeExtension?.label ?? BUILTIN_SECTION_META[section]?.label ?? section;
-        const feedbackBanner = '<aside data-settings-feedback data-feedback-level="idle" role="status" aria-live="polite" hidden>'
-            + '<span data-feedback-glyph aria-hidden="true"></span>'
-            + '<div data-feedback-body>'
-            + '<p data-text="ws-settings-message"></p>'
-            + '<p data-text="ws-settings-recovery"></p>'
-            + "</div>"
-            + '<button type="button" data-feedback-dismiss aria-label="Dismiss message" title="Dismiss">✕</button>'
-            + "</aside>";
-        const body = `<section id="workspace-settings" data-active-section="${escapeHtml(section)}" data-section-label="${escapeHtml(sectionLabel)}" data-active-scope="${effectiveScope}" aria-labelledby="workspace-settings-title" aria-busy="true" data-bind="aria-busy:ws-settings-loading">`
-            + `<h1 id="workspace-settings-title" data-sr-only>${escapeHtml(sectionLabel)}</h1>`
-            + subnavHtml
-            + feedbackBanner
-            + panelHtml
-            + "</section>";
+        const body = fill(this.#shells.settings, {
+            section: escapeHtml(section),
+            sectionLabel: escapeHtml(sectionLabel),
+            effectiveScope,
+            subnavHidden: standaloneCreate ? " hidden" : "",
+            subtabItems,
+            panel: panelHtml,
+        });
 
         const mainAttributes = ` data-settings-section="${escapeHtml(section)}"`
             + (workspaceName ? ` data-workspace-name="${escapeHtml(workspaceName)}"` : "")
@@ -736,7 +729,7 @@ export default class Documents {
             headerLead,
             headerNavTail,
             mainAttributes,
-            pageScripts,
+            pageScriptHrefs,
             styleNonce: query.styleNonce ?? null,
         });
     }
@@ -749,10 +742,14 @@ export default class Documents {
         const reason = STATUS_CODES[status];
         if (reason === undefined) throw new Error(`Unknown HTTP status: ${status}`);
         const title = `${status} ${reason}`;
-        return this.#render(title, '<article aria-labelledby="error-title"><header><h1 id="error-title">'
-            + `<span aria-hidden="true">⚠️</span> <span data-text="error-title">${escapeHtml(title)}</span></h1></header>`
-            + `<p data-text="error-message">${escapeHtml(message)}</p>`
-            + (recovery === undefined ? "" : `<p data-text="error-recovery">${escapeHtml(recovery)}</p>`)
-            + '<footer><a href="/" data-i18n="home">Home</a></footer></article>', "error", { styleNonce });
+        const recoveryBlock = recovery === undefined
+            ? ""
+            : fill(this.#shells.errorRecovery, { recovery: escapeHtml(recovery) });
+        const body = fill(this.#shells.error, {
+            title: escapeHtml(title),
+            message: escapeHtml(message),
+            recoveryBlock,
+        });
+        return this.#render(title, body, "error", { styleNonce });
     }
 }

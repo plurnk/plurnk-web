@@ -8,8 +8,9 @@ import { promisify } from "node:util";
 import { test } from "node:test";
 import { brotliDecompressSync, gunzipSync } from "node:zlib";
 import { chromium } from "playwright";
-import { build, createServer, preview } from "vite";
+import { buildWeb } from "../scripts/build.mjs";
 import createDevModule from "../scripts/dev-module.mjs";
+import { createDevServer, createPreviewServer } from "../scripts/dev-server.mjs";
 import Documents from "../src/documents.js";
 import { createAcpServerFixture } from "./acp-server-fixture.js";
 import verifyDirectories from "./directories.js";
@@ -29,30 +30,26 @@ async function copySources(directory) {
 }
 
 test("{§web-build} development reloads HTML and hot-updates CSS without the daemon", { timeout: 30_000 }, async () => {
-    const directory = await mkdtemp(new URL("../.vite-test-", import.meta.url));
+    const directory = await mkdtemp(new URL("../.build-test-", import.meta.url));
     let server;
     let browser;
     try {
         const root = await copySources(directory);
-        server = await createServer({
-            configFile: fileURLToPath(new URL("../vite.config.js", import.meta.url)),
-            root,
-            cacheDir: join(directory, ".cache"),
-            logLevel: "error",
-            server: { port: 0 },
+        server = await createDevServer({
+            webRoot: pathToFileURL(`${root}/`),
+            port: 0,
         });
-        await server.listen();
-        const address = server.httpServer.address();
+        const address = /** @type {import("node:net").AddressInfo} */ (server.httpServer.address());
         assert.equal(address.address, "127.0.0.1");
         browser = await chromium.launch();
         const page = await browser.newPage();
         const checkBrowser = browserDiagnostics(page.context());
-        const connected = page.waitForEvent("console", { predicate: (message) => message.text().includes("[vite] connected") });
-        await page.goto(`http://127.0.0.1:${address.port}/`);
+        const connected = page.waitForResponse((res) => res.url().endsWith("/__dev/events") && res.status() === 200);
+        await page.goto(`${server.url}/`);
         await connected;
         assert.equal(await page.locator("main").innerText(), "");
         assert.equal(await page.title(), "Plurnk");
-        assert.equal(await page.locator('script[src="/@vite/client"]').count(), 1);
+        assert.equal(await page.locator('script[src="/__dev/reload.js"]').count(), 1);
         assert.deepEqual(await page.locator('link[rel="stylesheet"]').evaluateAll((links) => links.map((link) => link.getAttribute("href"))),
             ["/styles/index.css"]);
         const entry = await readFile(join(root, "styles", "index.css"), "utf8");
@@ -96,11 +93,10 @@ test("{§web-build} development reloads HTML and hot-updates CSS without the dae
     }
 });
 
-test("{§web-index-documents} Vite dev and compiled preview preserve native directory navigation", { timeout: 60_000 }, async () => {
-    const directory = await mkdtemp(new URL("../.vite-test-", import.meta.url));
+test("{§web-index-documents} loopback dev and compiled preview preserve native directory navigation", { timeout: 60_000 }, async () => {
+    const directory = await mkdtemp(new URL("../.build-test-", import.meta.url));
     const root = join(directory, "web");
     const outDir = join(directory, "dist");
-    const configFile = fileURLToPath(new URL("../vite.config.js", import.meta.url));
     let development;
     let compiled;
     let browser;
@@ -113,16 +109,13 @@ test("{§web-index-documents} Vite dev and compiled preview preserve native dire
         await writeFile(join(root, "nested", "index.html"), template.replace("</main>", '<h1 id="greeting" data-i18n="greeting">Nested document</h1>'
             + '<a href="./index.html" data-i18n="index">Explicit index</a><a href="child.txt" data-i18n="asset">Child resource</a><a href="../" data-i18n="parent">Parent</a></main>'));
         await writeFile(join(root, "public", "nested", "child.txt"), "Child resource\n");
-        development = await createServer({ configFile, root, cacheDir: join(directory, ".cache"), logLevel: "error", server: { port: 0 } });
-        await development.listen();
-        await build({
-            configFile, root, logLevel: "error",
-            build: { outDir, rolldownOptions: { input: [join(root, "index.html"), join(root, "nested", "index.html")] } },
-        });
-        compiled = await preview({ configFile, root, logLevel: "error", build: { outDir }, preview: { port: 0 } });
+        const webRoot = pathToFileURL(`${root}/`);
+        development = await createDevServer({ webRoot, port: 0 });
+        await buildWeb({ webRoot, outDir });
+        compiled = await createPreviewServer({ outDir, port: 0 });
         browser = await chromium.launch();
         for (const server of [development, compiled]) {
-            const base = `http://127.0.0.1:${server.httpServer.address().port}`;
+            const base = server.url;
             await verifyDirectories(base);
             const context = await browser.newContext();
             const checkBrowser = browserDiagnostics(context);
@@ -161,14 +154,7 @@ test("{§web-index-documents} Vite dev and compiled preview preserve native dire
     } finally {
         await browser?.close();
         await development?.close();
-        if (compiled) {
-            await new Promise((resolve, reject) => {
-                compiled.httpServer.close((error) => error ? reject(error) : resolve());
-                if ("closeAllConnections" in compiled.httpServer) {
-                    compiled.httpServer.closeAllConnections();
-                }
-            });
-        }
+        await compiled?.close();
         await rm(directory, { recursive: true, force: true });
     }
 });
@@ -185,7 +171,7 @@ test("{§web-build} {§web-assets} dev-loader and dev-module serve live source e
     ]);
     assert.deepEqual(JSON.parse(stdout.trim()), [expectedModule, expectedManifest]);
 
-    const directory = await mkdtemp(new URL("../.vite-test-", import.meta.url));
+    const directory = await mkdtemp(new URL("../.build-test-", import.meta.url));
     let mod;
     let acp;
     let httpServer;
@@ -195,6 +181,7 @@ test("{§web-build} {§web-assets} dev-loader and dev-module serve live source e
         for (const name of ["brand.js", "documents.js", "http.js"]) {
             await cp(new URL(`../src/${name}`, import.meta.url), join(directory, "src", name));
         }
+        await cp(new URL("../src/shells/", import.meta.url), join(directory, "src", "shells"), { recursive: true });
         const documentsFile = join(directory, "src", "documents.js");
         mod = createDevModule({
             webRoot: pathToFileURL(`${root}/`),
@@ -245,17 +232,20 @@ test("{§web-build} {§web-assets} dev-loader and dev-module serve live source e
         const initialCss = await page.request.get(`${base}${stylesheetPath}`);
         assert.equal(initialCss.status(), 200);
 
-        const htmlFile = join(root, "index.html");
-        await writeFile(htmlFile, (await readFile(htmlFile, "utf8")).replace('title="Search (Ctrl+K)"', 'title="Live search"'));
+        const headerSearchShell = join(directory, "src", "shells", "header-search.html");
+        await writeFile(headerSearchShell, (await readFile(headerSearchShell, "utf8")).replace('title="Search (Ctrl+K)"', 'title="Live search"'));
         const stylesFile = join(root, "styles", "app-style.css");
         await writeFile(
             stylesFile,
             (await readFile(stylesFile, "utf8")).replace(/\}\s*$/u, "    :root { --dev-live-probe: 17px; }\n}\n"),
         );
-        await writeFile(documentsFile, (await readFile(documentsFile, "utf8")).replaceAll("Search workspaces and sessions…", "Filter live workspaces…"));
+        const searchShell = join(directory, "src", "shells", "search.html");
+        await writeFile(searchShell, (await readFile(searchShell, "utf8")).replaceAll("Search workspaces and sessions…", "Filter live workspaces…"));
+        await writeFile(documentsFile, (await readFile(documentsFile, "utf8")).replace('"Search"', '"Live Search"'));
 
         await page.reload();
         assert.equal(await page.locator('header a[title="Live search"]').count(), 1);
+        assert.equal(await page.title(), "Live Search — Plurnk");
         assert.equal(
             await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--dev-live-probe").trim()),
             "17px",

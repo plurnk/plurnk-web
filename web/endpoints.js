@@ -147,7 +147,7 @@ function rootDataset() {
 }
 
 /**
- * {§web-configuration} {§web-arrival} True when the HTML shell was stamped by the Node module (rather than standalone Vite dev).
+ * {§web-configuration} {§web-arrival} True when the HTML shell was stamped by the Node module (rather than standalone loopback dev).
  */
 export function isModuleDocument() {
     const el = globalThis.document?.documentElement;

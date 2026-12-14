@@ -3,9 +3,8 @@ import { once } from "node:events";
 import { readFile } from "node:fs/promises";
 import { createServer as createHttpServer } from "node:http";
 import { test } from "node:test";
-import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
-import { createServer, preview } from "vite";
+import { createDevServer, createPreviewServer } from "../scripts/dev-server.mjs";
 import {
     DEFAULT_SESSION_NAME,
     directoryPath,
@@ -219,7 +218,7 @@ test("{§web-workspace-creation} {§web-session-creation} {§web-workspace-setti
     assert.equal(folderlessFromSession.workspaceHref, "/settings/workspaces?workspace=work");
 });
 
-test("{§web-directory-addresses} native links round-trip through production, Vite dev and preview fixtures", { timeout: 90_000 }, async (t) => {
+test("{§web-directory-addresses} native links round-trip through production, loopback dev and preview fixtures", { timeout: 90_000 }, async (t) => {
     const source = await readFile(new URL("../web/index.html", import.meta.url), "utf8");
     const compiled = await readFile(new URL("../dist/index.html", import.meta.url), "utf8");
     const browserCases = [
@@ -250,36 +249,26 @@ test("{§web-directory-addresses} native links round-trip through production, Vi
     production.listen(0, "127.0.0.1");
     await once(production, "listening");
 
-    const configFile = fileURLToPath(new URL("../vite.config.js", import.meta.url));
-    const fixtures = {
-        name: "directory-address-test-documents",
-        configureServer(server) {
-            server.middlewares.use(async (req, res, next) => {
-                const directory = parseDirectory(req.url);
-                if (!directory) return next();
-                try {
-                    respond(res, await server.transformIndexHtml(req.url, render(source, directory)));
-                } catch (error) { next(error); }
-            });
+    const development = await createDevServer({
+        port: 0,
+        middleware: (req, res, { transformHtml }) => {
+            const directory = parseDirectory(req.url ?? "/");
+            if (!directory) return false;
+            respond(res, transformHtml(render(source, directory)));
+            return true;
         },
-        configurePreviewServer(server) {
-            server.middlewares.use((req, res, next) => {
-                const directory = parseDirectory(req.url);
-                if (directory) respond(res, render(compiled, directory));
-                else next();
-            });
-        },
-    };
-    const development = await createServer({ configFile, logLevel: "error", server: { port: 0 }, plugins: [fixtures] });
+    });
     t.after(() => development.close());
-    await development.listen();
-    const built = await preview({ configFile, logLevel: "error", preview: { port: 0 }, plugins: [fixtures] });
-    t.after(() => new Promise((resolve, reject) => {
-        built.httpServer.close((error) => error ? reject(error) : resolve());
-        if ("closeAllConnections" in built.httpServer) {
-            built.httpServer.closeAllConnections();
-        }
-    }));
+    const built = await createPreviewServer({
+        port: 0,
+        middleware: (req, res) => {
+            const directory = parseDirectory(req.url ?? "/");
+            if (!directory) return false;
+            respond(res, render(compiled, directory));
+            return true;
+        },
+    });
+    t.after(() => built.close());
     const browser = await chromium.launch();
     t.after(() => browser.close());
 

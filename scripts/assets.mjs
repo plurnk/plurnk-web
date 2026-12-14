@@ -1,7 +1,7 @@
 import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
 
 /**
- * Browser dependencies are bundled by Vite; licenses remain public static assets.
+ * Browser dependencies are bundled by esbuild; licenses remain public static assets.
  * @param {URL} [webRoot]
  */
 export default async function prepareAssets(webRoot = new URL("../web/", import.meta.url)) {

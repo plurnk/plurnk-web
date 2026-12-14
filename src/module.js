@@ -51,7 +51,8 @@ function productionAssets() {
     /** @type {{
      *   documents: Documents,
      *   resources: Map<string, LoadedAsset>,
-     *   rootHtml: string,
+     *   stylesheetPath: string,
+     *   scriptPaths: readonly string[],
      *   acpUrl: string | null,
      *   overviewSessions: number | null,
      *   overviewExcerptChars: number | null,
@@ -84,7 +85,9 @@ function productionAssets() {
                 nextResources,
                 current.defaultManifest,
             );
-            const documents = new Documents(current.rootHtml, {
+            const documents = new Documents({
+                stylesheetHref: current.stylesheetPath,
+                scriptHrefs: current.scriptPaths,
                 acpUrl: current.acpUrl,
                 overviewSessions: current.overviewSessions,
                 overviewExcerptChars: current.overviewExcerptChars,
@@ -128,13 +131,16 @@ function productionAssets() {
             if (root === undefined) throw new Error("The web asset inventory must include index.html.");
             const rootHtml = (await readAssetBytes(root)).toString("utf8");
             const stylesheetPath = Documents.stylesheet(rootHtml);
+            const scriptPaths = Documents.scripts(rootHtml);
             const stylesheetAsset = resources.get(stylesheetPath);
             if (!stylesheetAsset || stylesheetAsset.mediaType !== "text/css") {
                 throw new Error("The application stylesheet is absent from the web asset inventory.");
             }
             const defaultManifest = resources.get("/manifest.webmanifest");
             const { brand: activeBrand, settingsTabs, themeSignature } = await loadBrandAssets(brand, resources);
-            const documents = new Documents(rootHtml, {
+            const documents = new Documents({
+                stylesheetHref: stylesheetPath,
+                scriptHrefs: scriptPaths,
                 acpUrl,
                 overviewSessions,
                 overviewExcerptChars,
@@ -145,7 +151,8 @@ function productionAssets() {
             loaded = {
                 documents,
                 resources,
-                rootHtml,
+                stylesheetPath,
+                scriptPaths,
                 acpUrl,
                 overviewSessions,
                 overviewExcerptChars,

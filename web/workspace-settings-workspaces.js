@@ -150,17 +150,20 @@ export function mountWorkspacesSettingsController(article, {
             the(item, {
                 "ws-row-id": String(ws.id),
                 "ws-row-name": ws.name,
-                "ws-row-has-project": ws.projectRoot !== null ? "true" : "false",
+                "ws-row-has-project": ws.projectRoot !== null,
                 "ws-row-glyph": effectiveFolder !== null ? "🗂️" : "☁️",
                 "ws-row-path": wsPath,
                 "ws-row-folder": effectiveFolder ?? "Folderless",
                 "ws-row-state": isArchived ? "Archived" : "Active",
                 "ws-row-badge": isArchived ? "muted" : "ok",
-                "ws-row-archived": isArchived ? "true" : "false",
-                "ws-row-current": ws.name === ctx.workspaceName ? "true" : "false",
+                "ws-row-archived": isArchived,
+                "ws-row-current": ws.name === ctx.workspaceName,
             });
         });
-        the(servicePanel, { "collection-count": page.length });
+        the(servicePanel, {
+            "collection-count": page.length,
+            "collection-empty": page.length === 0,
+        });
     }
 
     /**

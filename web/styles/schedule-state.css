@@ -123,9 +123,12 @@
     }
 
     [data-schedule-catchup-wrap] > select {
+        --otm-form-element-spacing-inline: 0.6rem;
+
         inline-size: auto;
         margin: 0;
-        padding: calc(var(--otm-form-element-spacing-block) * 0.35) calc(var(--otm-form-element-spacing-inline) * 0.65);
+        padding-block: calc(var(--otm-form-element-spacing-block) * 0.35);
+        padding-inline-start: 0.6rem;
         font-size: 0.875em;
     }
 
@@ -316,8 +319,6 @@
     #workspace-settings [data-schedule-save-form]:is([data-schedule-repeat="every-minutes"], [data-schedule-repeat="every-hours"]) [data-schedule-repeat-field="time"],
     #workspace-settings [data-schedule-save-form]:not([data-schedule-repeat="monthly"]) [data-schedule-repeat-field="dom"],
     #workspace-settings [data-schedule-save-form]:not([data-schedule-repeat="weekly"]) [data-schedule-repeat-field="days"],
-    #workspace-settings li[data-schedule-obligation]:not([data-schedule-obligation="open"]) [data-schedule-mark-done],
-    #workspace-settings li[data-schedule-obligation="open"] [data-schedule-reopen],
     #workspace-settings [data-schedule-clock-note]:empty,
     #workspace-settings [data-schedule-next-line]:empty,
     #workspace-settings [data-schedule-fired-line]:empty,

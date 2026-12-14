@@ -16,7 +16,7 @@ do not confer ownership of daemon policy, identity or lifecycle.
 | Conversation history boundaries and pages | Daemon | Display explicitly fetched read-only pages alongside the SDK window; never upload archival presentation as agent input. |
 | Document structure and ordinary interaction | Semantic HTML and native controls | Templates, links, lists, forms and disclosures. |
 | Presentation state | OTM attributes and native element state | Project facts; CSS handles visual consequences. JavaScript handles behavior CSS cannot express. |
-| Asset compilation and packaging | Vite and the module's build | Ship a complete local asset inventory; no runtime asset build or CDN. |
+| Asset compilation and packaging | `esbuild` and the module's build | Ship a complete local asset inventory; no runtime asset build or CDN. |
 | Dynamic diagrams | Ondine in web-owned Node threads | Compile bounded source to standalone SVG; the browser displays a native image, not renderer markup. |
 
 Missing platform or OTM functionality is a request to its owner, not permission
@@ -42,7 +42,7 @@ deployment choices belong in the owning package's cascading environment.
   Semantic layout and presentation belong in CSS, not environment variables.
 - A browser-facing setting, if needed, is a public projection of the host's
   resolved configuration. Never expose the environment wholesale, introduce a
-  second browser configuration dialect, or bake deployment policy into Vite.
+  second browser configuration dialect, or bake deployment policy into the asset build.
 - Test deadlines and specimen data belong to their fixtures; they do not define
   product defaults. Tests of module configuration use the real panel.
 

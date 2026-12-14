@@ -12,7 +12,12 @@ export default async function verifySessionCards(t) {
     const inventory = JSON.parse(await readFile(new URL("../dist/assets.json", import.meta.url), "utf8"));
     const assets = new Map(await Promise.all(inventory.map(async ([path, file, contentType]) =>
         [path, { body: await readFile(new URL(`../dist/${file}`, import.meta.url)), contentType }])));
-    const documents = new Documents(assets.get("/index.html").body.toString(), { overviewSessions: 128 });
+    const rawTemplate = assets.get("/index.html").body.toString();
+    const documents = new Documents({
+        stylesheetHref: Documents.stylesheet(rawTemplate),
+        scriptHrefs: Documents.scripts(rawTemplate),
+        overviewSessions: 128,
+    });
 
     /** @type {Array<{ id: number, name: string, projectRoot: string | null, projectLabel: string | null, archivedAt: string | null }>} */
     let currentWorkspaces = [];

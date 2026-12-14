@@ -139,12 +139,15 @@ export function mountWorkspaceAndSessionSettings(article, {
                 "sess-row-details": details,
                 "sess-row-state": row.archived ? "archived" : row.lifecycle,
                 "sess-row-badge": badgeTone,
-                "sess-row-archived": row.archived ? "true" : "false",
-                "sess-row-current": row.name === ctx.sessionName ? "true" : "false",
+                "sess-row-archived": row.archived,
+                "sess-row-current": row.name === ctx.sessionName,
                 "session-kind": row.kind,
             });
         });
-        the(workspacePanel, { "collection-count": page.length });
+        the(workspacePanel, {
+            "collection-count": page.length,
+            "collection-empty": page.length === 0,
+        });
     }
 
     /**

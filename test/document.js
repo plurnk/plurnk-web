@@ -61,7 +61,7 @@ export default async function verifyDocument(browser, base) {
             assert.equal(await tab.getByRole("navigation", { name: "Main navigation" }).count(), 1);
             assert.ok(requests.some((url) => /\/assets\/.+\.js$/u.test(url)));
             assert.ok(styles.every((path) => requests.includes(new URL(path, base).href)));
-            assert.ok(!requests.some((url) => url.includes("/@vite/") || url.includes("/node_modules/")));
+            assert.ok(!requests.some((url) => url.includes("/__dev/") || url.includes("/node_modules/")));
             assert.ok(requests.every((url) => new URL(url).origin === new URL(base).origin));
             assert.deepEqual(errors, []);
             await verifyPageShell(tab, { title: "Plurnk", kind: "home" });

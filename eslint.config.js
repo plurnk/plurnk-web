@@ -6,7 +6,7 @@ import noUnsanitized from "eslint-plugin-no-unsanitized";
 
 // {§web-authoring} {§web-contract-checks} {§web-language} Authoring and specification boundaries are gated by lint.
 export default defineConfig(
-    { ignores: ["dist/**", "web/public/**", ".vite-test-*/**", ".module-test-*/**"] },
+    { ignores: ["dist/**", "web/public/**", ".build-test-*/**", ".module-test-*/**"] },
     {
         files: ["**/*.{js,mjs}"],
         extends: [js.configs.recommended],

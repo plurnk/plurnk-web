@@ -247,18 +247,21 @@ export function populateEnvPanel(panel, res, listScope, {
                 "env-alias": row.alias,
                 "env-kind": row.kind,
                 "env-origin": row.origin,
-                "env-readonly": row.readOnly ? "true" : "false",
+                "env-readonly": row.readOnly,
                 "env-value": row.displayValue,
                 "env-status": row.statusText,
                 "env-status-title": row.statusText,
                 "env-badge": badgeTone,
-                "env-overridable": row.overridable ? "true" : "false",
-                "env-editable-here": row.editableHere ? "true" : "false",
-                "env-resettable": row.resettable ? "true" : "false",
-                "env-removable": row.removable ? "true" : "false",
-                "env-enabled": row.enabled ? "true" : "false",
-                "env-editing": isEditing ? "true" : "false",
+                "env-overridable": row.overridable,
+                "env-editable-here": row.editableHere,
+                "env-resettable": row.resettable,
+                "env-removable": row.removable,
+                "env-enabled": row.enabled,
+                "env-can-enable": row.kind === "subprocess" && !row.enabled,
+                "env-can-disable": row.kind === "subprocess" && row.enabled,
+                "env-editing": isEditing,
                 "env-input-mode": inputMode,
+                "env-is-enum": enumChoices !== undefined,
             });
             if (isEditing) {
                 const inlineSelect = $(item, "select[data-env-inline-select]");
@@ -277,10 +280,11 @@ export function populateEnvPanel(panel, res, listScope, {
         });
     });
 
-    the(panel, { "env-count": filtered.length, "env-busy": busy ? "" : null });
-    for (const fieldset of $$(panel, 'fieldset[data-bind~="disabled:env-busy"]')) {
-        if (fieldset instanceof HTMLFieldSetElement) fieldset.disabled = busy;
-    }
+    the(panel, {
+        "env-count": filtered.length,
+        "env-empty": filtered.length === 0,
+        "env-busy": busy,
+    });
     return filtered.length;
 }
 
@@ -338,7 +342,7 @@ export function mountEnvSectionController(article, {
     function rerenderEnvPanel(focusEditor = false) {
         if (!envPanel) return;
         const scope = getScope();
-        populateEnvPanel(envPanel, lastEnvRes, scope, {
+        const count = populateEnvPanel(envPanel, lastEnvRes, scope, {
             configEntries: lastEnvConfigEntries,
             filterQuery: envFilterQuery,
             showReadOnly: showReadOnlyEnv,
@@ -352,7 +356,10 @@ export function mountEnvSectionController(article, {
                 : !showReadOnlyEnv
                     ? "No editable overrides at this scope."
                     : "No environment variables configured at this scope.";
-            the(envSection, { "env-empty-message": emptyMsg });
+            the(envSection, {
+                "env-empty": count === 0,
+                "env-empty-message": emptyMsg,
+            });
         }
         if (focusEditor && editingEnvTarget !== null) {
             for (const rowEl of $$(envPanel, 'li[data-env-editing="true"]')) {

@@ -232,8 +232,8 @@ export function mountMcpSettingsController(article, {
         const { alias, scope } = openMcpSecretsTarget;
         const info = mcpSecretsByServer.get(alias) ?? { keys: [], inheritedKeys: [] };
         box.hidden = false;
-        box.dataset.mcpSecretsEmpty = info.keys.length === 0 ? "true" : "false";
         the(box, {
+            "mcp-secrets-empty": info.keys.length === 0,
             "mcp-secrets-alias": alias,
             "mcp-secrets-scope": scope === "service" ? "🐹 Service" : "🗂️ Workspace",
         });

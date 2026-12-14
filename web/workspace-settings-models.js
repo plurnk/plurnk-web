@@ -164,21 +164,24 @@ export function mountModelsSection(article, {
                 : activeScope === "workspace"
                     ? ctx.workspaceId > 0 && modelEditable
                     : modelEditable;
-            const usableFlag = rowUsable ? "true" : "false";
             $.cloneEach(catalogBody, "#command-model", catalog.items, (tr, model) => {
                 const modalities = new Set(model.capabilities.inputModalities);
+                const hasImage = modalities.has("image");
+                const hasAudio = modalities.has("audio");
+                const hasPdf = modalities.has("pdf");
                 the(tr, {
                     "model-selector": model.selector,
                     "model-name": model.modelName,
-                    "model-input-image": modalities.has("image"),
-                    "model-input-audio": modalities.has("audio"),
-                    "model-input-pdf": modalities.has("pdf"),
+                    "model-has-modalities": hasImage || hasAudio || hasPdf,
+                    "model-input-image": hasImage,
+                    "model-input-audio": hasAudio,
+                    "model-input-pdf": hasPdf,
                     "model-context": formatContextExact(model.limits.contextTokens),
                     "model-price": formatModelPrice(model.cost),
                     "model-price-title": formatModelPriceDetail(model.cost),
                     "catalog-primary-label": labels.primary,
                     "catalog-child-label": labels.child,
-                    "model-session-usable": usableFlag,
+                    "model-session-usable": rowUsable,
                 });
             });
             const prevBtn = $(modelsPanel, "[data-models-prev]");
@@ -209,11 +212,14 @@ export function mountModelsSection(article, {
                 ? "Showing 0 of 0"
                 : `Showing ${rangeStart}–${rangeEnd} of ${catalog.total}`;
             the(modelsPanel, {
+                "models-is-service": activeScope === "service",
                 "catalog-count": catalog.items.length,
+                "models-catalog-empty": catalog.items.length === 0,
                 "model-empty": emptyMessage,
                 "model-range": rangeText,
                 "model-more": catalog.nextOffset === undefined ? "" : "More matches are available; narrow the search.",
             });
+            if (isBusy()) the(modelsPanel, "ws-settings-busy", true);
         }
     }
 
@@ -341,7 +347,6 @@ export function mountModelsSection(article, {
                     : activeScope === "workspace"
                         ? ctx.workspaceId > 0 && modelEditable
                         : modelEditable;
-                const usableFlag = rowUsable ? "true" : "false";
                 aliasRouteByName.clear();
                 for (const item of aliases) {
                     aliasRouteByName.set(item.alias, `${item.provider}/${item.model}`);
@@ -360,14 +365,22 @@ export function mountModelsSection(article, {
                         "alias-effort": item.effort ?? "Unspecified",
                         "alias-active": isScopedActive ? "Default" : "Configured",
                         "alias-badge": isScopedActive ? "accent" : "muted",
-                        "alias-default": isScopedActive ? "true" : "false",
-                        "alias-removable": activeScope === "service" && aliasEditable ? "true" : "false",
+                        "alias-default": isScopedActive,
+                        "alias-removable": activeScope === "service" && aliasEditable,
                         "alias-primary-label": labels.primary,
                         "alias-child-label": labels.child,
-                        "model-session-usable": usableFlag,
+                        "alias-primary-usable": rowUsable && !(activeScope === "service" && isScopedActive),
+                        "model-session-usable": rowUsable,
                     });
                 });
-                the(modelsPanel, { "alias-count": aliases.length });
+                the(modelsPanel, {
+                    "models-is-service": activeScope === "service",
+                    "alias-count": aliases.length,
+                    "models-aliases-empty": aliases.length === 0,
+                    "models-aliases-section-visible": activeScope === "service" || aliases.length > 0,
+                    "models-aliases-empty-visible": activeScope === "service" && aliases.length === 0,
+                });
+                if (isBusy()) the(modelsPanel, "ws-settings-busy", true);
             }
             return { abortedByNewerLookup: false };
         } catch (error) {

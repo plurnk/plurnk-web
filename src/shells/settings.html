@@ -1,0 +1,13 @@
+<section id="workspace-settings" data-active-section="{{section}}" data-section-label="{{sectionLabel}}" data-active-scope="{{effectiveScope}}" aria-labelledby="workspace-settings-title" aria-busy="true" data-bind="aria-busy:ws-settings-loading">
+    <h1 id="workspace-settings-title" data-sr-only>{{sectionLabel}}</h1>
+    <nav aria-label="Settings sections" data-service-subnav-wrap{{subnavHidden}}><ul data-service-subnav>{{subtabItems}}</ul></nav>
+    <aside data-settings-feedback data-feedback-level="idle" role="status" aria-live="polite" hidden>
+        <span data-feedback-glyph aria-hidden="true"></span>
+        <div data-feedback-body>
+            <p data-text="ws-settings-message"></p>
+            <p data-text="ws-settings-recovery"></p>
+        </div>
+        <button type="button" data-feedback-dismiss aria-label="Dismiss message" title="Dismiss">✕</button>
+    </aside>
+    {{panel}}
+</section>

@@ -16,9 +16,10 @@ test("{§web-route-settlement} module close drains admitted HTTP requests before
     const order = [];
     let inFlight = 0;
     let assetsClosed = false;
-    const documents = new Documents(
-        '<!doctype html><html><head><link rel="stylesheet" href="/app.css"><title>Plurnk</title></head><body><header><nav></nav></header><main></main></body></html>',
-    );
+    const documents = new Documents({
+        templatesHtml: "",
+        stylesheetHref: "/app.css",
+    });
     const module = createModule({
         async start() {},
         async snapshot() {

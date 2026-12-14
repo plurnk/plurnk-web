@@ -126,7 +126,8 @@
         max-inline-size: 100%;
         min-block-size: 2rem;
         margin: 0;
-        padding: 0.25rem 0.7rem;
+        padding-block: 0.25rem;
+        padding-inline-start: 0.7rem;
         overflow: hidden;
         border-color: var(--otm-muted-border-color);
         background-color: var(--otm-card-background-color);
@@ -142,12 +143,14 @@
     }
 
     body > header [data-scope-segment]:has(> [data-scope-link]:not([hidden])) > :is([data-scope-workspace-select], [data-scope-session-select]) {
+        --otm-form-element-spacing-inline: 0.8rem;
+
         flex: 0 0 auto;
         inline-size: 2.25rem;
         min-inline-size: 2.25rem;
         max-inline-size: 2.25rem;
         margin-inline-start: calc(var(--otm-border-width) * -1);
-        padding: 0.2rem 0.45rem;
+        padding: 0.2rem 0;
         border-start-start-radius: 0;
         border-end-start-radius: 0;
     }
@@ -201,7 +204,7 @@
         display: none;
     }
 
-    [hidden] {
+    [hidden]:not([hidden="until-found"]) {
         display: none;
     }
 }

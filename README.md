@@ -29,7 +29,7 @@ To disable the web client on a headless server, set `PLURNK_WEB_ENABLED=0` at ru
 
 ```sh
 npm ci --no-audit --no-fund
-npm run dev       # Vite frontend dev server
+npm run dev       # loopback esbuild frontend dev server
 npm run build     # build production bundle into dist/
 npm test          # spec-check, lint, contracts, and unit suites
 npm run test:intg # browser suites against plurnk-service
