@@ -2,6 +2,7 @@
 
 import { $, on, the } from "on_the_money";
 import { setServiceConfig, unsetServiceConfig } from "./config-actions.js";
+import { isImeComposing } from "./ime.js";
 
 /** @typedef {import("./config-actions.js").ModelProviderSummary} ModelProviderSummary */
 /** @typedef {import("./config-actions.js").ProviderCredentialKey} ProviderCredentialKey */
@@ -254,7 +255,7 @@ export function mountModelProvidersPanel(article, {
             renderProvidersList(lastProviders);
         }),
         on(article, "keydown", "input[data-provider-key-input]", (event) => {
-            if (event instanceof KeyboardEvent && event.key === "Escape" && editingProviderKey !== null) {
+            if (event instanceof KeyboardEvent && !isImeComposing(event) && event.key === "Escape" && editingProviderKey !== null) {
                 event.preventDefault();
                 editingProviderKey = null;
                 renderProvidersList(lastProviders);

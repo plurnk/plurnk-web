@@ -1,6 +1,7 @@
 import { $, $$, on, the } from "on_the_money";
 import { settingsPath } from "../src/directory-addresses.js";
 import { isFilesOnlyPolicy } from "./endpoints.js";
+import { isImeComposing } from "./ime.js";
 import { computeOrderedUnarchived } from "./workspace-workbench-state.js";
 
 /** @typedef {import("./workspace-workbench-state.js").WorkbenchSession} WorkbenchSession */
@@ -195,7 +196,7 @@ export function createWorkbenchTabs({
 
     on.target(window, "keydown", (rawEvent) => {
         if (isFilesOnlyPolicy()) return;
-        if (!(rawEvent instanceof KeyboardEvent) || rawEvent.defaultPrevented || rawEvent.isComposing || rawEvent.repeat) return;
+        if (!(rawEvent instanceof KeyboardEvent) || rawEvent.defaultPrevented || isImeComposing(rawEvent) || rawEvent.repeat) return;
         if ($("dialog[open]")) return;
 
         const altOnly = rawEvent.altKey && !rawEvent.ctrlKey && !rawEvent.metaKey && !rawEvent.shiftKey;

@@ -1,4 +1,5 @@
 import { $, $$, on, the } from "on_the_money";
+import { isImeComposing } from "./ime.js";
 import { createComposerAttachments, createPromptHistory } from "./session-attachments.js";
 import {
     acceptCommandSuggestion,
@@ -509,7 +510,7 @@ export function createSessionComposer({
         acceptComposeSuggestion(value);
     });
     on(compose, "keydown", "textarea", (event) => {
-        if (!(event instanceof KeyboardEvent) || event.isComposing) return;
+        if (!(event instanceof KeyboardEvent) || isImeComposing(event)) return;
         if (!event.ctrlKey && !event.altKey && !event.metaKey && !event.shiftKey
             && (event.key === "ArrowUp" || event.key === "ArrowDown")
             && draft.selectionStart === draft.selectionEnd) {
