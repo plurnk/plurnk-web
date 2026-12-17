@@ -94,7 +94,7 @@
         "stylelint": "^18.2.0",
         "stylelint-config-standard": "^41.1.0",
         "temml": "^0.14.1",
-        "typescript": "^7.0.2",
+        "typescript": "^7.1.2",
         "y-codemirror.next": "^0.3.6",
         "y-protocols": "^1.0.7",
         "yjs": "^13.6.33",
