@@ -134,6 +134,10 @@ export default async function verifyWorkspaceSettings({ t, withDaemon }) {
             await maxTurnsRow.waitFor({ state: "visible" });
             await maxTurnsRow.locator("[data-env-override]").click();
             await maxTurnsRow.locator("input[data-env-inline-input]").fill("15");
+            for (const flags of [{ isComposing: true }, { keyCode: 229 }]) {
+                await maxTurnsRow.locator("input[data-env-inline-input]").dispatchEvent("keydown", { key: "Escape", ...flags });
+            }
+            assert.equal(await maxTurnsRow.locator("input[data-env-inline-input]").inputValue(), "15", "IME Escape does not cancel inline environment edit");
             await maxTurnsRow.locator("[data-env-inline-save]").click();
             await page.waitForFunction(() => (document.querySelector('#workspace-settings [data-text="ws-settings-message"]')?.textContent ?? "").includes("PLURNK_SERVICE_MAX_TURNS: 15"));
             assert.equal(await envPanel.locator('section[data-env-scope-group="workspace"] li[data-env-alias="PLURNK_SERVICE_MAX_TURNS"] [data-text="env-value"]').textContent(), "15");

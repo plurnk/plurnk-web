@@ -3,6 +3,7 @@ import "./schema-validation.js";
 import { $, on, the } from "on_the_money";
 import { searchPath } from "../src/directory-addresses.js";
 import initDialogs from "./dialogs.js";
+import { isImeComposing } from "./ime.js";
 import {
     authLogoutUrl,
     daemonPolicy,
@@ -144,7 +145,7 @@ function resolveSearchHref() {
 
 // {§web-page-shell} Global Ctrl/Cmd+K focuses Search when already on /search, or opens /search preserving active context.
 on.target(window, "keydown", (rawEvent) => {
-    if (!(rawEvent instanceof KeyboardEvent) || rawEvent.defaultPrevented || rawEvent.isComposing || rawEvent.repeat) return;
+    if (!(rawEvent instanceof KeyboardEvent) || rawEvent.defaultPrevented || isImeComposing(rawEvent) || rawEvent.repeat) return;
     const modOnly = (rawEvent.metaKey !== rawEvent.ctrlKey) && !rawEvent.altKey && !rawEvent.shiftKey;
     if (!modOnly || (rawEvent.code !== "KeyK" && rawEvent.key.toLowerCase() !== "k")) return;
     if ($("dialog[open]") || isFilesOnlyPolicy()) return;

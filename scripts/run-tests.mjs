@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 const rootDir = fileURLToPath(new URL("../", import.meta.url));
 
 const UNIT_FILES = [
+    "test/ime.test.js",
     "test/deadline.test.js",
     "test/acp-transport.test.js",
     "test/session-command-parser.test.js",

@@ -10,6 +10,7 @@ import {
     unsetSessionConfig,
     unsetWorkspaceConfig,
 } from "./config-actions.js";
+import { isImeComposing } from "./ime.js";
 import { isRecord } from "./session-translator.js";
 
 /** @typedef {import("./config-actions.js").ConfigEntryView} ConfigEntryView */
@@ -532,7 +533,7 @@ export function mountEnvSectionController(article, {
             rerenderEnvPanel(false);
         }),
         on(article, "keydown", "[data-env-inline-form]", (event) => {
-            if (event instanceof KeyboardEvent && event.key === "Escape") {
+            if (event instanceof KeyboardEvent && !isImeComposing(event) && event.key === "Escape") {
                 event.preventDefault();
                 editingEnvTarget = null;
                 rerenderEnvPanel(false);

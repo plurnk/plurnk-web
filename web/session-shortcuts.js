@@ -1,5 +1,6 @@
 import { $, $$, on, the } from "on_the_money";
 import describeFailure from "./failure.js";
+import { isImeComposing } from "./ime.js";
 
 /** @typedef {import("./session-agent.js").SessionGate} SessionGate */
 
@@ -46,7 +47,7 @@ export function wireSessionShortcuts({
 }) {
     const offKeydown = on(document, "keydown", "body", (event) => {
         if (!main.isConnected || element.hidden) return;
-        if (!(event instanceof KeyboardEvent) || event.defaultPrevented || event.isComposing || event.repeat) return;
+        if (!(event instanceof KeyboardEvent) || event.defaultPrevented || isImeComposing(event) || event.repeat) return;
         if ($("dialog[open]")) return;
         if (event.key === "Tab" && event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey) {
             const inDraft = event.target === draft;
@@ -123,7 +124,7 @@ export function wireSessionShortcuts({
     });
 
     on(reviewForm, "keydown", "[data-proposal-edit-body]", (event) => {
-        if (!(event instanceof KeyboardEvent) || event.isComposing || event.repeat) return;
+        if (!(event instanceof KeyboardEvent) || isImeComposing(event) || event.repeat) return;
         if (event.key === "Enter" && (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey) {
             event.preventDefault();
             reviewForm.requestSubmit();

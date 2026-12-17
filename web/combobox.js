@@ -1,6 +1,7 @@
 import { $, on } from "on_the_money";
 import { combobox } from "on_the_money/combobox";
 import { createDeadline } from "./deadline.js";
+import { isImeComposing } from "./ime.js";
 
 const MODEL_SEARCH_DEBOUNCE_MS = 100;
 let comboboxCounter = 0;
@@ -77,7 +78,7 @@ export function attachCombobox(container, {
     }
 
     const offKeydown = on(input, "keydown", '[role="combobox"]', (rawEvent) => {
-        if (!(rawEvent instanceof KeyboardEvent) || rawEvent.isComposing) return;
+        if (!(rawEvent instanceof KeyboardEvent) || isImeComposing(rawEvent)) return;
         if (rawEvent.key === "Escape") {
             if (!inline && input.getAttribute("aria-expanded") === "true") {
                 rawEvent.stopPropagation();

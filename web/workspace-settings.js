@@ -3,6 +3,7 @@ import { resolveSettingsScope } from "../src/directory-addresses.js";
 import { createDeadline } from "./deadline.js";
 import { daemonPolicy, isFilesOnlyPolicy, onDaemonPolicy, resolveWorkspaceFileAccess, serviceVersion } from "./endpoints.js";
 import describeFailure from "./failure.js";
+import { isImeComposing } from "./ime.js";
 import managementAction from "./management-action.js";
 import { isPageDeparture, isPageUnloading, navigateTo } from "./page-lifetime.js";
 import {
@@ -573,7 +574,7 @@ export async function createWorkspaceSettingsController(article, getContext, {
 
         const offEscape = on.target(document, "keydown", (event) => {
             if (isFilesOnlyPolicy()) return;
-            if (!(event instanceof KeyboardEvent) || event.key !== "Escape" || event.defaultPrevented) return;
+            if (!(event instanceof KeyboardEvent) || isImeComposing(event) || event.key !== "Escape" || event.defaultPrevented) return;
             if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
             if ($("dialog[open]") || $(article, '[role="combobox"][aria-expanded="true"]')) return;
             const target = event.target;

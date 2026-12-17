@@ -201,7 +201,7 @@ export default async function verifySessionInput({ t, withDaemon }) {
         await field.pressSequentially("And Ctrl+J third line.");
         const body = await field.inputValue();
         assert.equal(body, "Lifecycle fixture: keyboard-input.\nKeep this second line.\nAnd Ctrl+J third line.");
-        for (const flags of [{ isComposing: true }, { repeat: true }, { altKey: true }, { ctrlKey: true, metaKey: true }]) {
+        for (const flags of [{ isComposing: true }, { keyCode: 229 }, { repeat: true }, { altKey: true }, { ctrlKey: true, metaKey: true }]) {
             await field.dispatchEvent("keydown", { key: "Enter", ...flags });
         }
         assert.equal(await field.inputValue(), body);
