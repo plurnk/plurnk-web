@@ -281,7 +281,7 @@ export default function sessionCommands(main, actions) {
                     );
                     return true;
                 }
-                const { parseFamilyCommand } = await import("@plurnk/plurnk-contracts");
+                const { parseFamilyCommand } = await import("@plurnk/plurnk-client-kit");
                 const parsed = parseFamilyCommand(name, args);
                 if (parsed.sub === "list") {
                     const scopePrefix = parsed.scopePrefix === "service" || parsed.scopePrefix === "session"
@@ -362,7 +362,7 @@ export default function sessionCommands(main, actions) {
             }
             if (name === "update") {
                 const [{ formatServiceUpdateReport }, res] = await Promise.all([
-                    import("@plurnk/plurnk-contracts"),
+                    import("@plurnk/plurnk-client-kit"),
                     call("service.update", {}),
                 ]);
                 signal.throwIfAborted();

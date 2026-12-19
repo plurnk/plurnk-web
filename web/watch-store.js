@@ -4,14 +4,16 @@
 import {
     createWatchState as createBaseWatchState,
     hydrateWatchState as hydrateBaseWatchState,
-    isActiveLoopLifecycle,
-    isRecord,
-    lifecycleOfLoopStatus,
     projectWatchOverview,
     reduceWatchNotification as reduceBaseWatchNotification,
     watchSessionKey,
+} from "@plurnk/plurnk-client-kit";
+import {
+    isActiveLoopLifecycle,
+    isRecord,
+    lifecycleOfLoopStatus,
 } from "@plurnk/plurnk-contracts";
-import { parseStorageSummary } from "@plurnk/plurnk-contracts";
+import { parseStorageSummary } from "@plurnk/plurnk-client-kit";
 
 export {
     isActiveLoopLifecycle,
@@ -22,10 +24,10 @@ export {
 };
 
 /** @typedef {import("./storage-format.js").StorageSummary} WatchStorageState */
-/** @typedef {import("@plurnk/plurnk-contracts").WatchWorkspace} WatchWorkspace */
-/** @typedef {import("@plurnk/plurnk-contracts").WatchSession} WatchSession */
-/** @typedef {import("@plurnk/plurnk-contracts").WatchProposal} WatchProposalGate */
-/** @typedef {import("@plurnk/plurnk-contracts").WatchInteraction} WatchInteractionGate */
+/** @typedef {import("@plurnk/plurnk-client-kit").WatchWorkspace} WatchWorkspace */
+/** @typedef {import("@plurnk/plurnk-client-kit").WatchSession} WatchSession */
+/** @typedef {import("@plurnk/plurnk-client-kit").WatchProposal} WatchProposalGate */
+/** @typedef {import("@plurnk/plurnk-client-kit").WatchInteraction} WatchInteractionGate */
 
 /**
  * @typedef {{
@@ -39,7 +41,7 @@ export {
  */
 
 /**
- * @typedef {import("@plurnk/plurnk-contracts").WatchState & {
+ * @typedef {import("@plurnk/plurnk-client-kit").WatchState & {
  *   readonly storage: WatchStorageState | null,
  * }} WatchState
  */

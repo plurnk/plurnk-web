@@ -263,7 +263,7 @@ export function formatExecResults(rawResult) {
 
 /**
  * @param {string} family
- * @param {import("@plurnk/plurnk-contracts").ParsedFamilyCommand} parsed
+ * @param {import("@plurnk/plurnk-client-kit").ParsedFamilyCommand} parsed
  * @param {unknown} res
  * @returns {{ message: string, literal?: string }}
  */

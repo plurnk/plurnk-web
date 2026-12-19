@@ -2,14 +2,14 @@ import {
     FAMILY_SUBCOMMANDS_BY_FAMILY,
     INTERACTIVE_COMMANDS,
     SCHEDULE_ADD_FLAGS,
-} from "@plurnk/plurnk-contracts";
+} from "@plurnk/plurnk-client-kit";
 
 /** @returns {"⌘" | "Ctrl"} */
 export const primaryModifierLabel = () =>
     /\b(?:Macintosh|Mac OS|iPhone|iPad|iPod)\b/iu.test(navigator.userAgent) ? "⌘" : "Ctrl";
 
 const CONTRACTS_HAS_REWIND = INTERACTIVE_COMMANDS.some((spec) => spec.name === "rewind");
-/** @type {import("@plurnk/plurnk-contracts").InteractiveCommandSpec} */
+/** @type {import("@plurnk/plurnk-client-kit").InteractiveCommandSpec} */
 const REWIND_COMMAND_SPEC = Object.freeze({
     name: "rewind",
     usage: "/rewind <cursor>",

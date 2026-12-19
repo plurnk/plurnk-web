@@ -96,7 +96,7 @@ export default function observeSession(element, { main: suppliedMain = $("#main"
     const presentState = sessionState(element, main);
     const effectiveTransport = transport ?? ($('#workspace-tabs[data-live="true"]') ? "ws" : "http");
     const agent = new SessionAgent({ url: acpUrl(), sessionId, transport: effectiveTransport });
-    void import("@plurnk/plurnk-contracts").catch(() => {});
+    void import("@plurnk/plurnk-client-kit").catch(() => {});
 
     /** @type {string | null | undefined} */
     let workspaceProjectRoot = undefined;

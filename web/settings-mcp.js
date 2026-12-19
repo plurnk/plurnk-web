@@ -1,6 +1,6 @@
 // {§web-workspace-settings} MCP server configuration, repeatable write-only secrets, and OAuth controller.
 
-import { tokenizeSlashArgs } from "@plurnk/plurnk-contracts";
+import { tokenizeSlashArgs } from "@plurnk/plurnk-client-kit";
 import { $, $$, on, the } from "on_the_money";
 import { isRecord } from "./session-translator.js";
 
