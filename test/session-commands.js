@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { INTERACTIVE_COMMANDS } from "@plurnk/plurnk-contracts";
+import { INTERACTIVE_COMMANDS } from "@plurnk/plurnk-client-kit";
 import { inputPage, onAcpSent } from "./session-input.js";
 import { httpFailure } from "./browser-diagnostics.js";
 

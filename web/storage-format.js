@@ -8,10 +8,10 @@ import {
     formatStorageUsageLine,
     isStorageQuotaState,
     parseStorageSummary,
-} from "@plurnk/plurnk-contracts";
+} from "@plurnk/plurnk-client-kit";
 
 /** @typedef {import("@plurnk/plurnk-contracts").StorageQuotaState} StorageQuotaState */
-/** @typedef {import("@plurnk/plurnk-contracts").StorageSummary} StorageSummary */
+/** @typedef {import("@plurnk/plurnk-client-kit").StorageSummary} StorageSummary */
 
 export {
     formatBytes,

@@ -1,4 +1,5 @@
-import { flattenConfigSelectOptions, isRecord, parseSessionConfigOptions } from "@plurnk/plurnk-contracts";
+import { flattenConfigSelectOptions, parseSessionConfigOptions } from "@plurnk/plurnk-client-kit";
+import { isRecord } from "@plurnk/plurnk-contracts";
 
 /**
  * Normalize ACPv2 `configOptions` entries (`configId` -> `id`) before delegating to `parseSessionConfigOptions`.

@@ -1,13 +1,15 @@
 import { $, on, the } from "on_the_money";
 import {
-    Validator,
-    isRecord as object,
     parseElicitationSchema,
     resolveLocalSchemaRef,
+} from "@plurnk/plurnk-client-kit";
+import {
+    Validator,
+    isRecord as object,
 } from "@plurnk/plurnk-contracts";
 
 /** @typedef {Record<string, unknown>} Schema */
-/** @typedef {import("@plurnk/plurnk-contracts").ParsedElicitationField} ParsedField */
+/** @typedef {import("@plurnk/plurnk-client-kit").ParsedElicitationField} ParsedField */
 const OBJECT_KEYS = new Set(["$schema", "$defs", "definitions", "type", "properties", "required", "additionalProperties", "title", "description"]);
 const FIELD_KEYS = new Set([
     "$ref", "type", "title", "description", "enum", "enumNames", "oneOf", "anyOf", "items", "minItems", "maxItems", "uniqueItems",

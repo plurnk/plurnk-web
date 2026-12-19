@@ -1,5 +1,5 @@
 import { $, $$, on } from "on_the_money";
-import { buildNotificationsUrl, parseSseByteStream } from "@plurnk/plurnk-contracts";
+import { buildNotificationsUrl, parseSseByteStream } from "@plurnk/plurnk-client-kit";
 import accessHeaders from "./access-headers.js";
 import { boundedFetch } from "./deadline.js";
 import { acpOrigin, acpUrl } from "./endpoints.js";

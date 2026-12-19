@@ -67,14 +67,27 @@ console.log(`Gating ${head} in ${clone}`);
 await git(["clone", "--quiet", "--shared", "--no-checkout", checkout, clone], checkout);
 await git(["checkout", "--quiet", "--detach", head], clone);
 try {
+    const preCiManifestPath = join(clone, "package.json");
+    const preCiManifestRaw = await readFile(preCiManifestPath, "utf8");
+    const preCiLock = JSON.parse(await readFile(join(clone, "package-lock.json"), "utf8"));
+    const preCiManifest = JSON.parse(preCiManifestRaw);
+    if (preCiManifest.peerDependencies) {
+        for (const peerName of Object.keys(preCiManifest.peerDependencies)) {
+            if (peerName.startsWith("@plurnk/") && !Object.hasOwn(preCiLock.packages ?? {}, `node_modules/${peerName}`)) {
+                delete preCiManifest.peerDependencies[peerName];
+            }
+        }
+        await writeFile(preCiManifestPath, `${JSON.stringify(preCiManifest, null, 4)}\n`);
+    }
     await npm(["ci", "--no-audit", "--no-fund"], clone);
+    await writeFile(preCiManifestPath, preCiManifestRaw);
     await npm(["run", "deps:check"], clone);
     // Candidate public declarations, authorization specimens and substrate archives beside the locked registry graph.
     const substrateArchives = (await readdir(resolvedDirectory))
         .filter((name) => /^on_the_money-[^/]*\.tgz$/u.test(name))
         .map((name) => join(resolvedDirectory, name));
     const peerArchives = [
-        ...archives.filter((path) => /\/plurnk-plurnk-(?:acp|contracts|meta|mimetypes|modules|parser|schemes|spec-check)-/u.test(path)),
+        ...archives.filter((path) => /\/plurnk-plurnk-(?:acp|client-kit|contracts|meta|mimetypes|modules|parser|schemes|spec-check)-/u.test(path)),
         ...substrateArchives,
     ];
     // Align the throwaway clone's @plurnk/* dependency and peer ranges to the candidate archive majors

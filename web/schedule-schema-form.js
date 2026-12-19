@@ -1,5 +1,6 @@
 import { $, the } from "on_the_money";
-import { EFFORTS, extractPrimaryType, isRecord, resolveLocalSchemaRef } from "@plurnk/plurnk-contracts";
+import { extractPrimaryType, resolveLocalSchemaRef } from "@plurnk/plurnk-client-kit";
+import { EFFORTS, isRecord } from "@plurnk/plurnk-contracts";
 
 const TURN_ONLY_PLURNK_TOOLS = new Set(["done", "fail", "wait", "question"]);
 
