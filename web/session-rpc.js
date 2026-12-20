@@ -124,6 +124,32 @@ export function buildMonitoredWebSocketConfig({
                 });
             };
         }
+
+        /**
+         * Defer browser `.close()` until `"open"` when tearing down a `CONNECTING` socket so Chromium/WebKit
+         * complete the local upgrade cleanly instead of logging a pre-establishment close warning.
+         * @param {number} [code]
+         * @param {string} [reason]
+         */
+        close(code, reason) {
+            if (this.readyState === 0) {
+                this.onmessage = null;
+                this.onerror = null;
+                this.onclose = null;
+                this.onopen = () => {
+                    this.onopen = null;
+                    try {
+                        if (code === undefined) super.close();
+                        else super.close(code, reason);
+                    } catch { /* ignore */ }
+                };
+                return;
+            }
+            if (this.readyState === 1) {
+                if (code === undefined) super.close();
+                else super.close(code, reason);
+            }
+        }
     };
 
     return {

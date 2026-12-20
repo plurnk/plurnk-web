@@ -578,13 +578,26 @@ export function createLiveCollabEditor(container, {
                 } catch { /* ignore */ }
             }
             pendingFlushBeforeClose = false;
-            closing.onopen = null;
             closing.onmessage = null;
             closing.onerror = null;
             closing.onclose = null;
-            try {
-                closing.close(code, reason);
-            } catch { /* ignore */ }
+            if (closing.readyState === 0) {
+                closing.onopen = () => {
+                    closing.onopen = null;
+                    try {
+                        if (code === undefined) closing.close();
+                        else closing.close(code, reason);
+                    } catch { /* ignore */ }
+                };
+            } else {
+                closing.onopen = null;
+                if (closing.readyState === WS_READY_OPEN) {
+                    try {
+                        if (code === undefined) closing.close();
+                        else closing.close(code, reason);
+                    } catch { /* ignore */ }
+                }
+            }
         }
     }
 
