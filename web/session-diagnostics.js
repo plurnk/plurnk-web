@@ -1,3 +1,4 @@
+import { Validator } from "@plurnk/plurnk-contracts";
 import { $, the } from "on_the_money";
 import card, { nameCard } from "./card.js";
 
@@ -64,7 +65,6 @@ export default function diagnostics(root) {
                     && Reflect.get(plurnk.notice, "kind") === "search_progress"
                     && Reflect.get(plurnk.notice, "phase") !== "failed"))) return;
         const value = isNotice ? plurnk.notice : plurnk.problem;
-        const { Validator } = await import("@plurnk/plurnk-contracts");
         const fields = isNotice ? noticeFields(Validator.assertNotice(value))
             : problemFields(Validator.assertProblemDetails(value));
         const attribution = typeof plurnk.subagentRunId === "string" ? plurnk.subagentRunId : "";
