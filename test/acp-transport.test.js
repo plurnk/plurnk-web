@@ -6,6 +6,7 @@ import managementAction, { isIdempotentReadAction } from "../web/management-acti
 import { refreshOidcGrant, writeOidcGrant, clearOidcState } from "../web/oidc.js";
 import SessionAgent from "../web/session-agent.js";
 import { SessionGateBook } from "../web/session-gates.js";
+import { buildMonitoredWebSocketConfig } from "../web/session-rpc.js";
 import { createAcpServerFixture } from "./acp-server-fixture.js";
 
 /**
@@ -559,4 +560,78 @@ test("{§web-workspace-settings} {§web-workspace-tabs} 2-slot Web Locks semapho
         assert.equal(/** @type {any} */ (sessCfg).entries[0].key, "PLURNK_SERVICE_PROPOSALS");
     }
     assert.ok(peakSockets <= maxHttpSockets, `peak sockets (${peakSockets}) stayed within 5-socket HTTP/1.1 budget`);
+});
+
+test("{§web-workspace-tabs} {§web-session-archive} MonitoredWebSocket defers close() while CONNECTING until open to prevent browser pre-establishment warnings", (t) => {
+    withDaemonOrigin(t, "http://127.0.0.1:44893");
+    const prevWs = Object.getOwnPropertyDescriptor(globalThis, "WebSocket");
+    /** @type {Array<{ code?: number, reason?: string, stateAtClose: number }>} */
+    const closedCalls = [];
+
+    class FakeBrowserWebSocket {
+        /**
+         * @param {string | URL} url
+         */
+        constructor(url) {
+            this.url = String(url);
+            this.readyState = 0;
+            /** @type {(() => void) | null} */
+            this.onopen = null;
+            /** @type {((event: any) => void) | null} */
+            this.onmessage = null;
+            /** @type {((event: any) => void) | null} */
+            this.onerror = null;
+            /** @type {((event: any) => void) | null} */
+            this.onclose = null;
+        }
+
+        /**
+         * @param {number} [code]
+         * @param {string} [reason]
+         */
+        close(code, reason) {
+            closedCalls.push({ code, reason, stateAtClose: this.readyState });
+            this.readyState = 3;
+        }
+    }
+
+    Object.defineProperty(globalThis, "WebSocket", {
+        configurable: true,
+        writable: true,
+        value: FakeBrowserWebSocket,
+    });
+    t.after(() => {
+        if (prevWs) Object.defineProperty(globalThis, "WebSocket", prevWs);
+        else Reflect.deleteProperty(globalThis, "WebSocket");
+    });
+
+    let openedCallbacks = 0;
+    const { WebSocketClass } = buildMonitoredWebSocketConfig({
+        baseUrl: "/acp",
+        headers: {},
+        connSignal: new AbortController().signal,
+        getNotificationChain: async () => {},
+        getStreamProblem: () => undefined,
+        emitLiveOutcome: () => {},
+        onOpened: () => { openedCallbacks += 1; },
+        onCancelRequest: () => {},
+    });
+
+    // 1. Closing while CONNECTING (readyState === 0) defers super.close() until onopen fires.
+    const connecting = new WebSocketClass("ws://127.0.0.1:44893/acp");
+    connecting.close(1000, "archived");
+    assert.equal(closedCalls.length, 0, "does not call native close() while CONNECTING");
+    connecting.readyState = 1;
+    connecting.onopen?.();
+    assert.equal(openedCallbacks, 0, "cancelled socket does not fire onOpened");
+    assert.deepEqual(closedCalls, [{ code: 1000, reason: "archived", stateAtClose: 1 }]);
+
+    // 2. Closing while OPEN (readyState === 1) calls super.close() synchronously.
+    const established = new WebSocketClass("ws://127.0.0.1:44893/acp");
+    established.readyState = 1;
+    established.onopen?.();
+    assert.equal(openedCallbacks, 1);
+    established.close();
+    assert.equal(closedCalls.length, 2);
+    assert.deepEqual(closedCalls[1], { code: undefined, reason: undefined, stateAtClose: 1 });
 });
