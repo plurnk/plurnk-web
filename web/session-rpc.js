@@ -82,6 +82,10 @@ export function buildMonitoredWebSocketConfig({
     const wsHref = toAcpWebSocketUrl(withAccessTokenQuery(resolveAcpUrl(baseUrl), bearerMatch ? bearerMatch[1] : null));
 
     const MonitoredWebSocket = class extends globalThis.WebSocket {
+        #closed = false;
+        /** @type {(() => void) | null} */
+        #closeOnOpen = null;
+
         /**
          * @param {string | URL} url
          * @param {string | string[]} [protocols]
@@ -90,12 +94,18 @@ export function buildMonitoredWebSocketConfig({
             super(url, protocols);
             let opened = false;
             this.onopen = () => {
+                if (this.#closed) {
+                    const finish = this.#closeOnOpen;
+                    this.#closeOnOpen = null;
+                    finish?.();
+                    return;
+                }
                 opened = true;
                 onOpened();
             };
             /** @param {MessageEvent} event */
             this.onmessage = (event) => {
-                if (typeof event.data !== "string" || !event.data.includes("$/cancel_request")) return;
+                if (this.#closed || typeof event.data !== "string" || !event.data.includes("$/cancel_request")) return;
                 try {
                     const parsed = JSON.parse(event.data);
                     if (isRecord(parsed) && parsed.method === "$/cancel_request") {
@@ -105,9 +115,9 @@ export function buildMonitoredWebSocketConfig({
             };
             /** @param {CloseEvent} event */
             this.onclose = (event) => {
-                if (connSignal.aborted) return;
+                if (this.#closed || connSignal.aborted) return;
                 void getNotificationChain().then(() => {
-                    if (connSignal.aborted) return;
+                    if (this.#closed || connSignal.aborted) return;
                     const problem = getStreamProblem();
                     if (problem !== undefined) {
                         emitLiveOutcome({ stopReason: "error", error: problem });
@@ -132,12 +142,9 @@ export function buildMonitoredWebSocketConfig({
          * @param {string} [reason]
          */
         close(code, reason) {
+            this.#closed = true;
             if (this.readyState === 0) {
-                this.onmessage = null;
-                this.onerror = null;
-                this.onclose = null;
-                this.onopen = () => {
-                    this.onopen = null;
+                this.#closeOnOpen = () => {
                     try {
                         if (code === undefined) super.close();
                         else super.close(code, reason);
