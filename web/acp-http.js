@@ -1,3 +1,4 @@
+import { Validator } from "@plurnk/plurnk-contracts";
 import { boundedFetch, settleAcceptedResponse } from "./deadline.js";
 import {
     extractProblemRecord,
@@ -59,7 +60,6 @@ export async function unwrapAcpFailure(error) {
     const normalized = normalizeProblemCandidate(candidate);
     if (normalized !== null) {
         try {
-            const { Validator } = await import("@plurnk/plurnk-contracts");
             const problem = Validator.assertProblemDetails(normalized.validationInput);
             const formatted = formatProblemRecord({ ...problem, detail: normalized.rawDetail });
             return Object.assign(

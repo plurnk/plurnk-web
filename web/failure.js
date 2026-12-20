@@ -1,3 +1,4 @@
+import { Validator } from "@plurnk/plurnk-contracts";
 import { isRecord } from "./session-translator.js";
 
 /**
@@ -176,7 +177,6 @@ export default async function describeFailure(error) {
     }
 
     try {
-        const { Validator } = await import("@plurnk/plurnk-contracts");
         for (const candidate of candidates) {
             const normalized = normalizeProblemCandidate(candidate);
             if (!normalized) continue;

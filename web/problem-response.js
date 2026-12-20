@@ -1,3 +1,4 @@
+import { Validator } from "@plurnk/plurnk-contracts";
 import { readBodyBounded } from "./deadline.js";
 import { formatProblemRecord, normalizeProblemCandidate } from "./failure.js";
 
@@ -17,13 +18,10 @@ export default async function refusal(response, options = {}) {
         return null;
     }
     try {
-        const [{ Validator }, body] = await Promise.all([
-            import("@plurnk/plurnk-contracts"),
-            readBodyBounded(() => response.json(), {
-                timeoutMs: options.timeoutMs ?? PROBLEM_BODY_TIMEOUT_MS,
-                ...(options.signals ? { signals: [...options.signals] } : {}),
-            }),
-        ]);
+        const body = await readBodyBounded(() => response.json(), {
+            timeoutMs: options.timeoutMs ?? PROBLEM_BODY_TIMEOUT_MS,
+            ...(options.signals ? { signals: [...options.signals] } : {}),
+        });
         const normalized = normalizeProblemCandidate(body);
         if (!normalized) return null;
         const problem = Validator.assertProblemDetails(normalized.validationInput);
