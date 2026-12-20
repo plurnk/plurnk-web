@@ -4,7 +4,7 @@
 
 ### Major Changes
 
-- **Lockstep `v14.0.0` & `@plurnk/plurnk-client-kit` Adoption:** Import shared interactive slash, schedule, and family command helpers, browser OAuth 2.1 PKCE helpers, SSE watch/notification stores, and session UI projections from `@plurnk/plurnk-client-kit` instead of `@plurnk/plurnk-contracts`, bundle `Validator` statically on offline and shutdown error paths, and align `@plurnk/plurnk-meta`, `@plurnk/plurnk-acp`, `@plurnk/plurnk-client-kit`, `@plurnk/plurnk-contracts`, and `@plurnk/plurnk-modules` to `^14.0.0` (`#5`).
+- **Lockstep `v14.0.0` & `@plurnk/plurnk-client-kit` Adoption:** Import shared interactive slash, schedule, and family command helpers, browser OAuth 2.1 PKCE helpers, SSE watch/notification stores, and session UI projections from `@plurnk/plurnk-client-kit` instead of `@plurnk/plurnk-contracts`, bundle `Validator` statically on offline and shutdown error paths, defer browser `WebSocket.close()` while `CONNECTING` until `open`, and align `@plurnk/plurnk-meta`, `@plurnk/plurnk-acp`, `@plurnk/plurnk-client-kit`, `@plurnk/plurnk-contracts`, and `@plurnk/plurnk-modules` to `^14.0.0` (`#5`).
 
 ## 13.0.0
 
