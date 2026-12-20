@@ -19,7 +19,7 @@
             "requirement": "caret",
             "resolved": "2.15.0",
             "verifiedLatest": "2.15.0",
-            "verifiedAt": "2026-12-12",
+            "verifiedAt": "2026-12-20",
             "budgetDays": 14,
             "why": "ACP v2 draft; wire protocol and browser client SDK surface may change in any release"
         },
@@ -28,7 +28,7 @@
             "requirement": "exact",
             "resolved": "0.0.2",
             "verifiedLatest": "0.0.2",
-            "verifiedAt": "2026-12-07",
+            "verifiedAt": "2026-12-20",
             "budgetDays": 30,
             "why": "pinned exact at zero-dependency 0.0.2 under waiver #1 until upstream drops incur runtime dependency"
         }
