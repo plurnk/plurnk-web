@@ -56,7 +56,7 @@
         "LICENSE"
     ],
     "dependencies": {
-        "@plurnk/plurnk-meta": "^14.0.0",
+        "@plurnk/plurnk-meta": "^14.1.0",
         "negotiator": "^1.1.0",
         "ondine": "0.0.2",
         "piscina": "^5.4.0"
