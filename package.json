@@ -68,7 +68,7 @@
         "@plurnk/plurnk-modules": "^14.0.0"
     },
     "devDependencies": {
-        "@agentclientprotocol/sdk": "^2.15.0",
+        "@agentclientprotocol/sdk": "^2.16.0",
         "@codemirror/commands": "^6.11.2",
         "@codemirror/lang-markdown": "^6.5.3",
         "@codemirror/language": "^6.13.1",
