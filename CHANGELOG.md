@@ -1,5 +1,13 @@
 # @plurnk/plurnk-web
 
+## 14.1.0
+
+### Minor Changes
+
+- **Workspace & Service `Models` Settings, Custom Secrets & BYOK Onboarding:** Expose the `Models` settings family at both `workspace` and `service` scopes (write-only encrypted provider API keys, custom OpenAI-compatible `baseUrl` / `*_BASE_URL` endpoints, scoped `PLURNK_MODEL_<alias>` aliases with target-model combobox search, and default `PLURNK_MODEL` / subagent `PLURNK_CHILD_MODEL` selectors), add the arbitrary `"Store as secret"` toggle in `Env` (`secret: true`), and enable zero-host-model BYOK onboarding in the New Session modal (`#9`).
+- **`[Files]` `"New folder"` Action & Empty-Directory Tree Projection:** Add the **"New folder"** button in the `[Files]` tab (`_plurnk/workspace/files/mkdir`), render empty directory nodes (`kind: "dir"`) across rooted and headless workspaces, and support deleting empty directories (`#10`).
+- **ACPv2 `2.16.0`, Multi-Engine Playwright CI & Dependency Freshness:** Adopt `@agentclientprotocol/sdk` `^2.16.0`, `@plurnk/plurnk-meta` `^14.1.0`, `@codemirror/view` `6.44.4`, and `marked` `18.4.4`, and add zero-secret read-only GitHub Actions verification across Chromium, Firefox, and WebKit (`#5`, `#6`, `#7`, `#8`).
+
 ## 14.0.0
 
 ### Major Changes
