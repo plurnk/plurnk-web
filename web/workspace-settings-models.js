@@ -4,7 +4,9 @@ import {
     listConfigEntries,
     listModelProviders,
     setServiceConfig,
+    setWorkspaceConfig,
     unsetServiceConfig,
+    unsetWorkspaceConfig,
 } from "./config-actions.js";
 import { createDeadline } from "./deadline.js";
 import describeFailure from "./failure.js";
@@ -58,7 +60,9 @@ export function mountModelsSection(article, {
     initialQuery = "",
     onRefreshModels,
 }) {
-    const modelSearchCache = createModelSearchCache(invokeModelSearch);
+    const modelSearchCache = createModelSearchCache(invokeModelSearch, {
+        getWorkspaceId: () => getContext().workspaceId,
+    });
     let modelsSearchQuery = initialQuery;
     let modelsProviderFilter = "";
     /** @type {number | undefined} */
@@ -94,6 +98,7 @@ export function mountModelsSection(article, {
         : null;
 
     const providersPanel = mountModelProvidersPanel(article, {
+        getScope,
         invoke,
         runMutation,
         setFeedback,
@@ -201,18 +206,23 @@ export function mountModelsSection(article, {
                 pagerEl.dataset.singlePage = !canPrev && !canNext ? "true" : "false";
                 pagerEl.dataset.emptyUnfiltered = catalog.total === 0 && !hasFilter ? "true" : "false";
             }
+            const canManageModels = activeScope === "service" || (activeScope === "workspace" && ctx.workspaceId > 0);
+            const workspaceModelsHref = ctx.workspaceName
+                ? `/settings/models?workspace=${encodeURIComponent(ctx.workspaceName)}`
+                : "/settings/models";
             const emptyMessage = hasFilter
                 ? "No matching configured models."
-                : activeScope === "service"
+                : canManageModels
                     ? "No models from ready providers."
-                    : "No models from ready providers (configure keys in Service › Models).";
+                    : "No models from ready providers (configure keys in Workspace › Models or Service › Models).";
             const rangeStart = catalog.items.length === 0 ? 0 : catalog.offset + 1;
             const rangeEnd = catalog.offset + catalog.items.length;
             const rangeText = catalog.items.length === 0
                 ? "Showing 0 of 0"
                 : `Showing ${rangeStart}–${rangeEnd} of ${catalog.total}`;
             the(modelsPanel, {
-                "models-is-service": activeScope === "service",
+                "models-can-manage": canManageModels,
+                "models-workspace-href": workspaceModelsHref,
                 "catalog-count": catalog.items.length,
                 "models-catalog-empty": catalog.items.length === 0,
                 "model-empty": emptyMessage,
@@ -240,6 +250,7 @@ export function mountModelsSection(article, {
                     workspaceId: ctx.workspaceId,
                 });
             const { catalog, providers } = await listModels(callModels, modelsSearchQuery, {
+                ...(ctx.workspaceId > 0 ? { workspaceId: ctx.workspaceId } : {}),
                 offset: targetOffset,
                 limit: COLLECTION_PAGE_SIZE,
                 availability: "configured",
@@ -290,9 +301,11 @@ export function mountModelsSection(article, {
                 managementAction(kind, params, ctx.sessionName !== null ? `${ctx.workspaceId}#${ctx.sessionName}` : "", sig ?? deadline.signal, {
                     workspaceId: ctx.workspaceId,
                 });
+            const canManageModels = activeScope === "service" || (activeScope === "workspace" && ctx.workspaceId > 0);
             const [aliases, { catalog, providers }, providerStatuses, sessionRes, configEntries] = await Promise.all([
                 listAliases(callModels, deadline.signal),
                 listModels(callModels, modelsSearchQuery, {
+                    ...(ctx.workspaceId > 0 ? { workspaceId: ctx.workspaceId } : {}),
                     offset: modelsOffset,
                     limit: COLLECTION_PAGE_SIZE,
                     availability: "configured",
@@ -303,10 +316,12 @@ export function mountModelsSection(article, {
                     ...(modelsSort !== "selector" ? { sort: modelsSort } : {}),
                     signal: deadline.signal,
                 }),
-                activeScope === "service" ? listModelProviders(callModels, deadline.signal) : Promise.resolve(null),
+                canManageModels
+                    ? listModelProviders(callModels, deadline.signal, activeScope === "workspace" ? { workspaceId: ctx.workspaceId } : {})
+                    : Promise.resolve(null),
                 activeScope === "session" && ctx.sessionName !== null ? callModels("session/options") : Promise.resolve(null),
-                activeScope === "service" || (activeScope === "workspace" && ctx.workspaceId > 0)
-                    ? listConfigEntries(callModels, activeScope, deadline.signal)
+                canManageModels
+                    ? listConfigEntries(callModels, activeScope === "workspace" ? "workspace" : "service", deadline.signal)
                     : Promise.resolve(null),
             ]);
             deadline.signal.throwIfAborted();
@@ -321,7 +336,7 @@ export function mountModelsSection(article, {
                 modelsPanel.dataset.panelScope = activeScope;
             }
 
-            if (activeScope === "service") {
+            if (canManageModels) {
                 providersPanel.renderProvidersList(providerStatuses);
             } else {
                 providersPanel.renderProvidersList(null);
@@ -354,8 +369,15 @@ export function mountModelsSection(article, {
                 const effectiveModelKey = activeScope === "service"
                     ? null
                     : configEntries?.get("PLURNK_MODEL")?.value?.trim() || null;
+                const workspaceModelsHref = ctx.workspaceName
+                    ? `/settings/models?workspace=${encodeURIComponent(ctx.workspaceName)}`
+                    : "/settings/models";
                 $.cloneEach(aliasBody, "#workspace-model-alias-row", aliases, (itemEl, item) => {
-                    const aliasEditable = configEntries === null || configEntries.get(`PLURNK_MODEL_${item.alias}`)?.editable !== false;
+                    const aliasEntry = configEntries?.get(`PLURNK_MODEL_${item.alias}`);
+                    const aliasEditable = canManageModels && (configEntries === null || aliasEntry?.editable !== false);
+                    const aliasRemovable = activeScope === "service"
+                        ? (configEntries === null || (aliasEntry?.editable !== false && (aliasEntry === undefined || aliasEntry.origin === "service")))
+                        : (activeScope === "workspace" && ctx.workspaceId > 0 && aliasEntry?.origin === "workspace" && aliasEntry.editable !== false);
                     const isScopedActive = activeScope === "service"
                         ? item.active
                         : effectiveModelKey === item.alias;
@@ -366,7 +388,8 @@ export function mountModelsSection(article, {
                         "alias-active": isScopedActive ? "Default" : "Configured",
                         "alias-badge": isScopedActive ? "accent" : "muted",
                         "alias-default": isScopedActive,
-                        "alias-removable": activeScope === "service" && aliasEditable,
+                        "alias-editable": aliasEditable,
+                        "alias-removable": aliasRemovable,
                         "alias-primary-label": labels.primary,
                         "alias-child-label": labels.child,
                         "alias-primary-usable": rowUsable && !(activeScope === "service" && isScopedActive),
@@ -374,11 +397,12 @@ export function mountModelsSection(article, {
                     });
                 });
                 the(modelsPanel, {
-                    "models-is-service": activeScope === "service",
+                    "models-can-manage": canManageModels,
+                    "models-workspace-href": workspaceModelsHref,
                     "alias-count": aliases.length,
                     "models-aliases-empty": aliases.length === 0,
-                    "models-aliases-section-visible": activeScope === "service" || aliases.length > 0,
-                    "models-aliases-empty-visible": activeScope === "service" && aliases.length === 0,
+                    "models-aliases-section-visible": canManageModels || aliases.length > 0,
+                    "models-aliases-empty-visible": canManageModels && aliases.length === 0,
                 });
                 if (isBusy()) the(modelsPanel, "ws-settings-busy", true);
             }
@@ -464,9 +488,11 @@ export function mountModelsSection(article, {
             setFeedback(false, "Enter a route as provider/model.", "", "error");
             return;
         }
+        const scope = getScope() === "workspace" ? "workspace" : "service";
         void runMutation(async () => {
             const callDaemon = (/** @type {string} */ kind, /** @type {Record<string, unknown>} */ params = {}) => invoke(kind, params);
-            await setServiceConfig(callDaemon, `PLURNK_MODEL_${alias}`, route);
+            const setFn = scope === "workspace" ? setWorkspaceConfig : setServiceConfig;
+            await setFn(callDaemon, `PLURNK_MODEL_${alias}`, route);
             modelSearchCache.invalidate();
             await onRefreshModels();
             for (const input of $$(form, "input")) {
@@ -506,7 +532,8 @@ export function mountModelsSection(article, {
         void runMutation(async () => {
             if (operation === "remove") {
                 const callTarget = (/** @type {string} */ kind, /** @type {Record<string, unknown>} */ params = {}) => invoke(kind, params);
-                await unsetServiceConfig(callTarget, `PLURNK_MODEL_${alias}`);
+                const unsetFn = scope === "workspace" ? unsetWorkspaceConfig : unsetServiceConfig;
+                await unsetFn(callTarget, `PLURNK_MODEL_${alias}`);
                 modelSearchCache.invalidate();
                 await onRefreshModels();
                 return `Removed alias ${alias}.`;

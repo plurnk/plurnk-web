@@ -107,15 +107,40 @@ test("{§web-workspace-files} cursor coordinates, file classification, tree sort
         mtimeMs: 1,
         revision: rev,
     });
-    const tree = buildFileTree([mk("README.md"), mk("src/index.js"), mk("docs/bylaws.md"), mk("docs/a.md")]);
-    // Directories sorted before root files, lexicographically.
-    assert.deepEqual(tree.map((n) => `${n.kind}:${n.name}`), ["dir:docs", "dir:src", "file:README.md"]);
-    const docsDir = tree[0];
+    const tree = buildFileTree(
+        [mk("README.md"), mk("src/index.js"), mk("docs/bylaws.md"), mk("docs/a.md")],
+        "",
+        ["archive", "docs/empty-sub/2026"],
+    );
+    // Directories (including empty folders) sorted before root files, lexicographically.
+    assert.deepEqual(tree.map((n) => `${n.kind}:${n.name}`), ["dir:archive", "dir:docs", "dir:src", "file:README.md"]);
+    const archiveDir = tree[0];
+    assert.equal(archiveDir.kind, "dir");
+    if (archiveDir.kind === "dir") {
+        assert.equal(archiveDir.fileCount, 0);
+        assert.deepEqual(archiveDir.children, []);
+    }
+    const docsDir = tree[1];
     assert.equal(docsDir.kind, "dir");
     if (docsDir.kind === "dir") {
         assert.equal(docsDir.fileCount, 2);
-        assert.deepEqual(docsDir.children.map((c) => c.name), ["a.md", "bylaws.md"]);
+        assert.deepEqual(docsDir.children.map((c) => `${c.kind}:${c.name}`), ["dir:empty-sub", "file:a.md", "file:bylaws.md"]);
+        const emptySub = docsDir.children[0];
+        assert.equal(emptySub.kind, "dir");
+        if (emptySub.kind === "dir") {
+            assert.equal(emptySub.path, "docs/empty-sub");
+            assert.equal(emptySub.fileCount, 0);
+            assert.deepEqual(
+                emptySub.children.map((c) => (c.kind === "dir" ? `dir:${c.path}` : `file:${c.file.path}`)),
+                ["dir:docs/empty-sub/2026"],
+            );
+        }
     }
+    const prefixedEmpty = buildFileTree([], "docs", ["archive", "docs/empty-sub"]);
+    assert.deepEqual(
+        prefixedEmpty.map((n) => (n.kind === "dir" ? `dir:${n.path}` : `file:${n.file.path}`)),
+        ["dir:docs/empty-sub"],
+    );
 
     assert.deepEqual(splitTrailingEol(""), { logical: "", eol: "\n" });
     assert.equal(joinTrailingEol("", "\n"), "");

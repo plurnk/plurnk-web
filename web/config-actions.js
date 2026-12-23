@@ -81,12 +81,16 @@ function parseProviderKey(raw) {
  * Returns `null` when the connected daemon does not yet expose `models.providers`.
  * @param {Action} call
  * @param {AbortSignal} [signal]
+ * @param {{ readonly workspaceId?: number }} [options]
  * @returns {Promise<readonly ModelProviderSummary[] | null>}
  */
-export async function listModelProviders(call, signal) {
+export async function listModelProviders(call, signal, options = {}) {
     let raw;
     try {
-        raw = await call("models.providers", {}, signal);
+        const params = typeof options.workspaceId === "number" && options.workspaceId > 0
+            ? { workspaceId: options.workspaceId }
+            : {};
+        raw = await call("models.providers", params, signal);
     } catch (error) {
         const status = Reflect.get(Object(error), "status");
         if (status === 404 || status === 400 || status === 501) return null;
@@ -115,9 +119,13 @@ export async function listModelProviders(call, signal) {
     return out;
 }
 
-/** @param {Action} call @param {string} key @param {string} value */
-export function setServiceConfig(call, key, value) {
-    return call("service.config.set", { key, value });
+/** @param {Action} call @param {string} key @param {string} value @param {{ readonly secret?: boolean }} [options] */
+export function setServiceConfig(call, key, value, options) {
+    return call("service.config.set", {
+        key,
+        value,
+        ...(typeof options?.secret === "boolean" ? { secret: options.secret } : {}),
+    });
 }
 
 /** @param {Action} call @param {string} key */
@@ -125,9 +133,13 @@ export function unsetServiceConfig(call, key) {
     return call("service.config.unset", { key });
 }
 
-/** @param {Action} call @param {string} key @param {string} value */
-export function setWorkspaceConfig(call, key, value) {
-    return call("workspace.config.set", { key, value });
+/** @param {Action} call @param {string} key @param {string} value @param {{ readonly secret?: boolean }} [options] */
+export function setWorkspaceConfig(call, key, value, options) {
+    return call("workspace.config.set", {
+        key,
+        value,
+        ...(typeof options?.secret === "boolean" ? { secret: options.secret } : {}),
+    });
 }
 
 /** @param {Action} call @param {string} key */

@@ -161,9 +161,57 @@
                     <button type="submit" data-models-apply data-i18n="apply">Apply</button>
                 </fieldset>
             </form>
-            <p data-models-service-note data-bind="hidden:models-is-service" hidden data-i18n="ws-settings-models-service-note">Provider API keys and model aliases are managed at Service scope.</p>
+            <p data-models-service-note data-bind="hidden:models-can-manage" hidden><span data-i18n="ws-settings-models-service-note-lead">Manage provider API keys and model aliases in</span> <a data-models-workspace-link href="/settings/models" data-bind="href:models-workspace-href" data-i18n="ws-settings-models-workspace-link">Workspace › Models</a> <span data-i18n="ws-settings-or">or</span> <a href="/settings/models" data-i18n="ws-settings-models-service-link">Service › Models</a>.</p>
             <details data-providers-disclosure hidden data-providers-count="0">
                 <summary><span data-i18n="ws-settings-providers-heading">Providers &amp; API keys</span> <small data-text="providers-ready-summary"></small></summary>
+                <details data-custom-provider-disclosure>
+                    <summary data-i18n="ws-settings-add-custom-provider">+ Add custom endpoint</summary>
+                    <form data-custom-provider-form>
+                        <fieldset data-form-stack data-bind="disabled:ws-settings-busy">
+                            <div data-field-row="model-effort">
+                                <div data-field>
+                                    <label for="custom-provider-id-input" data-i18n="ws-settings-custom-provider-id">Provider ID</label>
+                                    <input id="custom-provider-id-input" type="text" name="providerId" aria-label="Custom provider ID" placeholder="e.g. vllm, litellm, gateway" autocomplete="off" spellcheck="false" required>
+                                </div>
+                                <div data-field>
+                                    <label for="custom-provider-adapter-select" data-i18n="ws-settings-custom-provider-adapter">Adapter</label>
+                                    <select id="custom-provider-adapter-select" name="adapter" aria-label="Custom provider adapter">
+                                        <option value="openai-compatible" data-i18n="ws-settings-adapter-openai-compatible">OpenAI-compatible</option>
+                                        <option value="llama-server" data-i18n="ws-settings-adapter-llama-server">llama.cpp server (llama-server)</option>
+                                    </select>
+                                </div>
+                            </div>
+                            <div data-field>
+                                <label for="custom-provider-url-input" data-i18n="ws-settings-custom-provider-url">Base URL</label>
+                                <input id="custom-provider-url-input" type="url" name="baseUrl" aria-label="Custom provider base URL" placeholder="https://llm.example.com/v1" autocomplete="off" spellcheck="false" required>
+                            </div>
+                            <div data-field-row="model-effort">
+                                <div data-field>
+                                    <label for="custom-provider-key-input" data-i18n="ws-settings-custom-provider-key">API key (optional)</label>
+                                    <input id="custom-provider-key-input" type="password" name="apiKey" aria-label="Custom provider API key" placeholder="Bearer token or API key (leave blank if keyless)" autocomplete="off" spellcheck="false">
+                                </div>
+                                <div data-field>
+                                    <label for="custom-provider-key-env-input" data-i18n="ws-settings-custom-provider-key-env">Key variable (optional)</label>
+                                    <input id="custom-provider-key-env-input" type="text" name="apiKeyEnv" aria-label="Custom provider key variable" placeholder="Defaults to &lt;ID&gt;_API_KEY" autocomplete="off" spellcheck="false">
+                                </div>
+                            </div>
+                            <div data-field-row="model-effort">
+                                <div data-field>
+                                    <label for="custom-provider-model-input" data-i18n="ws-settings-custom-provider-model">Model ID (optional)</label>
+                                    <input id="custom-provider-model-input" type="text" name="modelId" aria-label="Custom provider model ID" placeholder="e.g. qwen3-coder, llama-3.3-70b" autocomplete="off" spellcheck="false">
+                                </div>
+                                <div data-field>
+                                    <label for="custom-provider-alias-input" data-i18n="ws-settings-custom-provider-alias">Alias name (optional)</label>
+                                    <input id="custom-provider-alias-input" type="text" name="alias" aria-label="Custom provider model alias" placeholder="e.g. custom, local" autocomplete="off" spellcheck="false">
+                                </div>
+                            </div>
+                            <footer>
+                                <button type="reset" data-i18n="clear">Clear</button>
+                                <button type="submit" data-i18n="ws-settings-save-custom-provider">Save endpoint</button>
+                            </footer>
+                        </fieldset>
+                    </form>
+                </details>
                 <div data-providers-controls data-toolbar>
                     <input type="search" data-providers-filter data-bind="placeholder:providers-filter-placeholder" aria-label="Filter providers or env keys" placeholder="Search providers or env keys…" autocomplete="off" spellcheck="false">
                     <label data-providers-show-unconfigured-toggle>
@@ -175,7 +223,7 @@
                 <ul data-entity-list="disclosure" data-providers-rows data-bind="hidden:providers-empty" hidden></ul>
             </details>
             <h3 data-models-aliases-heading data-bind="hidden:!models-aliases-section-visible" data-i18n="model-aliases">Model aliases</h3>
-            <details data-family-disclosure="model-alias" data-bind="hidden:!models-is-service">
+            <details data-family-disclosure="model-alias" data-bind="hidden:!models-can-manage">
                 <summary data-i18n="ws-settings-add-alias">+ Add alias</summary>
                 <form data-model-alias-save-form>
                     <fieldset data-form-stack data-bind="disabled:ws-settings-busy">
@@ -514,6 +562,7 @@
                     <input type="file" multiple data-files-upload-input hidden>
                     <button type="button" data-files-upload-trigger aria-label="Upload files" title="Upload files">↑</button>
                     <button type="button" data-files-new-trigger aria-label="New file" title="New file">+</button>
+                    <button type="button" data-files-new-folder-trigger aria-label="New folder" title="New folder">📁+</button>
                     <button type="button" data-files-refresh aria-label="Refresh files" title="Refresh files">↻</button>
                 </div>
                 <form data-files-new-form hidden>
@@ -524,6 +573,18 @@
                         </div>
                         <footer>
                             <button type="button" data-files-new-cancel data-i18n="cancel">Cancel</button>
+                            <button type="submit" data-i18n="create">Create</button>
+                        </footer>
+                    </fieldset>
+                </form>
+                <form data-files-new-folder-form hidden>
+                    <fieldset data-form-stack data-bind="disabled:ws-settings-busy">
+                        <div data-field>
+                            <label for="files-new-folder-path-input" data-i18n="ws-files-new-folder-path">New folder path</label>
+                            <input id="files-new-folder-path-input" type="text" name="path" aria-label="New folder path" placeholder="docs/archive" autocomplete="off" spellcheck="false" required>
+                        </div>
+                        <footer>
+                            <button type="button" data-files-new-folder-cancel data-i18n="cancel">Cancel</button>
                             <button type="submit" data-i18n="create">Create</button>
                         </footer>
                     </fieldset>
@@ -700,7 +761,7 @@
     </li>
 </template>
 <template id="workspace-model-alias-row">
-    <li data-entity-item data-model-session-usable="false" data-alias-default="false" data-alias-removable="false">
+    <li data-entity-item data-model-session-usable="false" data-alias-default="false" data-alias-editable="false" data-alias-removable="false">
         <div data-entity-primary><code data-text="alias-name">alias</code></div>
         <div data-entity-secondary>
             <code data-text="alias-route">provider/model</code>
@@ -713,7 +774,7 @@
                     <input type="hidden" name="alias" data-bind="value:alias-name">
                     <button type="submit" name="operation" value="primary" data-model-use-session data-bind="hidden:!alias-primary-usable" data-text="alias-primary-label">Use in session</button>
                     <button type="submit" name="operation" value="child" data-model-alias-child data-bind="hidden:!model-session-usable" data-text="alias-child-label">Use as child</button>
-                    <button type="submit" name="operation" value="edit" data-model-edit-alias data-bind="hidden:!alias-removable" data-i18n="edit">Edit</button>
+                    <button type="submit" name="operation" value="edit" data-model-edit-alias data-bind="hidden:!alias-editable" data-i18n="edit">Edit</button>
                     <button type="submit" name="operation" value="remove" data-model-remove-alias data-bind="hidden:!alias-removable" data-i18n="ws-settings-remove">Remove</button>
                 </fieldset>
             </form>
@@ -890,6 +951,7 @@
             <span data-dir-actions>
                 <button type="button" data-dir-upload="" aria-label="Upload into folder" title="Upload into folder">↑</button>
                 <button type="button" data-dir-new="" aria-label="New file in folder" title="New file in folder">+</button>
+                <button type="button" data-dir-new-folder="" aria-label="New folder in folder" title="New folder in folder">📁+</button>
             </span>
         </summary>
         <div data-dir-children></div>

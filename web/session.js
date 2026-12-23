@@ -118,9 +118,15 @@ export default function observeSession(element, { main: suppliedMain = $("#main"
     let connectedWithGrant = false;
     let inFlightAuthRecovery = false;
 
+    const parsedSessionWs = /^(\d+)#/u.exec(sessionId);
+    const sessionWorkspaceId = parsedSessionWs ? Number(parsedSessionWs[1]) : 0;
+
     /** @param {string} kind @param {Record<string, unknown>} [params] @param {AbortSignal} [signal] */
     const action = (kind, params = {}, signal = resources.signal) =>
-        managementAction(kind, params, sessionId, signal, { redirectOn401: false });
+        managementAction(kind, params, sessionId, signal, {
+            ...(sessionWorkspaceId > 0 && kind === "providers/list" ? { workspaceId: sessionWorkspaceId } : {}),
+            redirectOn401: false,
+        });
     const modelSearchCache = createModelSearchCache(async (kind, params = {}, signal) => {
         const deadline = createDeadline([resources.signal, signal]);
         try {
@@ -128,6 +134,8 @@ export default function observeSession(element, { main: suppliedMain = $("#main"
         } finally {
             deadline.cleanup();
         }
+    }, {
+        getWorkspaceId: () => sessionWorkspaceId,
     });
 
     const toggleYolo = async () => {

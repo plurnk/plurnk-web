@@ -111,8 +111,30 @@ test("{§web-workspace-settings} {§web-session-commands} Models catalog, aliase
                         const wsModelsDefaultsForm = settingsArticle.locator("form[data-models-defaults-form]");
                         await wsModelsDefaultsForm.waitFor({ state: "visible" });
                         assert.equal(await settingsArticle.locator("form[data-models-session-form]").isVisible(), false);
-                        assert.equal(await settingsArticle.locator("details[data-providers-disclosure]").isVisible(), false);
-                        assert.equal(await settingsArticle.locator('details[data-family-disclosure="model-alias"]').isVisible(), false);
+                        assert.equal(await settingsArticle.locator("[data-models-service-note]").isVisible(), false);
+                        const wsProvidersDisc = settingsArticle.locator("details[data-providers-disclosure]");
+                        assert.equal(await wsProvidersDisc.isVisible(), true);
+                        assert.equal(await settingsArticle.locator('details[data-family-disclosure="model-alias"]').isVisible(), true);
+
+                        // Workspace-scoped + Add custom endpoint with arbitrary encrypted secret key variable & workspace alias
+                        await wsProvidersDisc.locator("> summary").click();
+                        const wsCustomEndpoint = wsProvidersDisc.locator("details[data-custom-provider-disclosure]");
+                        await wsCustomEndpoint.locator("> summary").click();
+                        await wsCustomEndpoint.locator('input[name="providerId"]').fill("ws-vllm");
+                        await wsCustomEndpoint.locator('input[name="baseUrl"]').fill("http://127.0.0.1:9/v1");
+                        await wsCustomEndpoint.locator('input[name="apiKey"]').fill("sk-ws-vllm-secret");
+                        await wsCustomEndpoint.locator('input[name="apiKeyEnv"]').fill("WS_VLLM_CRED");
+                        await wsCustomEndpoint.locator('input[name="modelId"]').fill("custom-small");
+                        await wsCustomEndpoint.locator('input[name="alias"]').fill("wsfast");
+                        await wsCustomEndpoint.locator('button[type="submit"]').click();
+                        await page.waitForFunction(() => (document.querySelector('#workspace-settings [data-text="ws-settings-message"]')?.textContent ?? "").includes("Saved endpoint ws-vllm"));
+                        const wsFastRow = settingsArticle.locator('[data-models-alias-rows] > li[data-alias-name="wsfast"]');
+                        await wsFastRow.waitFor({ state: "visible" });
+                        assert.equal(await wsFastRow.locator("[data-model-remove-alias]").isVisible(), true);
+                        assert.equal(await settingsArticle.locator('[data-models-alias-rows] > li[data-alias-name="fast"] [data-model-remove-alias]').isVisible(), false);
+                        await wsFastRow.locator("[data-model-remove-alias]").click();
+                        await page.waitForFunction(() => (document.querySelector('#workspace-settings [data-text="ws-settings-message"]')?.textContent ?? "").includes("Removed alias wsfast"));
+                        await wsProvidersDisc.locator("> summary").click();
 
                         await settingsArticle.locator("[data-models-alias-rows] > li", { hasText: "fast" }).getByRole("button", { name: "Use for workspace", exact: true }).click();
                         await page.waitForFunction(() => (document.querySelector('#workspace-settings [data-text="ws-settings-message"]')?.textContent ?? "").includes("Workspace model: fast"));
@@ -249,6 +271,11 @@ test("{§web-workspace-settings} {§web-session-commands} Models catalog, aliase
                         await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null);
                         const modelsSessionForm = modelsPanel.locator("form[data-models-session-form]");
                         await modelsSessionForm.waitFor({ state: "visible" });
+                        const sessNote = modelsPanel.locator("[data-models-service-note]");
+                        assert.equal(await sessNote.isVisible(), true);
+                        assert.equal(await sessNote.locator("a[data-models-workspace-link]").getAttribute("href"), `/settings/models?workspace=${encodeURIComponent(wsName)}`);
+                        assert.equal(await modelsPanel.locator("details[data-providers-disclosure]").isVisible(), false);
+                        assert.equal(await modelsPanel.locator('details[data-family-disclosure="model-alias"]').isVisible(), false);
 
                         await page.setViewportSize({ width: 1280, height: 740 });
                         const modelsLayout = await page.evaluate(() => {

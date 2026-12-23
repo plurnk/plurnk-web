@@ -70,6 +70,8 @@ export function mountWorkspaceFilesPanel(panel, {
     let projectRootKind = "loading";
     /** @type {WorkspaceFileEntry[]} */
     let files = [];
+    /** @type {string[]} */
+    let directories = [];
     /** @type {Set<string>} */
     const expandedDirs = new Set();
     /** @type {Set<string>} */
@@ -97,7 +99,9 @@ export function mountWorkspaceFilesPanel(panel, {
     const uploadInput = $(panel, "input[data-files-upload-input]");
     const uploadTrigger = $(panel, "button[data-files-upload-trigger]");
     const newTrigger = $(panel, "button[data-files-new-trigger]");
+    const newFolderTrigger = $(panel, "button[data-files-new-folder-trigger]");
     const newForm = $(panel, "form[data-files-new-form]");
+    const newFolderForm = $(panel, "form[data-files-new-folder-form]");
     const moveForm = $(panel, "form[data-files-move-form]");
     const deleteConfirm = $(panel, "[data-files-delete-confirm]");
     const rulesDetails = $(panel, "details[data-members-rules]");
@@ -114,6 +118,7 @@ export function mountWorkspaceFilesPanel(panel, {
 
     function hideInlineDialogs() {
         if (newForm instanceof HTMLFormElement) newForm.hidden = true;
+        if (newFolderForm instanceof HTMLFormElement) newFolderForm.hidden = true;
         if (moveForm instanceof HTMLFormElement) moveForm.hidden = true;
         if (deleteConfirm instanceof HTMLElement) deleteConfirm.hidden = true;
         pendingDeletePath = null;
@@ -159,6 +164,7 @@ export function mountWorkspaceFilesPanel(panel, {
         if (editorView instanceof HTMLElement) editorView.hidden = isHeadless || !hasOpenEditor;
         if (uploadTrigger instanceof HTMLButtonElement) uploadTrigger.hidden = readOnly;
         if (newTrigger instanceof HTMLButtonElement) newTrigger.hidden = readOnly;
+        if (newFolderTrigger instanceof HTMLButtonElement) newFolderTrigger.hidden = readOnly;
         if (rulesDetails instanceof HTMLElement) {
             rulesDetails.hidden = isHeadless || hasOpenEditor || hidesRulesDisclosure();
         }
@@ -290,6 +296,13 @@ export function mountWorkspaceFilesPanel(panel, {
                     newBtn.setAttribute("aria-label", `New file in ${node.path}`);
                     newBtn.title = `New file in ${node.path}`;
                 }
+                const newFolderBtn = $(dirEl, "button[data-dir-new-folder]");
+                if (newFolderBtn instanceof HTMLButtonElement) {
+                    newFolderBtn.hidden = readOnly;
+                    newFolderBtn.dataset.dirNewFolder = node.path;
+                    newFolderBtn.setAttribute("aria-label", `New folder in ${node.path}`);
+                    newFolderBtn.title = `New folder in ${node.path}`;
+                }
                 the(dirEl, {
                     "dir-name": node.name,
                     "dir-count": String(node.fileCount),
@@ -322,9 +335,10 @@ export function mountWorkspaceFilesPanel(panel, {
         const visible = needle === ""
             ? files
             : files.filter((f) => f.path.toLowerCase().includes(needle));
+        const hasEntries = visible.length > 0 || (needle === "" && directories.length > 0);
 
         if (emptyFilesEl instanceof HTMLElement) {
-            emptyFilesEl.hidden = visible.length > 0;
+            emptyFilesEl.hidden = hasEntries;
             the(emptyFilesEl, "files-empty-label",
                 needle !== ""
                     ? "No matching workspace files."
@@ -333,7 +347,7 @@ export function mountWorkspaceFilesPanel(panel, {
                         : "No files in this workspace yet. Upload or create a file to begin.",
             );
         }
-        if (visible.length === 0) return;
+        if (!hasEntries) return;
 
         if (needle !== "") {
             const list = $.clone(treeRoot, "#file-row-list");
@@ -344,7 +358,7 @@ export function mountWorkspaceFilesPanel(panel, {
             }
             return;
         }
-        const tree = buildFileTree(visible, "");
+        const tree = buildFileTree(visible, "", directories);
         renderTreeNodes(treeRoot, tree);
     }
 
@@ -473,6 +487,7 @@ export function mountWorkspaceFilesPanel(panel, {
             delete panel.dataset.filesRefreshing;
             projectRootKind = "headless";
             files = [];
+            directories = [];
             renderFileBrowser();
             return;
         }
@@ -480,6 +495,9 @@ export function mountWorkspaceFilesPanel(panel, {
         try {
             /** @type {WorkspaceFileEntry[]} */
             const collected = [];
+            /** @type {string[]} */
+            const collectedDirs = [];
+            let sawServerDirectories = false;
             let offset = 0;
             /** @type {"headless" | "project"} */
             let resolvedKind = "project";
@@ -490,6 +508,14 @@ export function mountWorkspaceFilesPanel(panel, {
                 if (raw.projectRootKind === "headless") {
                     resolvedKind = "headless";
                     break;
+                }
+                if (offset === 0 && Array.isArray(raw.directories)) {
+                    sawServerDirectories = true;
+                    for (const dir of raw.directories) {
+                        if (typeof dir === "string" && dir.trim() !== "") {
+                            collectedDirs.push(dir.trim());
+                        }
+                    }
                 }
                 if (Array.isArray(raw.items)) {
                     for (const item of raw.items) {
@@ -506,6 +532,11 @@ export function mountWorkspaceFilesPanel(panel, {
             if (seq !== refreshSeq || ctx.signal.aborted) return;
             projectRootKind = resolvedKind;
             files = collected;
+            if (resolvedKind === "headless") {
+                directories = [];
+            } else if (sawServerDirectories) {
+                directories = collectedDirs;
+            }
             if (pendingDeletePath !== null) {
                 const match = files.find((f) => f.path === pendingDeletePath);
                 if (match) pendingDeleteRevision = match.revision;
@@ -539,6 +570,22 @@ export function mountWorkspaceFilesPanel(panel, {
         if (newForm instanceof HTMLFormElement) {
             newForm.hidden = false;
             const input = $(newForm, 'input[name="path"]');
+            if (input instanceof HTMLInputElement) {
+                const clean = prefix.replace(/^\/+|\/+$/gu, "");
+                input.value = clean ? `${clean}/` : "";
+                input.focus();
+                input.setSelectionRange(input.value.length, input.value.length);
+            }
+        }
+    }
+
+    /** @param {string} prefix */
+    function openNewFolderForm(prefix) {
+        if (isReadOnly()) return;
+        hideInlineDialogs();
+        if (newFolderForm instanceof HTMLFormElement) {
+            newFolderForm.hidden = false;
+            const input = $(newFolderForm, 'input[name="path"]');
             if (input instanceof HTMLInputElement) {
                 const clean = prefix.replace(/^\/+|\/+$/gu, "");
                 input.value = clean ? `${clean}/` : "";
@@ -593,6 +640,12 @@ export function mountWorkspaceFilesPanel(panel, {
             if (isReadOnly() || !(btn instanceof HTMLButtonElement)) return;
             openNewFileForm(btn.dataset.dirNew ?? "");
         }),
+        on(panel, "click", "[data-dir-new-folder]", (event, btn) => {
+            event.preventDefault();
+            event.stopPropagation();
+            if (isReadOnly() || !(btn instanceof HTMLButtonElement)) return;
+            openNewFolderForm(btn.dataset.dirNewFolder ?? "");
+        }),
         on(panel, "change", "input[data-files-upload-input]", (_event, input) => {
             if (isReadOnly()) return;
             if (input instanceof HTMLInputElement && input.files && input.files.length > 0) {
@@ -644,7 +697,10 @@ export function mountWorkspaceFilesPanel(panel, {
         on(panel, "click", "[data-files-new-trigger]", () => {
             openNewFileForm("");
         }),
-        on(panel, "click", "[data-files-new-cancel]", () => {
+        on(panel, "click", "[data-files-new-folder-trigger]", () => {
+            openNewFolderForm("");
+        }),
+        on(panel, "click", "[data-files-new-cancel], [data-files-new-folder-cancel]", () => {
             hideInlineDialogs();
         }),
         on(panel, "pointerdown", "a[data-file-download], a[data-file-editor-download]", (_event, anchor) => {
@@ -652,6 +708,30 @@ export function mountWorkspaceFilesPanel(panel, {
         }),
         on(panel, "focusin", "a[data-file-download], a[data-file-editor-download]", (_event, anchor) => {
             refreshDownloadAnchorToken(anchor);
+        }),
+        on(panel, "submit", "form[data-files-new-folder-form]", (event, form) => {
+            event.preventDefault();
+            if (!(form instanceof HTMLFormElement)) return;
+            const input = $(form, 'input[name="path"]');
+            const rawPath = input instanceof HTMLInputElement ? input.value.trim().replace(/^\/+|\/+$/gu, "") : "";
+            if (!rawPath) return;
+            void runMutation(async () => {
+                const created = await invoke("workspace.files.write", {
+                    path: rawPath,
+                    directory: true,
+                    createOnly: true,
+                });
+                hideInlineDialogs();
+                const finalPath = isRecord(created) && typeof created.path === "string"
+                    ? created.path.replace(/^\/+|\/+$/gu, "")
+                    : rawPath;
+                expandDirPath(finalPath);
+                if (!directories.includes(finalPath)) {
+                    directories = [...directories, finalPath];
+                }
+                await refreshList(false);
+                return `Created folder ${finalPath}.`;
+            });
         }),
         on(panel, "submit", "form[data-files-new-form]", (event, form) => {
             event.preventDefault();

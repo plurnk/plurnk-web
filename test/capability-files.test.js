@@ -37,6 +37,8 @@ async function startCapabilityFixture(t, options = {}) {
 
     /** @type {Record<number, Record<string, { content: string | Buffer, mimetype: string, editable: boolean, writable: boolean, hash: string }>>} */
     const filesByWs = options.filesByWorkspace ?? {};
+    /** @type {Record<number, Set<string>>} */
+    const dirsByWs = {};
     /** @type {string[]} */
     const seenMethods = [];
     /** @type {string[]} */
@@ -60,6 +62,16 @@ async function startCapabilityFixture(t, options = {}) {
         }
 
         if (msg.method === "providers/list") {
+            if (options.onFileAction) {
+                const plurnkMeta = typeof paramsRec._meta === "object" && paramsRec._meta !== null
+                    ? Reflect.get(paramsRec._meta, "plurnk")
+                    : null;
+                const wsId = typeof plurnkMeta === "object" && plurnkMeta !== null && typeof Reflect.get(plurnkMeta, "workspaceId") === "number"
+                    ? Reflect.get(plurnkMeta, "workspaceId")
+                    : 0;
+                const override = options.onFileAction("providers/list", wsId, paramsRec);
+                if (override !== undefined) return override;
+            }
             return { result: { providers: [] } };
         }
         if (msg.method !== "_plurnk/action") return { result: {} };
@@ -96,7 +108,8 @@ async function startCapabilityFixture(t, options = {}) {
                 mtimeMs: 1_700_000_000_000,
                 revision: { hash: entry.hash, fingerprint: entry.hash },
             }));
-            return { result: { projectRootKind: "project", items, total: items.length, offset: 0, limit: 500 } };
+            const directories = [...(dirsByWs[wsId] ?? new Set())].toSorted();
+            return { result: { projectRootKind: "project", items, directories, total: items.length, offset: 0, limit: 500 } };
         }
         if (kind === "workspace.files.read") {
             const path = String(actionParams.path ?? "");
@@ -116,7 +129,24 @@ async function startCapabilityFixture(t, options = {}) {
             };
         }
         if (kind === "workspace.files.write") {
-            const path = String(actionParams.path ?? "");
+            const path = String(actionParams.path ?? "").replace(/^\/+|\/+$/gu, "");
+            if (actionParams.directory === true) {
+                dirsByWs[wsId] ??= new Set();
+                const parts = path.split("/").filter(Boolean);
+                let acc = "";
+                for (const part of parts) {
+                    acc = acc === "" ? part : `${acc}/${part}`;
+                    dirsByWs[wsId].add(acc);
+                }
+                return {
+                    result: {
+                        path,
+                        mimetype: "inode/directory",
+                        sizeBytes: 0,
+                        revision: { hash: null, fingerprint: `dir:${path}` },
+                    },
+                };
+            }
             const content = String(actionParams.content ?? "");
             const nextHash = `h-${Date.now()}-${content.length}`;
             filesByWs[wsId] ??= {};
@@ -410,6 +440,22 @@ test("{§web-workspace-files} {§web-arrival} {§web-configuration} {§web-diagr
         await page.locator('li[data-file-row][data-file-path="notes.md"]').waitFor({ state: "visible" });
         assert.equal(await page.locator("button[data-files-upload-trigger]").isVisible(), true);
         assert.equal(await page.locator("button[data-files-new-trigger]").isVisible(), true);
+        assert.equal(await page.locator("button[data-files-new-folder-trigger]").isVisible(), true);
+        await page.locator("button[data-files-new-folder-trigger]").click();
+        const newFolderForm = page.locator("form[data-files-new-folder-form]");
+        await newFolderForm.waitFor({ state: "visible" });
+        await newFolderForm.locator('input[name="path"]').fill("archive");
+        await newFolderForm.locator('button[type="submit"]').click();
+        const archiveDir = page.locator('details[data-files-dir][data-dir-path="archive"]');
+        await archiveDir.waitFor({ state: "visible" });
+        assert.equal(await archiveDir.evaluate((el) => /** @type {HTMLDetailsElement} */ (el).open), true, "created folder auto-expands without opening editor");
+        assert.equal(await page.locator("[data-file-editor]").isVisible(), false);
+        await archiveDir.locator('button[data-dir-new-folder="archive"]').click();
+        await newFolderForm.waitFor({ state: "visible" });
+        assert.equal(await newFolderForm.locator('input[name="path"]').inputValue(), "archive/");
+        await newFolderForm.locator('input[name="path"]').fill("archive/2026");
+        await newFolderForm.locator('button[type="submit"]').click();
+        await page.locator('details[data-files-dir][data-dir-path="archive/2026"]').waitFor({ state: "visible" });
         assert.equal(await page.locator('li[data-file-path="notes.md"] button[data-file-move]').isVisible(), true);
         assert.equal(await page.locator('li[data-file-path="notes.md"] button[data-file-rule]').isVisible(), false);
         assert.equal(await page.locator('li[data-file-path="notes.md"] button[data-file-delete]').isVisible(), true);
@@ -539,6 +585,7 @@ test("{§web-workspace-files} {§web-arrival} {§web-configuration} {§web-diagr
         // All mutating controls withheld on RO workspace.
         assert.equal(await page.locator("button[data-files-upload-trigger]").isVisible(), false);
         assert.equal(await page.locator("button[data-files-new-trigger]").isVisible(), false);
+        assert.equal(await page.locator("button[data-files-new-folder-trigger]").isVisible(), false);
         assert.equal(await page.locator("details[data-members-rules]").isVisible(), false);
         assert.equal(await page.locator('li[data-file-path="README.md"] button[data-file-move]').isVisible(), false);
         assert.equal(await page.locator('li[data-file-path="README.md"] button[data-file-rule]').isVisible(), false);
@@ -546,6 +593,7 @@ test("{§web-workspace-files} {§web-arrival} {§web-configuration} {§web-diagr
         assert.equal(await page.locator('li[data-file-path="README.md"] a[data-file-download]').isVisible(), true);
         assert.equal(await page.locator('details[data-files-dir][data-dir-path="src"] button[data-dir-upload]').isVisible(), false);
         assert.equal(await page.locator('details[data-files-dir][data-dir-path="src"] button[data-dir-new]').isVisible(), false);
+        assert.equal(await page.locator('details[data-files-dir][data-dir-path="src"] button[data-dir-new-folder]').isVisible(), false);
 
         // Drag-and-drop upload is ignored in RO mode.
         await page.locator("[data-files-dropzone]").evaluate((el) => {
@@ -907,6 +955,9 @@ test("{§web-workspace-files} {§web-arrival} {§web-configuration} {§web-diagr
         ];
         let openrouterStored = false;
         let providersReadyZero = true;
+        let lockedHostDefaultOnly = false;
+        /** @type {Map<string, { value: string, secret: boolean }>} */
+        const wsConfig = new Map();
         /** @type {Array<{ kind: string, params: Record<string, unknown> }>} */
         const mutations = [];
 
@@ -929,8 +980,125 @@ test("{§web-workspace-files} {§web-arrival} {§web-configuration} {§web-diagr
             sessions: [
                 { id: 1, sessionId: "7#session1", name: "session1", origin: "model", workspaceId: 7, workspaceName: "ux-ws", kind: "root", lifecycle: "idle", archivedAt: null },
             ],
-            onFileAction(kind, _wsId, params) {
+            onFileAction(kind, wsId, params) {
+                if (kind === "providers/list") {
+                    const providers = [];
+                    if (wsId === 7) {
+                        for (const [k, entry] of wsConfig) {
+                            if (k.startsWith("PLURNK_MODEL_") && k !== "PLURNK_MODEL_CHILD") {
+                                const alias = k.slice("PLURNK_MODEL_".length);
+                                const [provider = "custom", ...rest] = entry.value.split("/");
+                                providers.push({
+                                    providerId: alias,
+                                    supported: [provider],
+                                    required: false,
+                                    _meta: {
+                                        plurnk: {
+                                            alias,
+                                            provider,
+                                            model: rest.join("/") || "model",
+                                            active: false,
+                                        },
+                                    },
+                                });
+                            }
+                        }
+                    }
+                    return { result: { providers } };
+                }
+                if (kind === "session/options") {
+                    return { result: { configOptions: [] } };
+                }
                 if (kind === "models.providers") {
+                    if (params.workspaceId === 7) {
+                        const wsOpenRouter = wsConfig.has("OPENROUTER_API_KEY");
+                        const customAdapter = wsConfig.get("PLURNK_PROVIDERS_PROVIDER_VLLM_GW_ADAPTER")?.value;
+                        const customUrl = wsConfig.get("PLURNK_PROVIDERS_PROVIDER_VLLM_GW_BASE_URL")?.value;
+                        const customKeyEnv = wsConfig.get("PLURNK_PROVIDERS_PROVIDER_VLLM_GW_API_KEY_ENV")?.value;
+                        const wsProviders = [
+                            {
+                                provider: "anthropic",
+                                providerName: "Anthropic",
+                                ready: true,
+                                readiness: { ready: true },
+                                credentialKeys: [
+                                    { key: "ANTHROPIC_API_KEY", secret: true, configured: true, origin: "host", editable: false },
+                                ],
+                            },
+                            {
+                                provider: "openai",
+                                providerName: "OpenAI",
+                                ready: true,
+                                readiness: { ready: true },
+                                credentialKeys: [
+                                    { key: "OPENAI_API_KEY", secret: true, configured: true, origin: "service", editable: true },
+                                ],
+                            },
+                            {
+                                provider: "openrouter",
+                                providerName: "OpenRouter",
+                                ready: wsOpenRouter,
+                                readiness: wsOpenRouter
+                                    ? { ready: true }
+                                    : { ready: false, causes: [{ alternatives: [["OPENROUTER_API_KEY"]] }] },
+                                credentialKeys: [
+                                    {
+                                        key: "OPENROUTER_API_KEY",
+                                        secret: true,
+                                        configured: wsOpenRouter,
+                                        ...(wsOpenRouter ? { origin: "workspace" } : {}),
+                                        editable: true,
+                                    },
+                                ],
+                            },
+                        ];
+                        if (customAdapter && customUrl) {
+                            wsProviders.push({
+                                provider: "vllm-gw",
+                                providerName: "vllm-gw",
+                                ready: Boolean(customKeyEnv && wsConfig.has(customKeyEnv)),
+                                readiness: { ready: Boolean(customKeyEnv && wsConfig.has(customKeyEnv)) },
+                                credentialKeys: customKeyEnv
+                                    ? [{ key: customKeyEnv, secret: true, configured: wsConfig.has(customKeyEnv), origin: "workspace", editable: true }]
+                                    : [],
+                                baseUrlKey: {
+                                    key: "PLURNK_PROVIDERS_PROVIDER_VLLM_GW_BASE_URL",
+                                    secret: false,
+                                    configured: true,
+                                    origin: "workspace",
+                                    value: customUrl,
+                                    editable: true,
+                                },
+                            });
+                        }
+                        return { result: { providers: wsProviders } };
+                    }
+                    if (lockedHostDefaultOnly) {
+                        return {
+                            result: {
+                                providers: [
+                                    {
+                                        provider: "anthropic",
+                                        providerName: "Anthropic",
+                                        ready: true,
+                                        readiness: { ready: true },
+                                        credentialKeys: [
+                                            { key: "ANTHROPIC_API_KEY", secret: true, configured: true, origin: "host", editable: false },
+                                        ],
+                                    },
+                                    {
+                                        provider: "openrouter",
+                                        providerName: "OpenRouter",
+                                        ready: false,
+                                        readiness: { ready: false, causes: [{ alternatives: [["OPENROUTER_API_KEY"]] }] },
+                                        credentialKeys: [
+                                            { key: "OPENROUTER_API_KEY", secret: true, configured: false, editable: true },
+                                        ],
+                                    },
+                                ],
+                            },
+                        };
+                    }
                     if (providersReadyZero) {
                         return {
                             result: {
@@ -984,8 +1152,32 @@ test("{§web-workspace-files} {§web-arrival} {§web-configuration} {§web-diagr
                 if (kind === "models.list") {
                     return { result: { items: [], total: 0, offset: 0, providers: ["anthropic", "openrouter"] } };
                 }
-                if (kind === "service.config.list" || kind === "workspace.config.list") {
+                if (kind === "service.config.list") {
                     return { result: { entries: [] } };
+                }
+                if (kind === "workspace.config.list") {
+                    const entries = [...wsConfig.entries()].map(([key, entry]) => ({
+                        key,
+                        value: entry.secret ? "<redacted>" : entry.value,
+                        secret: entry.secret,
+                        origin: "workspace",
+                        source: "workspace",
+                        editable: true,
+                    }));
+                    return { result: { entries } };
+                }
+                if (kind === "workspace.config.set") {
+                    mutations.push({ kind, params });
+                    wsConfig.set(String(params.key ?? ""), {
+                        value: String(params.value ?? ""),
+                        secret: params.secret === true || String(params.key ?? "").endsWith("_KEY"),
+                    });
+                    return { result: {} };
+                }
+                if (kind === "workspace.config.unset") {
+                    mutations.push({ kind, params });
+                    wsConfig.delete(String(params.key ?? ""));
+                    return { result: {} };
                 }
                 if (kind === "service.config.set") {
                     mutations.push({ kind, params });
@@ -1194,6 +1386,62 @@ test("{§web-workspace-files} {§web-arrival} {§web-configuration} {§web-diagr
         await structuredRow.locator("button[data-family-edit]").click();
         assert.equal(await schemaDisc.evaluate((el) => /** @type {HTMLDetailsElement} */ (el).open), true);
         assert.equal(await schemaField.inputValue(), JSON.stringify(validSchema, null, 2));
+
+        // 6. Locked host default provider (readyCount === 1, editable === false) auto-opens Providers & API keys and auto-enables Show unconfigured for BYOK onboarding.
+        providersReadyZero = false;
+        lockedHostDefaultOnly = true;
+        await page.goto(`${fx.base}/settings/models`);
+        const byokDisc = page.locator("details[data-providers-disclosure]");
+        await byokDisc.waitFor({ state: "visible" });
+        await page.waitForFunction(() => document.querySelector('[data-text="providers-ready-summary"]')?.textContent === "(1 ready)");
+        assert.equal(await byokDisc.evaluate((el) => /** @type {HTMLDetailsElement} */ (el).open), true, "Auto-opens when only a locked host provider is configured");
+        assert.equal(await byokDisc.locator("input[data-providers-show-unconfigured]").isChecked(), true, "Auto-enables Show unconfigured so BYOK providers are immediately visible");
+        await byokDisc.locator('li[data-provider-id="openrouter"]').waitFor({ state: "visible" });
+        lockedHostDefaultOnly = false;
+
+        // 7. Workspace › Models (/settings/models?workspace=ux-ws) exposes workspace-scoped Providers & API keys (inherited provenance + Clear), + Add custom endpoint with arbitrary secret key, and workspace aliases; Session › Models renders navigable Workspace/Service links.
+        await page.goto(`${fx.base}/settings/models?workspace=ux-ws`);
+        const wsProvidersDisc = page.locator("details[data-providers-disclosure]");
+        await wsProvidersDisc.waitFor({ state: "visible" });
+        assert.equal(await page.locator("[data-models-service-note]").isVisible(), false);
+        await wsProvidersDisc.locator("> summary").click();
+        const wsOpenaiRow = wsProvidersDisc.locator('li[data-provider-id="openai"]');
+        await wsOpenaiRow.waitFor({ state: "visible" });
+        await wsOpenaiRow.locator("details[data-entity-disclosure] > summary").click();
+        assert.equal(await wsOpenaiRow.locator('[data-text="provider-key-source"]').textContent(), "inherited (service)");
+        assert.equal(await wsOpenaiRow.locator("[data-provider-key-clear]").isVisible(), false, "Service-inherited key omits Clear at workspace scope");
+
+        const customEndpointDisc = wsProvidersDisc.locator("details[data-custom-provider-disclosure]");
+        await customEndpointDisc.locator("> summary").click();
+        const customForm = customEndpointDisc.locator("form[data-custom-provider-form]");
+        await customForm.locator('input[name="providerId"]').fill("vllm-gw");
+        await customForm.locator('input[name="baseUrl"]').fill("https://vllm.example.com/v1");
+        await customForm.locator('input[name="apiKey"]').fill("sk-vllm-secret");
+        await customForm.locator('input[name="apiKeyEnv"]').fill("ACME_VLLM_CRED");
+        await customForm.locator('input[name="modelId"]').fill("qwen3-coder");
+        await customForm.locator('input[name="alias"]').fill("gw");
+        await customForm.locator('button[type="submit"]').click();
+        await page.waitForFunction(() => (document.querySelector('[data-text="ws-settings-message"]')?.textContent ?? "").includes("Saved endpoint vllm-gw"));
+        assert.equal(
+            mutations.some((m) => m.kind === "workspace.config.set" && m.params.key === "ACME_VLLM_CRED" && m.params.secret === true),
+            true,
+            "Custom endpoint writes arbitrary API key variable with { secret: true }",
+        );
+        assert.equal(
+            mutations.some((m) => m.kind === "workspace.config.set" && m.params.key === "PLURNK_PROVIDERS_PROVIDER_VLLM_GW_API_KEY_ENV" && m.params.value === "ACME_VLLM_CRED"),
+            true,
+        );
+        const gwAliasRow = page.locator("[data-models-alias-rows] > li", { hasText: "gw" });
+        await gwAliasRow.waitFor({ state: "visible" });
+        assert.equal(await gwAliasRow.locator("[data-model-remove-alias]").isVisible(), true);
+        await gwAliasRow.locator("[data-model-remove-alias]").click();
+        await page.waitForFunction(() => (document.querySelector('[data-text="ws-settings-message"]')?.textContent ?? "").includes("Removed alias gw"));
+
+        await page.goto(`${fx.base}/settings/models?workspace=ux-ws&session=session1`);
+        const sessNote = page.locator("[data-models-service-note]");
+        await sessNote.waitFor({ state: "visible" });
+        assert.equal(await sessNote.locator("a[data-models-workspace-link]").getAttribute("href"), "/settings/models?workspace=ux-ws");
+        assert.equal(await sessNote.locator('a[href="/settings/models"]').count(), 1);
 
         checkBrowser();
     });

@@ -122,7 +122,9 @@ export function mountFamilyAndEnvSections(article, {
     onRefreshSection,
     onSectionRefreshStart,
 }) {
-    const modelSearchCache = createModelSearchCache(invokeModelSearch);
+    const modelSearchCache = createModelSearchCache(invokeModelSearch, {
+        getWorkspaceId: () => getContext().workspaceId,
+    });
     /** @type {BrowsableFamily} */
     const boundFamily = activeFamily === "env" || isWorkspaceFamily(activeFamily) ? activeFamily : "env";
     /** @type {WeakMap<Element, { family: DiscoverableFamily, alias: string, definition: Record<string, unknown> }>} */
