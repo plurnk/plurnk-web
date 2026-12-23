@@ -347,12 +347,13 @@ export function isProseFile(path, mimetype = "") {
 }
 
 /**
- * Build a sorted (directories-first, then lexicographical) tree of member files rooted at optional `prefix`.
+ * Build a sorted (directories-first, then lexicographical) tree of member files and directories rooted at optional `prefix`.
  * @param {readonly WorkspaceFileEntry[]} items
  * @param {string} [prefix]
+ * @param {readonly string[]} [directories]
  * @returns {readonly FileTreeNode[]}
  */
-export function buildFileTree(items, prefix = "") {
+export function buildFileTree(items, prefix = "", directories = []) {
     const cleanPrefix = prefix.replace(/^\/+|\/+$/gu, "");
     const prefixSlash = cleanPrefix === "" ? "" : `${cleanPrefix}/`;
 
@@ -368,14 +369,11 @@ export function buildFileTree(items, prefix = "") {
     /** @type {MutableDir} */
     const root = { name: "", path: cleanPrefix, dirs: new Map(), files: [] };
 
-    for (const file of items) {
-        if (prefixSlash !== "" && !file.path.startsWith(prefixSlash)) continue;
-        const remainder = prefixSlash === "" ? file.path : file.path.slice(prefixSlash.length);
-        if (remainder === "") continue;
-        const segments = remainder.split("/");
+    /** @param {readonly string[]} segments @returns {MutableDir} */
+    const ensureDirChain = (segments) => {
         let current = root;
-        for (let i = 0; i < segments.length - 1; i += 1) {
-            const seg = segments[i];
+        for (const seg of segments) {
+            if (!seg) continue;
             const dirPath = current.path === "" ? seg : `${current.path}/${seg}`;
             let child = current.dirs.get(seg);
             if (!child) {
@@ -384,11 +382,29 @@ export function buildFileTree(items, prefix = "") {
             }
             current = child;
         }
-        current.files.push({
+        return current;
+    };
+
+    for (const file of items) {
+        if (prefixSlash !== "" && !file.path.startsWith(prefixSlash)) continue;
+        const remainder = prefixSlash === "" ? file.path : file.path.slice(prefixSlash.length);
+        if (remainder === "") continue;
+        const segments = remainder.split("/");
+        const parent = ensureDirChain(segments.slice(0, -1));
+        parent.files.push({
             kind: "file",
             name: segments[segments.length - 1],
             file,
         });
+    }
+
+    for (const rawDir of directories) {
+        const cleanDir = typeof rawDir === "string" ? rawDir.replace(/^\/+|\/+$/gu, "") : "";
+        if (cleanDir === "") continue;
+        if (prefixSlash !== "" && !cleanDir.startsWith(prefixSlash)) continue;
+        const remainder = prefixSlash === "" ? cleanDir : cleanDir.slice(prefixSlash.length);
+        if (remainder === "") continue;
+        ensureDirChain(remainder.split("/"));
     }
 
     /** @param {MutableDir} node @returns {{ readonly children: readonly FileTreeNode[], readonly fileCount: number }} */

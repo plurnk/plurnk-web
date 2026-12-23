@@ -427,8 +427,8 @@ export function mountEnvSectionController(article, {
                 scope === "session" && ctx.sessionName !== null && ctx.workspaceId > 0
                     ? listConfigEntries(callSessionCfg, "session", req.signal)
                     : Promise.resolve(null),
-                scope === "service"
-                    ? listModelProviders(callCfg, req.signal)
+                scope === "service" || (scope === "workspace" && ctx.workspaceId > 0)
+                    ? listModelProviders(callCfg, req.signal, scope === "workspace" ? { workspaceId: ctx.workspaceId } : {})
                     : Promise.resolve(null),
             ]);
             if (req.signal.aborted || ctx.signal.aborted) return;
@@ -642,7 +642,7 @@ export function mountEnvSectionController(article, {
                 || alias.startsWith("OTEL_")
                 || lastConfigAllowlist.has(alias)
                 || lastEditableConfigKeys.has(alias)
-                || (targetScope === "service" && lastProviderCredentialKeys.has(alias));
+                || ((targetScope === "service" || targetScope === "workspace") && lastProviderCredentialKeys.has(alias));
             void runMutation(async () => {
                 if (isConfigWrite) {
                     const callTarget = (/** @type {string} */ action, /** @type {Record<string, unknown>} */ params = {}) =>

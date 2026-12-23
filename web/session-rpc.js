@@ -395,7 +395,10 @@ export async function executeAgentAction(agentRpc, agentMethods, {
         return await agentRpc.request(agentMethods.session.delete, { sessionId: resolvedTargetId });
     }
     if (actionKind === "providers/list") {
-        return await agentRpc.request(agentMethods.providers.list, {});
+        const meta = isRecord(actionParams._meta)
+            ? actionParams._meta
+            : (typeof workspaceId === "number" && workspaceId > 0 ? { plurnk: { workspaceId } } : undefined);
+        return await agentRpc.request(agentMethods.providers.list, meta ? { _meta: meta } : {});
     }
     return await agentRpc.request("_plurnk/action", {
         kind: actionKind,

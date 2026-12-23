@@ -135,7 +135,7 @@
         font-size: 0.82rem;
     }
 
-    form:is([data-files-new-form], [data-files-move-form]) fieldset,
+    form:is([data-files-new-form], [data-files-new-folder-form], [data-files-move-form]) fieldset,
     aside[data-files-delete-confirm] {
         padding: calc(var(--otm-spacing) * 0.75);
         border: var(--otm-border-width) solid var(--otm-muted-border-color);

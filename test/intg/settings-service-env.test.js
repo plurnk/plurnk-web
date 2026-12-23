@@ -21,6 +21,7 @@ test("{§web-workspace-settings} Service tab, storage quota, workspace delete, m
         ...model.env,
         ...idp.env,
         PLURNK_MODELS_RETRY_MAX: "4",
+        PLURNK_SERVICE_WAIT_SEC: "450",
         OPENAI_BASE_URL: "https://gateway.openai.example/v1",
         PLURNK_SERVICE_STORAGE_QUOTA_BYTES: String(20 * 1024 * 1024),
         PLURNK_SERVICE_STORAGE_QUOTA_SCOPE: "all",
@@ -268,14 +269,15 @@ test("{§web-workspace-settings} Service tab, storage quota, workspace delete, m
                         await page.waitForURL((url) => new URL(url).pathname === "/settings/env" && new URL(url).searchParams.get("workspace") === wsConv);
                         await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null);
                         assert.equal(await settingsArticle.locator('section[data-env-scope-group="service"] li[data-env-alias="PLURNK_SERVICE_MAX_TURNS"] [data-text="env-value"]').textContent(), "25");
-                        assert.equal(await settingsArticle.locator('li[data-env-alias="OPENAI_BASE_URL"]').count(), 0);
+                        assert.equal(await settingsArticle.locator('li[data-env-alias="OPENAI_BASE_URL"]').getAttribute("data-env-readonly"), "false");
+                        assert.equal(await settingsArticle.locator('li[data-env-alias="PLURNK_SERVICE_WAIT_SEC"]').count(), 0);
                         await settingsArticle.locator("input[data-env-show-readonly]").check();
                         await page.waitForFunction(() =>
                             document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null
-                            && document.querySelector('#workspace-settings li[data-env-alias="OPENAI_BASE_URL"]') !== null,
+                            && document.querySelector('#workspace-settings li[data-env-alias="PLURNK_SERVICE_WAIT_SEC"]') !== null,
                         );
-                        assert.equal(await settingsArticle.locator('li[data-env-alias="OPENAI_BASE_URL"]').getAttribute("data-env-readonly"), "true");
-                        assert.equal(await settingsArticle.locator('li[data-env-alias="OPENAI_BASE_URL"] [data-text="env-status"]').textContent(), "inherited (host · service-only)");
+                        assert.equal(await settingsArticle.locator('li[data-env-alias="PLURNK_SERVICE_WAIT_SEC"]').getAttribute("data-env-readonly"), "true");
+                        assert.equal(await settingsArticle.locator('li[data-env-alias="PLURNK_SERVICE_WAIT_SEC"] [data-text="env-status"]').textContent(), "inherited (host · service-only)");
                         assert.equal(await settingsArticle.locator('li[data-env-alias="PLURNK_MODELS_RETRY_MAX"] [data-text="env-status"]').textContent(), "locked (host)");
                         await settingsArticle.locator("input[data-env-show-readonly]").uncheck();
 
@@ -417,7 +419,8 @@ test("{§web-workspace-settings} Service tab, storage quota, workspace delete, m
                         assert.equal(await readOnlyRow.locator('[data-text="env-status"]').textContent(), "inherited (service · workspace-only)");
                         const readOnlyOpacity = await readOnlyRow.evaluate((el) => Number.parseFloat(getComputedStyle(el).opacity));
                         assert.ok(readOnlyOpacity < 0.8 && readOnlyOpacity > 0.3);
-                        assert.equal(await envSection.locator('li[data-env-alias="OPENAI_BASE_URL"] [data-text="env-status"]').textContent(), "inherited (host · service-only)");
+                        assert.equal(await envSection.locator('li[data-env-alias="OPENAI_BASE_URL"] [data-text="env-status"]').textContent(), "inherited (host · workspace-only)");
+                        assert.equal(await envSection.locator('li[data-env-alias="PLURNK_SERVICE_WAIT_SEC"] [data-text="env-status"]').textContent(), "inherited (host · service-only)");
                         assert.equal(await envSection.locator('li[data-env-alias="PLURNK_MODELS_RETRY_MAX"] [data-text="env-status"]').textContent(), "locked (host)");
                         assert.equal(await envSection.locator('li[data-env-alias="PLURNK_PORT"] [data-text="env-status"]').textContent(), "locked (host)");
                         const beforeUncheckIdx = recordedActionKinds.length;

@@ -233,6 +233,27 @@ test("{§web-workspace-files} {§web-browser-security} live Yjs + CodeMirror 6 c
                         assert.equal((await binaryRow.locator("button[data-file-rule]").textContent())?.trim(), "git:**");
                         assert.equal(await binaryRow.locator("[data-file-row-actions] > *").count(), 3);
 
+                        // Root & nested New folder create real directories via workspace.files.write ({ directory: true }), persist across refresh, and accept uploads.
+                        await page.locator("button[data-files-new-folder-trigger]").click();
+                        const newFolderForm = page.locator("form[data-files-new-folder-form]");
+                        await newFolderForm.waitFor({ state: "visible" });
+                        await newFolderForm.locator('input[name="path"]').fill("archive/2026");
+                        await newFolderForm.locator('button[type="submit"]').click();
+                        const archive2026Dir = page.locator('details[data-files-dir][data-dir-path="archive/2026"]');
+                        await archive2026Dir.waitFor({ state: "visible" });
+                        assert.equal(await archive2026Dir.evaluate((el) => /** @type {HTMLDetailsElement} */ (el).open), true);
+                        await page.locator("button[data-files-refresh]").click();
+                        await page.waitForFunction(() => document.querySelector('[data-settings-panel="members"]')?.getAttribute("data-files-refreshing") === null);
+                        await archive2026Dir.waitFor({ state: "visible" });
+                        await archive2026Dir.locator('button[data-dir-upload="archive/2026"]').click();
+                        await page.locator("input[data-files-upload-input]").setInputFiles({
+                            name: "minutes.txt",
+                            mimeType: "text/plain",
+                            buffer: Buffer.from("Minutes\n", "utf8"),
+                        });
+                        await page.locator('li[data-file-row][data-file-path="archive/2026/minutes.txt"]').waitFor({ state: "visible" });
+                        assert.equal(await readFile(join(projectRoot, "archive/2026/minutes.txt"), "utf8"), "Minutes\n");
+
                         // Contextual per-folder Upload writes real file to disk via daemon HTTP PUT and auto-expands docs/.
                         await docsDir.locator('button[data-dir-upload="docs"]').click();
                         await page.locator("input[data-files-upload-input]").setInputFiles({

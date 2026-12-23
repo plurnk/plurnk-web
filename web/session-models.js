@@ -173,6 +173,7 @@ export async function listAliases(call, signal) {
  *   readonly maxInputPer1M?: number,
  *   readonly sort?: ModelCatalogSort,
  *   readonly includeAliases?: boolean,
+ *   readonly workspaceId?: number,
  *   readonly signal?: AbortSignal,
  * }} [options]
  * @returns {Promise<{ aliases: ModelAliasEntry[], catalog: ModelCatalogPage, providers: readonly string[] }>}
@@ -185,6 +186,9 @@ export async function listModels(call, search = "", options = {}) {
     const offset = Math.max(0, options.offset ?? 0);
     const availability = options.availability ?? "configured";
     const includeAliases = options.includeAliases !== false;
+    const workspaceId = typeof options.workspaceId === "number" && options.workspaceId > 0
+        ? options.workspaceId
+        : undefined;
     const minInputPer1M = typeof options.minInputPer1M === "number" && Number.isFinite(options.minInputPer1M) && options.minInputPer1M >= 0
         ? options.minInputPer1M
         : undefined;
@@ -195,6 +199,7 @@ export async function listModels(call, search = "", options = {}) {
     const [rawAliases, rawCatalog] = await Promise.all([
         includeAliases ? listAliases(call, options.signal) : Promise.resolve(/** @type {ModelAliasEntry[]} */ ([])),
         call("models.list", {
+            ...(workspaceId !== undefined ? { workspaceId } : {}),
             ...(needle ? { search: needle } : {}),
             ...(providerFilter ? { provider: providerFilter } : {}),
             availability,
@@ -352,10 +357,12 @@ export function rankModelChoices({
 /**
  * {§web-workspace-settings} {§web-session-commands} Shared live model-search and effort-resolution cache.
  * @param {Action} call
+ * @param {{ readonly getWorkspaceId?: () => number }} [cacheOptions]
  */
-export function createModelSearchCache(call) {
+export function createModelSearchCache(call, { getWorkspaceId } = {}) {
     /** @type {ModelAliasEntry[] | null} */
     let cachedAliases = null;
+    let cachedAliasesWsId = 0;
     /** @type {Map<string, ModelCatalogPage>} */
     const catalogPages = new Map();
     /** @type {Map<string, ResolvedModelEfforts>} */
@@ -396,6 +403,7 @@ export function createModelSearchCache(call) {
     /** @param {readonly ModelAliasEntry[]} aliases */
     function recordAliases(aliases) {
         cachedAliases = [...aliases];
+        cachedAliasesWsId = currentWorkspaceId();
         aliasRouteByName.clear();
         for (const alias of aliases) {
             if (alias.provider) knownProviders.add(alias.provider);
@@ -426,10 +434,17 @@ export function createModelSearchCache(call) {
         }
     }
 
+    function currentWorkspaceId() {
+        const raw = typeof getWorkspaceId === "function" ? getWorkspaceId() : 0;
+        return typeof raw === "number" && Number.isInteger(raw) && raw > 0 ? raw : 0;
+    }
+
     /** @param {AbortSignal} [signal] @param {boolean} [force] */
     async function loadAliases(signal, force = false) {
-        if (!force && cachedAliases !== null) return cachedAliases;
+        const wsId = currentWorkspaceId();
+        if (!force && cachedAliases !== null && cachedAliasesWsId === wsId) return cachedAliases;
         const aliases = await listAliases(call, signal);
+        cachedAliasesWsId = wsId;
         recordAliases(aliases);
         return aliases;
     }
@@ -443,10 +458,12 @@ export function createModelSearchCache(call) {
         const { Validator } = await import("@plurnk/plurnk-contracts");
         const needle = query.trim().toLowerCase();
         const limit = Math.min(100, Math.max(1, options.limit ?? 50));
-        const cacheKey = `${limit}\0${needle}`;
+        const wsId = currentWorkspaceId();
+        const cacheKey = `${wsId}\x00${limit}\x00${needle}`;
         const cached = catalogPages.get(cacheKey);
         if (cached !== undefined) return cached;
         const raw = await call("models.list", {
+            ...(wsId > 0 ? { workspaceId: wsId } : {}),
             ...(needle ? { search: needle } : {}),
             availability: "configured",
             limit,
@@ -493,7 +510,8 @@ export function createModelSearchCache(call) {
      */
     function searchCached(query, options = {}) {
         const needle = query.trim().toLowerCase();
-        const cachedPage = catalogPages.get(`50\0${needle}`) ?? catalogPages.get(`100\0${needle}`);
+        const wsId = currentWorkspaceId();
+        const cachedPage = catalogPages.get(`${wsId}\x0050\x00${needle}`) ?? catalogPages.get(`${wsId}\x00100\x00${needle}`);
         return rankModelChoices({
             query,
             aliases: cachedAliases ?? [],
