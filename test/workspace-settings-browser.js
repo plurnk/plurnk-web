@@ -604,19 +604,21 @@ export default async function verifyWorkspaceSettings({ t, withDaemon }) {
                 await tabB.locator("aside[data-files-delete-confirm] button[data-files-delete-confirm-btn]").click();
                 await tabB.locator('li[data-file-row][data-file-path="bylaws.md"]').waitFor({ state: "detached" });
 
-                // 4. Operator View-as role preview exercises real Plurnk-Assume-Scope / assume_scope monotonic attenuation across all 4 roles on the packed daemon!
-                await tabA.goto(new URL(directoryPath({ kind: "session", workspace, session: "session1" }), base).href);
+                // 4. Operator ?view= role preview exercises real Plurnk-Assume-Scope / assume_scope monotonic attenuation across all 4 roles with zero everyday header chrome!
+                const session1Path = directoryPath({ kind: "session", workspace, session: "session1" });
+                assert.ok(session1Path);
+                await tabA.goto(new URL(session1Path, base).href);
                 await tabA.waitForFunction(() => document.querySelector("#session-status")?.dataset.connection === "connected");
-                const headerPreviewSelect = tabA.locator("header select[data-role-preview-select]");
-                await headerPreviewSelect.waitFor({ state: "visible" });
+                assert.equal(await tabA.locator("header [data-role-preview-item], header select[data-role-preview-select]").count(), 0, "no permanent View-as dropdown in header");
+                assert.equal(await tabA.locator("body > [data-role-preview-banner]").count(), 0, "no preview banner during normal sessions");
 
-                // 4a. Workspace admin (acp:<workspace>) — Service scope hidden & 403, Workspace + Session settings active.
-                await Promise.all([
-                    tabA.waitForEvent("load"),
-                    headerPreviewSelect.selectOption("workspace-admin"),
-                ]);
+                // 4a. ?view=admin (acp:<workspace>) — Service scope hidden & 403, Workspace + Session settings active, ?view= stripped from URL.
+                const wsBasePath = directoryPath({ kind: "workspace", workspace });
+                assert.ok(wsBasePath);
+                await tabA.goto(new URL(`${wsBasePath}?view=admin#session1`, base).href);
                 const previewBanner = tabA.locator("body > [data-role-preview-banner]");
                 await previewBanner.waitFor({ state: "visible" });
+                assert.equal(new URL(tabA.url()).searchParams.has("view"), false, "?view= parameter stripped after latching");
                 assert.match(await previewBanner.textContent() ?? "", /Workspace admin/u);
                 await tabA.waitForFunction(() => document.querySelector("#session-status")?.dataset.connection === "connected");
                 await tabA.locator('header a[data-nav="settings"]').click();
@@ -629,9 +631,9 @@ export default async function verifyWorkspaceSettings({ t, withDaemon }) {
                 assert.match(await tabA.locator("#error-title").textContent() ?? "", /403 Forbidden/u);
                 assert.equal(await previewBanner.isVisible(), true, "Preview banner stays visible above 403 error card");
 
-                // 4b. Session user (session:<workspace> files:read:<workspace>) — admin session1 withheld; Chat + read-only Files + Session settings active; Workspace admin tabs withheld.
-                await previewBanner.locator("select[data-role-preview-banner-select]").selectOption("session-user");
-                await tabA.waitForURL((url) => new URL(url).pathname === `/~/${workspace}`);
+                // 4b. ?view=session (session:<workspace> files:read:<workspace>) — admin session1 withheld; Chat + read-only Files + Session settings active; Workspace admin tabs withheld.
+                await tabA.goto(new URL(`${wsBasePath}?view=session#session1`, base).href);
+                await tabA.waitForURL((url) => new URL(url).pathname === `/~/${workspace}` && new URL(url).search === "");
                 await tabA.locator("#workspace-empty").waitFor({ state: "visible" });
                 assert.equal(await tabA.locator('header a[data-nav="files"]').isVisible(), true);
                 await tabA.locator('header a[data-nav="settings"]').click();
@@ -648,9 +650,9 @@ export default async function verifyWorkspaceSettings({ t, withDaemon }) {
                 await tabA.waitForURL((url) => new URL(url).pathname === `/~/${workspace}` && new URL(url).hash === "#session2");
                 await tabA.waitForFunction(() => document.querySelector("#session-status")?.dataset.connection === "connected");
 
-                // 4c. File moderator (files:write:<workspace>) — lands on /files/<workspace> with write tools; Search, Chat, Settings, and File rules withheld.
-                await previewBanner.locator("select[data-role-preview-banner-select]").selectOption("files-write");
-                await tabA.waitForURL((url) => new URL(url).pathname === `/files/${workspace}`);
+                // 4c. ?view=write (files:write:<workspace>) — redirects /~/<workspace>?view=write directly to /files/<workspace> with write tools; Search, Chat, Settings, and File rules withheld.
+                await tabA.goto(new URL(`${wsBasePath}?view=write`, base).href);
+                await tabA.waitForURL((url) => new URL(url).pathname === `/files/${workspace}` && new URL(url).search === "");
                 await tabA.locator("#workspace-files [data-files-browser]").waitFor({ state: "visible" });
                 assert.equal(await tabA.locator("button[data-files-upload-trigger]").isVisible(), true);
                 assert.equal(await tabA.locator("button[data-files-new-trigger]").isVisible(), true);
@@ -665,11 +667,9 @@ export default async function verifyWorkspaceSettings({ t, withDaemon }) {
                 });
                 await tabA.locator('#workspace-files li[data-file-row][data-file-path="notes.md"]').waitFor({ state: "visible" });
 
-                // 4d. File reader (files:read:<workspace>) — lands on /files/<workspace> strictly read-only.
-                await Promise.all([
-                    tabA.waitForEvent("load"),
-                    previewBanner.locator("select[data-role-preview-banner-select]").selectOption("files-read"),
-                ]);
+                // 4d. ?view=read (files:read:<workspace>) — opens /files/<workspace> strictly read-only.
+                await tabA.goto(new URL(`/files/${workspace}?view=read`, base).href);
+                await tabA.waitForURL((url) => new URL(url).pathname === `/files/${workspace}` && new URL(url).search === "");
                 await tabA.locator('#workspace-files li[data-file-row][data-file-path="notes.md"]').waitFor({ state: "visible" });
                 await tabA.waitForFunction(() => document.querySelector("button[data-files-upload-trigger]")?.hasAttribute("hidden") === true);
                 assert.equal(await tabA.locator("button[data-files-upload-trigger]").isVisible(), false);
@@ -678,7 +678,7 @@ export default async function verifyWorkspaceSettings({ t, withDaemon }) {
                 await tabA.locator("#workspace-files article[data-file-preview] h1").waitFor({ state: "visible" });
                 assert.equal(await tabA.locator("[data-file-readonly-badge]").isVisible(), true);
 
-                // 4e. Exit preview restores full unattenuated operator authority.
+                // 4e. Exit preview restores full unattenuated operator authority with zero leftover chrome.
                 await Promise.all([
                     tabA.waitForEvent("load"),
                     previewBanner.locator("button[data-role-preview-exit]").click(),
@@ -687,7 +687,7 @@ export default async function verifyWorkspaceSettings({ t, withDaemon }) {
                 await tabA.waitForFunction(() => document.querySelector("body > [data-role-preview-banner]") === null);
                 assert.equal(await tabA.locator('header a[data-nav="chat"]').isVisible(), true);
                 assert.equal(await tabA.locator('header a[data-nav="settings"]').isVisible(), true);
-                assert.equal(await tabA.locator("header select[data-role-preview-select]").isVisible(), true);
+                assert.equal(await tabA.locator("header select[data-role-preview-select]").count(), 0);
 
                 checkBrowser();
             } finally {

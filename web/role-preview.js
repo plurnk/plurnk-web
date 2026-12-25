@@ -1,13 +1,14 @@
-// {§web-configuration} {§web-page-shell} Tab-ephemeral monotonic request capability attenuation (`Plurnk-Assume-Scope` / `?assume_scope=`) and operator `View as…` preview controls.
+// {§web-configuration} {§web-page-shell} Tab-ephemeral monotonic request capability attenuation (`Plurnk-Assume-Scope` / `?assume_scope=`) triggered via `?view=read|write|session|admin|off`.
 
 import { $, on, the } from "on_the_money";
-import { directoryPath, filesPath } from "../src/directory-addresses.js";
-import { hasGlobalAcp, resetDaemonPolicy } from "./endpoints.js";
+import { directoryPath, filesPath, parseDirectory, parseFilesDirectory } from "../src/directory-addresses.js";
+import { resetDaemonPolicy } from "./endpoints.js";
 import { navigateTo } from "./page-lifetime.js";
 
 export const ASSUME_SCOPE_KEY = "plurnk_assume_scope";
 export const HEADER_ASSUME_SCOPE = "Plurnk-Assume-Scope";
 export const QUERY_ASSUME_SCOPE = "assume_scope";
+export const QUERY_VIEW_ROLE = "view";
 
 /**
  * @typedef {"workspace-admin" | "session-user" | "files-write" | "files-read"} RolePreviewId
@@ -29,6 +30,22 @@ export const QUERY_ASSUME_SCOPE = "assume_scope";
 
 const SCOPE_TOKEN_CHAR_RE = /^[\x21\x23-\x39\x3b-\x5b\x5d-\x7e]{1,128}$/u;
 
+/** @type {Readonly<Record<string, RolePreviewId | "off">>} */
+const VIEW_PARAM_MAP = Object.freeze({
+    read: "files-read",
+    "files-read": "files-read",
+    write: "files-write",
+    "files-write": "files-write",
+    session: "session-user",
+    "session-user": "session-user",
+    admin: "workspace-admin",
+    "workspace-admin": "workspace-admin",
+    off: "off",
+    none: "off",
+    full: "off",
+    exit: "off",
+});
+
 /** @param {unknown} value @returns {value is Record<string, unknown>} */
 const isRecord = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
 
@@ -42,6 +59,8 @@ let activeRoleContext = {
     hasProjectRoot: false,
     sessionName: null,
 };
+/** @type {{ readonly role: RolePreviewId, readonly workspaceName: string } | null} */
+let pendingNonSymbolicView = null;
 let chromeWired = false;
 
 /** @returns {Storage | null} */
@@ -79,7 +98,7 @@ export function isSymbolicScopeQualifier(workspaceName) {
 }
 
 /**
- * Format the scope qualifier (`<workspaceName>` or `<workspaceId>`) for `View as…` attenuation tokens.
+ * Format the scope qualifier (`<workspaceName>` or `<workspaceId>`) for role-preview attenuation tokens.
  * @param {string} workspaceName
  * @param {number} workspaceId
  * @returns {string}
@@ -89,7 +108,18 @@ export function formatWorkspaceScopeQualifier(workspaceName, workspaceId) {
 }
 
 /**
- * Build the available `View as…` role choices for a workspace.
+ * Parse a `?view=<role>` query value into a canonical `RolePreviewId`, `"off"`, or `null` when unrecognized.
+ * @param {string | null | undefined} raw
+ * @returns {RolePreviewId | "off" | null}
+ */
+export function parseViewRoleParam(raw) {
+    if (typeof raw !== "string") return null;
+    const normalized = raw.trim().toLowerCase();
+    return Object.hasOwn(VIEW_PARAM_MAP, normalized) ? VIEW_PARAM_MAP[normalized] : null;
+}
+
+/**
+ * Build the available role-preview descriptors for a workspace.
  * @param {{
  *   readonly workspaceName: string,
  *   readonly workspaceId: number,
@@ -98,8 +128,11 @@ export function formatWorkspaceScopeQualifier(workspaceName, workspaceId) {
  * @returns {readonly RolePreviewChoice[]}
  */
 export function buildRolePreviewChoices({ workspaceName, workspaceId, hasProjectRoot }) {
-    if (!workspaceName || !Number.isSafeInteger(workspaceId) || workspaceId <= 0) return Object.freeze([]);
-    const q = formatWorkspaceScopeQualifier(workspaceName, workspaceId);
+    const symbolic = isSymbolicScopeQualifier(workspaceName);
+    if (!workspaceName || (!symbolic && (!Number.isSafeInteger(workspaceId) || workspaceId <= 0))) {
+        return Object.freeze([]);
+    }
+    const q = symbolic ? workspaceName : String(workspaceId);
     /** @type {RolePreviewChoice[]} */
     const choices = [
         {
@@ -135,7 +168,7 @@ export function buildRolePreviewChoices({ workspaceName, workspaceId, hasProject
 }
 
 /**
- * Read the active tab-ephemeral `View as…` role attenuation from `sessionStorage`, or `null` when inactive.
+ * Read the active tab-ephemeral role attenuation from `sessionStorage`, or `null` when inactive.
  * @returns {AssumedRoleState | null}
  */
 export function readAssumedScope() {
@@ -152,7 +185,7 @@ export function readAssumedScope() {
             || typeof parsed.label !== "string" || parsed.label.trim() === ""
             || typeof parsed.scope !== "string" || parsed.scope.trim() === ""
             || typeof parsed.workspaceName !== "string" || parsed.workspaceName.trim() === ""
-            || typeof parsed.workspaceId !== "number" || !Number.isSafeInteger(parsed.workspaceId) || parsed.workspaceId <= 0
+            || typeof parsed.workspaceId !== "number" || !Number.isSafeInteger(parsed.workspaceId) || parsed.workspaceId < 0
         ) {
             return null;
         }
@@ -172,7 +205,7 @@ export function readAssumedScope() {
 }
 
 /**
- * Activate or switch tab-ephemeral `View as…` capability attenuation in `sessionStorage`.
+ * Activate or switch tab-ephemeral capability attenuation in `sessionStorage`.
  * @param {AssumedRoleState} next
  */
 export function setAssumedScope(next) {
@@ -186,9 +219,10 @@ export function setAssumedScope(next) {
 }
 
 /**
- * Clear tab-ephemeral `View as…` capability attenuation from `sessionStorage`.
+ * Clear tab-ephemeral capability attenuation from `sessionStorage`.
  */
 export function clearAssumedScope() {
+    pendingNonSymbolicView = null;
     const hadAssumed = readAssumedScope() !== null;
     try {
         resolveSessionStorage()?.removeItem(ASSUME_SCOPE_KEY);
@@ -211,61 +245,113 @@ export function onAssumedScopeChange(listener) {
 }
 
 /**
- * @param {RolePreviewChoice} choice
- * @param {{ readonly workspaceName: string, readonly sessionName?: string | null }} target
+ * Extract the target workspace name from a browser URL (`/~/ws`, `/files/ws`, or `?workspace=ws`),
+ * falling back to an already-active assumed workspace.
+ * @param {string} pathname
+ * @param {URLSearchParams} params
+ * @param {AssumedRoleState | null} existing
  * @returns {string}
  */
-function landingHrefForChoice(choice, { workspaceName, sessionName = null }) {
-    if (choice.landing === "files") {
+function resolveWorkspaceFromUrl(pathname, params, existing) {
+    const dir = parseDirectory(pathname);
+    if (dir !== null && dir.kind !== "daemon") return dir.workspace;
+    const filesDir = parseFilesDirectory(pathname);
+    if (filesDir !== null && filesDir.kind === "workspace") return filesDir.workspace;
+    const queryWs = params.get("workspace")?.trim() ?? "";
+    if (queryWs !== "") return queryWs;
+    return existing?.workspaceName ?? "";
+}
+
+/**
+ * Inspect `?view=read|write|session|admin|off` on the current URL before `/acp` boots:
+ * - `?view=off` clears `sessionStorage["plurnk_assume_scope"]` and strips `view` via `history.replaceState`.
+ * - `?view=read|write|session|admin` latches the workspace-scoped attenuation in `sessionStorage`,
+ *   strips `view` from the address bar, and returns a landing redirect path when the current surface
+ *   is incompatible with a files-only preview (`/~/ws?view=read` -> `/files/ws`).
+ * @param {{ readonly pathname?: string, readonly search?: string, readonly hash?: string } | null} [loc]
+ * @param {{ replaceState?: (data: unknown, unused: string, url: string) => void } | null} [hist]
+ * @returns {string | null}
+ */
+export function applyUrlViewPreview(loc = globalThis.location ?? null, hist = globalThis.history ?? null) {
+    if (!loc || typeof loc.search !== "string" || !loc.search.includes(QUERY_VIEW_ROLE)) return null;
+    const pathname = typeof loc.pathname === "string" && loc.pathname !== "" ? loc.pathname : "/";
+    const hash = typeof loc.hash === "string" ? loc.hash : "";
+    const params = new URLSearchParams(loc.search);
+    if (!params.has(QUERY_VIEW_ROLE)) return null;
+
+    const parsedRole = parseViewRoleParam(params.get(QUERY_VIEW_ROLE));
+    params.delete(QUERY_VIEW_ROLE);
+    const nextQuery = params.toString();
+    const replaceUrl = (nextHash = hash) => {
+        const cleaned = `${pathname}${nextQuery ? `?${nextQuery}` : ""}${nextHash}`;
+        try {
+            hist?.replaceState?.(null, "", cleaned);
+        } catch {
+            /* ignore restricted history environments */
+        }
+    };
+
+    if (parsedRole === null) {
+        replaceUrl();
+        return null;
+    }
+    if (parsedRole === "off") {
+        clearAssumedScope();
+        replaceUrl();
+        return null;
+    }
+
+    const existing = readAssumedScope();
+    const workspaceName = resolveWorkspaceFromUrl(pathname, params, existing);
+    if (!workspaceName) {
+        replaceUrl();
+        return null;
+    }
+
+    const knownId = existing?.workspaceName === workspaceName && existing.workspaceId > 0
+        ? existing.workspaceId
+        : (activeRoleContext.workspaceName === workspaceName && activeRoleContext.workspaceId > 0
+            ? activeRoleContext.workspaceId
+            : 0);
+
+    if (!isSymbolicScopeQualifier(workspaceName) && knownId <= 0) {
+        pendingNonSymbolicView = { role: parsedRole, workspaceName };
+        replaceUrl();
+        return null;
+    }
+
+    pendingNonSymbolicView = null;
+    const choices = buildRolePreviewChoices({
+        workspaceName,
+        workspaceId: knownId,
+        hasProjectRoot: true,
+    });
+    const chosen = choices.find((c) => c.role === parsedRole);
+    if (!chosen) {
+        replaceUrl();
+        return null;
+    }
+
+    setAssumedScope({
+        role: chosen.role,
+        label: chosen.label,
+        scope: chosen.scope,
+        workspaceName,
+        workspaceId: knownId,
+        hasProjectRoot: true,
+    });
+
+    if (chosen.landing === "files" && !pathname.startsWith("/files/")) {
         return filesPath(workspaceName) ?? "/";
     }
-    if (choice.role === "workspace-admin" && sessionName) {
-        return directoryPath({ kind: "session", workspace: workspaceName, session: sessionName })
-            ?? directoryPath({ kind: "workspace", workspace: workspaceName })
-            ?? "/";
-    }
-    return directoryPath({ kind: "workspace", workspace: workspaceName }) ?? "/";
+    const nextHash = chosen.role === "session-user" && pathname.startsWith("/~/") ? "" : hash;
+    replaceUrl(nextHash);
+    return null;
 }
 
 function ensureRolePreviewListeners() {
     if (chromeWired || typeof document === "undefined" || !document.body) return;
     chromeWired = true;
-
-    on(document.body, "change", "select[data-role-preview-select], select[data-role-preview-banner-select]", (_event, selectEl) => {
-        if (!(selectEl instanceof HTMLSelectElement)) return;
-        const val = selectEl.value;
-        const assumed = readAssumedScope();
-        const wsName = activeRoleContext.workspaceName || assumed?.workspaceName || "";
-        const wsId = activeRoleContext.workspaceId > 0 ? activeRoleContext.workspaceId : (assumed?.workspaceId ?? 0);
-        const hasRoot = activeRoleContext.workspaceName
-            ? activeRoleContext.hasProjectRoot
-            : Boolean(assumed?.hasProjectRoot);
-        if (!val || !wsName || wsId <= 0) {
-            selectEl.value = assumed?.role ?? "";
-            return;
-        }
-        const choices = buildRolePreviewChoices({ workspaceName: wsName, workspaceId: wsId, hasProjectRoot: hasRoot });
-        const chosen = choices.find((c) => c.role === val);
-        if (!chosen) {
-            selectEl.value = assumed?.role ?? "";
-            return;
-        }
-        if (assumed?.role === chosen.role && assumed.workspaceId === wsId && assumed.scope === chosen.scope) {
-            return;
-        }
-        setAssumedScope({
-            role: chosen.role,
-            label: chosen.label,
-            scope: chosen.scope,
-            workspaceName: wsName,
-            workspaceId: wsId,
-            hasProjectRoot: hasRoot,
-        });
-        navigateTo(landingHrefForChoice(chosen, {
-            workspaceName: wsName,
-            sessionName: activeRoleContext.sessionName,
-        }));
-    });
 
     on(document.body, "click", "[data-role-preview-exit]", () => {
         const assumed = readAssumedScope();
@@ -285,8 +371,8 @@ function ensureRolePreviewListeners() {
 }
 
 /**
- * Synchronize the header `View as…` dropdown (when unattenuated under global `acp`)
- * and the persistent `#role-preview-banner` (whenever `readAssumedScope()` is active).
+ * Synchronize the persistent `#role-preview-banner` whenever `readAssumedScope()` is active
+ * (rendering zero header or page controls during unattenuated sessions).
  * @param {{
  *   readonly workspaceName?: string,
  *   readonly workspaceId?: number,
@@ -307,85 +393,68 @@ export function syncRolePreviewChrome(context) {
         };
     }
 
-    const header = $("body > header");
-    const navList = $('header nav[aria-label="Main navigation"] > ul');
-    const assumed = readAssumedScope();
-
-    const existingNavItem = navList instanceof HTMLUListElement ? $(navList, "[data-role-preview-item]") : null;
-    if (assumed !== null) {
-        existingNavItem?.remove();
-        let banner = $("body > [data-role-preview-banner]");
-        if (!(banner instanceof HTMLElement) && header instanceof HTMLElement) {
-            const cloned = $.clone(header, "#role-preview-banner", { position: "afterend" });
-            if (cloned instanceof HTMLElement) banner = cloned;
-        }
-        if (banner instanceof HTMLElement) {
-            const wsName = activeRoleContext.workspaceName || assumed.workspaceName;
-            const wsId = activeRoleContext.workspaceId > 0 ? activeRoleContext.workspaceId : assumed.workspaceId;
-            const hasRoot = activeRoleContext.workspaceName !== ""
-                ? activeRoleContext.hasProjectRoot
-                : Boolean(assumed.hasProjectRoot);
-            const choices = buildRolePreviewChoices({
-                workspaceName: wsName,
-                workspaceId: wsId,
-                hasProjectRoot: hasRoot,
-            });
-            the(banner, {
-                "role-preview-label": `${assumed.label} (${wsName})`,
-                "role-preview-scope": assumed.scope,
-            });
-            const bannerSelect = $(banner, "select[data-role-preview-banner-select]");
-            if (bannerSelect instanceof HTMLSelectElement) {
-                $.cloneEach(bannerSelect, "#setting-option", choices, (optEl, choice) => {
-                    the(optEl, {
-                        "option-value": choice.role,
-                        "option-label": choice.label,
-                        "option-disabled": null,
-                    });
-                });
-                bannerSelect.value = assumed.role;
-            }
-        }
-        return;
-    }
-
-    $("body > [data-role-preview-banner]")?.remove();
-
-    const canStartPreview = hasGlobalAcp()
-        && activeRoleContext.workspaceName !== ""
-        && activeRoleContext.workspaceId > 0;
-    if (!canStartPreview || !(navList instanceof HTMLUListElement)) {
-        existingNavItem?.remove();
-        return;
-    }
-
-    const choices = buildRolePreviewChoices(activeRoleContext);
-    if (choices.length === 0) {
-        existingNavItem?.remove();
-        return;
-    }
-
-    const item = existingNavItem instanceof HTMLLIElement
-        ? existingNavItem
-        : $.clone(navList, "#role-preview-nav-item");
-    if (!(item instanceof HTMLLIElement)) return;
-    const anchor = $(navList, "[data-header-chat], [data-header-files], [data-header-settings], [data-oidc-sign-out]");
-    if (anchor instanceof HTMLElement && item.nextElementSibling !== anchor) {
-        navList.insertBefore(item, anchor);
-    }
-    const select = $(item, "select[data-role-preview-select]");
-    if (select instanceof HTMLSelectElement) {
-        const optionRows = [
-            { value: "", label: "View as…", disabled: true },
-            ...choices.map((c) => ({ value: c.role, label: c.label, disabled: false })),
-        ];
-        $.cloneEach(select, "#setting-option", optionRows, (optEl, row) => {
-            the(optEl, {
-                "option-value": row.value,
-                "option-label": row.label,
-                "option-disabled": row.disabled ? "" : null,
-            });
+    if (
+        pendingNonSymbolicView !== null
+        && activeRoleContext.workspaceName === pendingNonSymbolicView.workspaceName
+        && activeRoleContext.workspaceId > 0
+    ) {
+        const pending = pendingNonSymbolicView;
+        pendingNonSymbolicView = null;
+        const choices = buildRolePreviewChoices({
+            workspaceName: activeRoleContext.workspaceName,
+            workspaceId: activeRoleContext.workspaceId,
+            hasProjectRoot: true,
         });
-        select.value = "";
+        const chosen = choices.find((c) => c.role === pending.role);
+        if (chosen) {
+            setAssumedScope({
+                role: chosen.role,
+                label: chosen.label,
+                scope: chosen.scope,
+                workspaceName: activeRoleContext.workspaceName,
+                workspaceId: activeRoleContext.workspaceId,
+                hasProjectRoot: activeRoleContext.hasProjectRoot,
+            });
+            const onFiles = typeof location === "object" && location.pathname.startsWith("/files/");
+            const dest = chosen.landing === "files" && !onFiles
+                ? (filesPath(activeRoleContext.workspaceName) ?? "/")
+                : (typeof location === "object"
+                    ? `${location.pathname}${location.search}${chosen.role === "session-user" && location.pathname.startsWith("/~/") ? "" : location.hash}`
+                    : "/");
+            navigateTo(dest);
+            return;
+        }
+    }
+
+    const header = $("body > header");
+    const assumed = readAssumedScope();
+    if (assumed === null) {
+        $("body > [data-role-preview-banner]")?.remove();
+        return;
+    }
+
+    if (assumed.workspaceId === 0 && activeRoleContext.workspaceName === assumed.workspaceName && activeRoleContext.workspaceId > 0) {
+        try {
+            resolveSessionStorage()?.setItem(ASSUME_SCOPE_KEY, JSON.stringify({
+                ...assumed,
+                workspaceId: activeRoleContext.workspaceId,
+                hasProjectRoot: activeRoleContext.hasProjectRoot,
+            }));
+        } catch {
+            // Ignore disabled storage.
+        }
+    }
+
+    let banner = $("body > [data-role-preview-banner]");
+    if (!(banner instanceof HTMLElement) && header instanceof HTMLElement) {
+        const cloned = $.clone(header, "#role-preview-banner", { position: "afterend" });
+        if (cloned instanceof HTMLElement) banner = cloned;
+    }
+    if (banner instanceof HTMLElement) {
+        const wsName = activeRoleContext.workspaceName || assumed.workspaceName;
+        the(banner, {
+            "role-preview-label": `${assumed.label} (${wsName})`,
+            "role-preview-scope": assumed.scope,
+        });
     }
 }

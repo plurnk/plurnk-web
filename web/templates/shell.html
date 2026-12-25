@@ -14,15 +14,9 @@
 <template id="share-download-anchor">
     <a href="/" download hidden aria-hidden="true" tabindex="-1"></a>
 </template>
-<template id="role-preview-nav-item">
-    <li data-role-preview-item><select data-role-preview-select aria-label="View as role" title="Preview workspace as role"></select></li>
-</template>
 <template id="role-preview-banner">
     <aside id="role-preview-banner" data-role-preview-banner role="region" aria-label="Role preview">
         <span data-role-preview-summary><span data-i18n="role-preview-viewing-as">Viewing as</span> <strong data-text="role-preview-label">Role</strong> <code data-text="role-preview-scope">scope</code></span>
-        <div data-role-preview-actions>
-            <select data-role-preview-banner-select aria-label="Switch preview role"></select>
-            <button type="button" data-role-preview-exit data-i18n="role-preview-exit">Exit preview</button>
-        </div>
+        <button type="button" data-role-preview-exit data-i18n="role-preview-exit">Exit preview</button>
     </aside>
 </template>

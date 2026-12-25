@@ -26,7 +26,7 @@ import {
     recoverFromUnauthorized,
     signOut,
 } from "./oidc.js";
-import { onAssumedScopeChange, syncRolePreviewChrome } from "./role-preview.js";
+import { applyUrlViewPreview, onAssumedScopeChange, syncRolePreviewChrome } from "./role-preview.js";
 
 await the.boot({
     locale: "en",
@@ -49,14 +49,19 @@ on(document.body, "click", '[data-action="sign-in"]', (_event, target) => {
 
 const main = $("#main");
 const page = main ? the(main, "page") : null;
-const isArrivalHome = page === "home" && location.pathname === "/" && isModuleDocument();
-const isActiveAppView = page === "search"
+const viewRedirect = page !== "callback" ? applyUrlViewPreview() : null;
+if (viewRedirect !== null) {
+    navigateTo(viewRedirect);
+}
+const isRedirectingView = viewRedirect !== null;
+const isArrivalHome = !isRedirectingView && page === "home" && location.pathname === "/" && isModuleDocument();
+const isActiveAppView = !isRedirectingView && (page === "search"
     || page === "session"
     || page === "workspace"
     || page === "files"
     || page === "settings"
     || page === "callback"
-    || isArrivalHome;
+    || isArrivalHome);
 
 function syncSignOutControl() {
     const navList = $('header nav[aria-label="Main navigation"] > ul');
@@ -78,7 +83,7 @@ function syncModuleSurfaces(surfaces = daemonSurfaces()) {
     if (!(navList instanceof HTMLUListElement)) return;
     for (const old of navList.querySelectorAll("[data-module-surface]")) old.remove();
     if (page === "callback" || page === "error" || surfaces.length === 0) return;
-    const anchor = $(navList, "[data-role-preview-item], [data-header-chat], [data-header-files], [data-header-settings], [data-oidc-sign-out]");
+    const anchor = $(navList, "[data-header-chat], [data-header-files], [data-header-settings], [data-oidc-sign-out]");
     for (const surface of surfaces) {
         const item = $.clone(navList, "#module-surface-item");
         if (!(item instanceof HTMLLIElement)) continue;
@@ -196,7 +201,9 @@ if (isActiveAppView && page !== "callback") {
     });
 }
 
-if (main instanceof HTMLElement && isArrivalHome) {
+if (isRedirectingView) {
+    // Wait for navigation to the attenuated preview route.
+} else if (main instanceof HTMLElement && isArrivalHome) {
     const { default: resolveArrival } = await import("./arrival.js");
     await resolveArrival(main);
 } else if (main instanceof HTMLElement && page === "callback") {

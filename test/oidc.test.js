@@ -44,10 +44,12 @@ import {
 import {
     ASSUME_SCOPE_KEY,
     HEADER_ASSUME_SCOPE,
+    applyUrlViewPreview,
     buildRolePreviewChoices,
     clearAssumedScope,
     formatWorkspaceScopeQualifier,
     isSymbolicScopeQualifier,
+    parseViewRoleParam,
     readAssumedScope,
     setAssumedScope,
 } from "../web/role-preview.js";
@@ -333,7 +335,39 @@ test("{§web-configuration} {§web-page-shell} {§web-oidc} View-as monotonic re
         ],
     );
 
+    assert.equal(parseViewRoleParam("read"), "files-read");
+    assert.equal(parseViewRoleParam("WRITE"), "files-write");
+    assert.equal(parseViewRoleParam("session"), "session-user");
+    assert.equal(parseViewRoleParam("admin"), "workspace-admin");
+    assert.equal(parseViewRoleParam("off"), "off");
+    assert.equal(parseViewRoleParam("bogus"), null);
+
+    let replacedUrl = "";
+    const fakeHist = { replaceState(_d, _u, url) { replacedUrl = url; } };
+    assert.equal(
+        applyUrlViewPreview({ pathname: "/~/alpha", search: "?view=read", hash: "#session1" }, fakeHist),
+        "/files/alpha",
+    );
+    assert.equal(readAssumedScope()?.scope, "files:read:alpha");
+    assert.equal(
+        applyUrlViewPreview({ pathname: "/files/alpha", search: "?file=docs%2Fnotes.md&view=write", hash: "" }, fakeHist),
+        null,
+    );
+    assert.equal(replacedUrl, "/files/alpha?file=docs%2Fnotes.md");
+    assert.equal(readAssumedScope()?.scope, "files:write:alpha");
+    assert.equal(
+        applyUrlViewPreview({ pathname: "/~/alpha", search: "?view=session", hash: "#session1" }, fakeHist),
+        null,
+    );
+    assert.equal(replacedUrl, "/~/alpha", "entering ?view=session strips admin session fragment");
+    assert.equal(readAssumedScope()?.scope, "session:alpha files:read:alpha");
+    assert.equal(
+        applyUrlViewPreview({ pathname: "/files/alpha", search: "?view=off", hash: "" }, fakeHist),
+        null,
+    );
+    assert.equal(replacedUrl, "/files/alpha");
     assert.equal(readAssumedScope(), null);
+
     setAssumedScope({
         role: "files-read",
         label: "File reader (files:read)",
