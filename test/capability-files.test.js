@@ -1214,7 +1214,89 @@ test("{§web-workspace-files} {§web-arrival} {§web-configuration} {§web-diagr
                     return { result: {} };
                 }
                 if (kind === "workspace.env.list") {
-                    return { result: { definitions: [], total: 0, offset: 0, limit: 50 } };
+                    return {
+                        result: {
+                            definitions: [
+                                {
+                                    alias: "SVC_LOCKED_TOKEN",
+                                    origin: "service",
+                                    state: "disabled",
+                                    disabledBy: "service",
+                                },
+                                {
+                                    alias: "WS_LOCAL_DISABLED",
+                                    origin: "workspace",
+                                    state: "disabled",
+                                    disabledBy: "client",
+                                },
+                            ],
+                            total: 2,
+                            offset: 0,
+                            limit: 50,
+                        },
+                    };
+                }
+                if (kind === "workspace.mcp.list") {
+                    return {
+                        result: {
+                            definitions: [
+                                {
+                                    alias: "host-disabled-mcp",
+                                    origin: "host",
+                                    state: "disabled",
+                                    disabledBy: "host",
+                                    definition: { type: "streamable-http", url: "https://mcp.example.com/host", authorization: { type: "oauth" } },
+                                },
+                                {
+                                    alias: "svc-disabled-mcp",
+                                    origin: "service",
+                                    state: "disabled",
+                                    disabledBy: "service",
+                                    definition: { type: "stdio", command: "npx", args: ["-y", "svc-mcp"] },
+                                },
+                                {
+                                    alias: "ws-disabled-mcp",
+                                    origin: "workspace",
+                                    state: "disabled",
+                                    disabledBy: "client",
+                                    definition: { type: "stdio", command: "npx", args: ["-y", "ws-mcp"] },
+                                },
+                            ],
+                            total: 3,
+                            offset: 0,
+                            limit: 10,
+                        },
+                    };
+                }
+                if (kind === "workspace.mcp.secrets.list") {
+                    return { result: { byServer: {} } };
+                }
+                if (kind === "workspace.schedule.list") {
+                    return {
+                        result: {
+                            definitions: [
+                                {
+                                    alias: "host-locked-job",
+                                    origin: "host",
+                                    state: "disabled",
+                                    disabledBy: "host",
+                                    definition: { rule: "manual", target: "session1", prompt: "Ping" },
+                                    detail: { kind: "prompt", rule: "manual", status: "open" },
+                                },
+                                {
+                                    alias: "ws-paused-job",
+                                    origin: "workspace",
+                                    state: "disabled",
+                                    disabledBy: "model",
+                                    definition: { rule: "manual", target: "session1", prompt: "Check" },
+                                    detail: { kind: "prompt", rule: "manual", status: "open" },
+                                },
+                            ],
+                            total: 2,
+                            offset: 0,
+                            limit: 10,
+                        },
+                    };
                 }
                 if (kind === "workspace.skills.list") {
                     return {
@@ -1369,7 +1451,7 @@ test("{§web-workspace-files} {§web-arrival} {§web-configuration} {§web-diagr
         await page.waitForFunction(() => document.querySelector('[data-text="providers-ready-summary"]')?.textContent === "(0 ready)");
         assert.equal(await providersDisc.evaluate((el) => /** @type {HTMLDetailsElement} */ (el).open), false);
 
-        // 3. Environment panel omits Discover declared variables RPC form while preserving + Set variable.
+        // 3. Environment panel omits Discover declared variables RPC form while preserving + Set variable, and suppresses Enable/Override on outer-disabled subprocess entries while keeping Enable on locally disabled entries.
         await page.goto(`${fx.base}/settings/env?workspace=ux-ws`);
         await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null);
         const envDisc = page.locator('#workspace-settings [data-settings-panel="env"] details[data-family-disclosure="env"]');
@@ -1377,6 +1459,59 @@ test("{§web-workspace-files} {§web-arrival} {§web-configuration} {§web-diagr
         assert.equal(await page.locator('#workspace-settings [data-settings-panel="env"] [data-family-discover-form]').count(), 0);
         await envDisc.locator("> summary").click();
         assert.equal(await envDisc.locator("form[data-env-set-form]").isVisible(), true);
+        const lockedEnvRow = page.locator('#workspace-settings [data-settings-panel="env"] li[data-env-alias="SVC_LOCKED_TOKEN"]');
+        await lockedEnvRow.waitFor({ state: "visible" });
+        assert.equal(await lockedEnvRow.getAttribute("data-env-readonly"), "true");
+        assert.equal(await lockedEnvRow.locator('[data-text="env-status"]').textContent(), "disabled (service)");
+        assert.equal(await lockedEnvRow.locator("button[data-env-enable]").isVisible(), false);
+        assert.equal(await lockedEnvRow.locator("button[data-env-override]").isVisible(), false);
+        assert.equal(await lockedEnvRow.locator("button[data-env-edit]").isVisible(), false);
+        assert.equal(await lockedEnvRow.locator("button[data-env-unset]").isVisible(), false);
+        const localEnvRow = page.locator('#workspace-settings [data-settings-panel="env"] li[data-env-alias="WS_LOCAL_DISABLED"]');
+        await localEnvRow.waitFor({ state: "visible" });
+        assert.equal(await localEnvRow.getAttribute("data-env-readonly"), "false");
+        assert.equal(await localEnvRow.locator('[data-text="env-status"]').textContent(), "disabled");
+        assert.equal(await localEnvRow.locator("button[data-env-enable]").isVisible(), true);
+        assert.equal(await localEnvRow.locator("button[data-env-edit]").isVisible(), true);
+        assert.equal(await localEnvRow.locator("button[data-env-unset]").isVisible(), true);
+
+        // 3b. MCP & Schedule panels suppress Enable/Override/Edit/Remove/Authorize/Secrets on outer-disabled entries (`disabledBy: "host" | "service"`) while preserving Manage in Service on service-disabled rows and local controls on workspace-disabled rows.
+        await page.goto(`${fx.base}/settings/mcp?workspace=ux-ws`);
+        await page.locator('#workspace-settings [data-settings-panel="mcp"] li[data-family-alias="host-disabled-mcp"]').waitFor({ state: "visible" });
+        for (const [alias, expectedStatus, expectedEnable, expectedEdit, expectedRemove, expectedSecrets, expectedManageSvc] of /** @type {const} */ ([
+            ["host-disabled-mcp", "disabled (host)", false, false, false, false, false],
+            ["svc-disabled-mcp", "disabled (service)", false, false, false, false, true],
+            ["ws-disabled-mcp", "disabled", true, true, true, true, false],
+        ])) {
+            const mcpRow = page.locator(`#workspace-settings [data-settings-panel="mcp"] li[data-family-alias="${alias}"]`);
+            assert.equal(await mcpRow.locator('[data-text="family-status"]').textContent(), expectedStatus, `mcp ${alias} status`);
+            await mcpRow.locator("details[data-entity-disclosure] > summary").click();
+            assert.equal(await mcpRow.locator("button[data-family-enable]").isVisible(), expectedEnable, `mcp ${alias} enable`);
+            assert.equal(await mcpRow.locator("button[data-family-override]").isVisible(), false, `mcp ${alias} override`);
+            assert.equal(await mcpRow.locator("button[data-family-edit]").isVisible(), expectedEdit, `mcp ${alias} edit`);
+            assert.equal(await mcpRow.locator("button[data-family-remove]").isVisible(), expectedRemove, `mcp ${alias} remove`);
+            assert.equal(await mcpRow.locator("button[data-family-authorize]").isVisible(), false, `mcp ${alias} authorize`);
+            assert.equal(await mcpRow.locator("[data-mcp-inline-secrets]").isVisible(), expectedSecrets, `mcp ${alias} secrets`);
+            assert.equal(await mcpRow.locator("a[data-family-manage-service]").isVisible(), expectedManageSvc, `mcp ${alias} manage-in-service`);
+        }
+
+        await page.goto(`${fx.base}/settings/schedule?workspace=ux-ws`);
+        await page.locator('#workspace-settings [data-settings-panel="schedule"] li[data-sched-alias="host-locked-job"]').waitFor({ state: "visible" });
+        const hostSchedRow = page.locator('#workspace-settings [data-settings-panel="schedule"] li[data-sched-alias="host-locked-job"]');
+        assert.equal(await hostSchedRow.locator('[data-text="sched-status"]').textContent(), "disabled (host)");
+        await hostSchedRow.locator("details[data-entity-disclosure] > summary").click();
+        assert.equal(await hostSchedRow.locator("button[data-schedule-run]").isDisabled(), true);
+        assert.equal(await hostSchedRow.locator("button[data-schedule-edit]").isVisible(), false);
+        assert.equal(await hostSchedRow.locator("button[data-schedule-mark-done]").isVisible(), false);
+        assert.equal(await hostSchedRow.locator("button[data-family-enable]").isVisible(), false);
+        assert.equal(await hostSchedRow.locator("button[data-family-remove]").isVisible(), false);
+        const wsSchedRow = page.locator('#workspace-settings [data-settings-panel="schedule"] li[data-sched-alias="ws-paused-job"]');
+        assert.equal(await wsSchedRow.locator('[data-text="sched-status"]').textContent(), "disabled");
+        await wsSchedRow.locator("details[data-entity-disclosure] > summary").click();
+        assert.equal(await wsSchedRow.locator("button[data-schedule-edit]").isVisible(), true);
+        assert.equal(await wsSchedRow.locator("button[data-schedule-mark-done]").isVisible(), true);
+        assert.equal(await wsSchedRow.locator("button[data-family-enable]").isVisible(), true);
+        assert.equal(await wsSchedRow.locator("button[data-family-remove]").isVisible(), true);
 
         // 4. Skills panel shows Edit ONLY on scope-owned rows (origin === scope), while inherited service rows surface Override and Manage in Service.
         await page.goto(`${fx.base}/settings/skills?workspace=ux-ws`);

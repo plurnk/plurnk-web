@@ -133,13 +133,16 @@ export function renderScheduleList(panel, list, res, scheduleByAlias, busy = fal
         const problemDetail = formattedProblem
             ? [formattedProblem.message, formattedProblem.recovery].filter(Boolean).join(" ")
             : "";
+        const disabledBy = state === "disabled" && typeof item.disabledBy === "string" ? item.disabledBy : "";
+        const lockedByOuter = disabledBy === "host" || disabledBy === "service" || disabledBy === "workspace";
+        const disabledStatusText = lockedByOuter ? `disabled (${disabledBy})` : "disabled";
         const statusText = state === "disabled"
-            ? "disabled"
+            ? disabledStatusText
             : formattedProblem?.message
                 ? `${obligation}: ${formattedProblem.message}`
                 : obligation;
         const statusDetailText = state === "disabled"
-            ? "disabled"
+            ? disabledStatusText
             : problemDetail
                 ? `${obligation}: ${problemDetail}`
                 : obligation;
@@ -174,13 +177,15 @@ export function renderScheduleList(panel, list, res, scheduleByAlias, busy = fal
             "sched-status-detail": statusDetailText,
             "sched-status-badge": statusBadge,
             "sched-meta": metaParts.join(" · "),
-            "family-removable": origin === "workspace",
+            "family-removable": !lockedByOuter && origin === "workspace",
             "family-state": rowState,
-            "family-can-enable": rowState === "disabled",
+            "family-can-enable": !lockedByOuter && rowState === "disabled",
             "family-can-retry": rowState === "retryable",
             "family-can-disable": rowState !== "disabled",
             "schedule-obligation": obligation,
-            "schedule-is-open": obligation === "open",
+            "schedule-editable": !lockedByOuter,
+            "schedule-can-mark-done": !lockedByOuter && obligation === "open",
+            "schedule-can-reopen": !lockedByOuter && obligation !== "open",
             "schedule-can-run": canRun,
             "schedule-row-kind": isRun ? "run" : "prompt",
         });
