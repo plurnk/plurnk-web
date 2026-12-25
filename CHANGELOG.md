@@ -1,5 +1,13 @@
 # @plurnk/plurnk-web
 
+## 14.2.0
+
+### Minor Changes
+
+- **Separated Chat/Files/Settings Surfaces, Unified Auth & `?view=` Role Preview:** Separate `[Chat]`, `[Files]`, `[Settings]`, and `[Sign out]` top-bar navigation surfaces, unify MCP and Provider secret/authentication UX, gate lazy Settings panels until controller hydration settles, suppress `Enable`/override controls on outer-disabled entries, and support URL-triggered `?view=read|write|session|admin|off` role-attenuation previews (`#260`, `#262`, `#263`).
+- **Composer `!` vs `!!` Shell Sigils, Direct MCP Parity & Actors/Personas Alignment:** Split single `! <command>` passive `op.exec` modal execution from double `!! <command>` shell-to-turn prompt submission (`#264`), support standalone `mcp`-fenced blocks and enabled workspace `<server>.<tool>(...)` composer expressions, and align `/actors`, `/read`, `/find`, `/config`, and Persona scopes/visibility controls (`#261`).
+- **Transport & Dependencies:** Propagate `AbortSignal` stream errors on wrapped >8 KiB SSE frames instead of clean EOF (`#259`), upgrade `@agentclientprotocol/sdk` (`^2.16.1`), `@codemirror/view` (`^6.44.5`), `stylelint` (`^18.3.0`), and `@plurnk/plurnk-meta` (`^14.2.0`), and restore Gitea as canonical development forge (`#12`, `#256`, `#257`, `#258`).
+
 ## 14.1.0
 
 ### Minor Changes
