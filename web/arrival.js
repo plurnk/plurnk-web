@@ -1,11 +1,15 @@
 import { $, the } from "on_the_money";
-import { DEFAULT_SESSION_NAME, directoryPath } from "../src/directory-addresses.js";
+import { DEFAULT_SESSION_NAME, directoryPath, filesPath, settingsPath } from "../src/directory-addresses.js";
 import {
     daemonPolicy,
     formatPageTitle,
-    isFilesOnlyPolicy,
+    hasAnyChatPolicy,
+    hasGlobalAcp,
     policyFilesCeiling,
+    resolveWorkspaceChatAccess,
     resolveWorkspaceFileAccess,
+    resolveWorkspaceScheduleAccess,
+    resolveWorkspaceSessionAccess,
 } from "./endpoints.js";
 import renderInPageError from "./error-view.js";
 import describeFailure from "./failure.js";
@@ -15,25 +19,39 @@ import { orderByReply } from "./session-selection.js";
 import { allocateSequentialResource, isRecord, parseWorkspaceList } from "./workspace-records.js";
 
 /**
- * {§web-arrival} {§web-workspace-files} Render the files-only workspace home surface when `policy.capabilities.acp === false`.
- * Auto-enters when exactly 1 accessible workspace exists, renders an honest empty state when 0 exist,
- * and renders cards linking to each workspace's Files view when >1 exist.
+ * {§web-arrival} {§web-workspace-files} Render the non-chat workspace home surface when the principal holds `files:*` (or `schedule:*`) without Chat authority.
+ * Auto-enters `/files/<workspace>` when exactly 1 accessible files workspace exists, enters `/settings/schedule?workspace=<ws>` when schedule-only,
+ * renders an honest empty state when 0 exist, and renders cards linking to `/files/<workspace>` when >1 exist.
  *
  * @param {HTMLElement} main
  * @param {readonly import("./workspace-records.js").WorkspaceSummary[]} listedWorkspaces
  */
-function renderFilesOnlyArrival(main, listedWorkspaces) {
-    const accessible = listedWorkspaces.filter(
+function renderNonChatArrival(main, listedWorkspaces) {
+    const accessibleFiles = listedWorkspaces.filter(
         (ws) => ws.archivedAt === null
-            && directoryPath({ kind: "workspace", workspace: ws.name }) !== null
+            && (ws.projectLabel ?? ws.projectRoot) !== null
+            && filesPath(ws.name) !== null
             && resolveWorkspaceFileAccess(ws) !== "none",
     );
 
-    if (accessible.length === 1) {
-        const onlyTarget = directoryPath({ kind: "workspace", workspace: accessible[0].name });
+    if (accessibleFiles.length === 1) {
+        const onlyTarget = filesPath(accessibleFiles[0].name);
         if (onlyTarget !== null) {
             location.replace(onlyTarget);
             return;
+        }
+    }
+
+    if (accessibleFiles.length === 0) {
+        const scheduleWs = listedWorkspaces.find(
+            (ws) => ws.archivedAt === null && resolveWorkspaceScheduleAccess(ws) !== "none",
+        );
+        if (scheduleWs !== undefined) {
+            const schedHref = settingsPath("schedule", { workspace: scheduleWs.name });
+            if (schedHref !== null) {
+                location.replace(schedHref);
+                return;
+            }
         }
     }
 
@@ -43,7 +61,7 @@ function renderFilesOnlyArrival(main, listedWorkspaces) {
     const emptyEl = $(section, "[data-files-home-empty]");
     const listEl = $(section, "ul[data-files-workspace-list]");
 
-    if (accessible.length === 0) {
+    if (accessibleFiles.length === 0) {
         the("page-title", formatPageTitle("Files"));
         if (emptyEl instanceof HTMLElement) {
             emptyEl.hidden = false;
@@ -59,8 +77,8 @@ function renderFilesOnlyArrival(main, listedWorkspaces) {
     if (emptyEl instanceof HTMLElement) emptyEl.hidden = true;
     if (!(listEl instanceof HTMLUListElement)) return;
 
-    for (const ws of accessible) {
-        const href = directoryPath({ kind: "workspace", workspace: ws.name });
+    for (const ws of accessibleFiles) {
+        const href = filesPath(ws.name);
         if (href === null) continue;
         const card = $.clone(listEl, "#files-only-workspace-card");
         if (!(card instanceof HTMLLIElement)) continue;
@@ -103,8 +121,8 @@ function renderFilesOnlyArrival(main, listedWorkspaces) {
 /**
  * {§web-arrival} {§web-workspace-files} Resolve `/` over `/acp`:
  * 1. Query `workspace.list` (`includeArchived: true`) so `/acp` `initialize` policy is known before any session RPC.
- * 2. Under files-only policy (`capabilities.acp === false`), render the workspace list (auto-entering when 1 exists).
- * 3. Under full authority, query `session/list` (`archived: "exclude"`) and pick the most recently active unarchived root model session; when zero unarchived model sessions exist, reuse an unarchived workspace (or allocate one via `workspace.create` `{ projectRoot: null }`), allocate a starter session via `session/new`, and `location.replace(...)` to it.
+ * 2. Under non-chat policy (`files:*` / `schedule:*`), enter `/files/<workspace>` (or `/settings/schedule`) directly.
+ * 3. Under Chat authority (`acp`, `acp:<ws>`, `session:<ws>`, `actor:<ws>`), query `session/list` (`archived: "exclude"`) and pick the most recently active unarchived root model session; when zero unarchived model sessions exist, reuse an accessible unarchived workspace (or allocate one via `workspace.create` when global `acp`), allocate a starter session via `session/new` when session creation is authorized, and `location.replace(...)` to it.
  *
  * @param {HTMLElement} main
  */
@@ -116,8 +134,8 @@ export default async function resolveArrival(main) {
         );
         if (signal.aborted) return;
 
-        if (isFilesOnlyPolicy()) {
-            renderFilesOnlyArrival(main, listedWorkspaces);
+        if (!hasAnyChatPolicy()) {
+            renderNonChatArrival(main, listedWorkspaces);
             return;
         }
 
@@ -171,8 +189,11 @@ export default async function resolveArrival(main) {
             }
         }
 
-        const existingWs = listedWorkspaces.find(({ archivedAt, projectRoot }) => archivedAt === null && projectRoot === null)
-            ?? listedWorkspaces.find(({ archivedAt }) => archivedAt === null);
+        const chatWorkspaces = listedWorkspaces.filter(
+            (ws) => ws.archivedAt === null && resolveWorkspaceChatAccess(ws),
+        );
+        const existingWs = chatWorkspaces.find(({ projectRoot }) => projectRoot === null)
+            ?? chatWorkspaces[0];
 
         /** @type {string} */
         let wsName;
@@ -181,6 +202,13 @@ export default async function resolveArrival(main) {
 
         if (existingWs !== undefined) {
             wsName = existingWs.name;
+            if (!resolveWorkspaceSessionAccess(existingWs)) {
+                const wsOnlyLoc = directoryPath({ kind: "workspace", workspace: wsName });
+                if (wsOnlyLoc !== null) {
+                    location.replace(wsOnlyLoc);
+                    return;
+                }
+            }
             const wsSessionsRes = await managementAction(
                 "workspace.sessions",
                 { workspaceId: existingWs.id, includeArchived: true },
@@ -200,7 +228,7 @@ export default async function resolveArrival(main) {
                     }
                 }
             }
-        } else {
+        } else if (hasGlobalAcp()) {
             const seenWorkspaces = new Set(listedWorkspaces.map(({ name }) => name));
             const allocatedWs = await allocateSequentialResource(
                 "workspace",
@@ -211,6 +239,9 @@ export default async function resolveArrival(main) {
             wsName = isRecord(createdWs) && typeof createdWs.workspaceName === "string" && createdWs.workspaceName !== ""
                 ? createdWs.workspaceName
                 : allocatedWs.name;
+        } else {
+            renderNonChatArrival(main, listedWorkspaces);
+            return;
         }
 
         const allocatedSession = await allocateSequentialResource(

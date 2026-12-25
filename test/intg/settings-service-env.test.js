@@ -294,7 +294,7 @@ test("{§web-workspace-settings} Service tab, storage quota, workspace delete, m
                         assert.doesNotMatch(await envSection.textContent() ?? "", /ws-secret-value/u);
                         const envDisclosure = envSection.locator('details[data-family-disclosure="env"]');
                         await envDisclosure.locator("> summary").click();
-                        assert.equal(await envDisclosure.locator('input[name="secret"]').count(), 0);
+                        assert.equal(await envDisclosure.locator('input[name="secret"][data-env-set-secret]').count(), 1);
                         assert.equal(await envDisclosure.locator("[data-family-discover-form]").count(), 0);
                         assert.equal(await envDisclosure.locator("form[data-env-set-form]").isVisible(), true);
 
@@ -323,7 +323,7 @@ test("{§web-workspace-settings} Service tab, storage quota, workspace delete, m
                         await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null && document.querySelectorAll("#workspace-settings [data-sessions-rows] > li").length === 2);
                         assert.deepEqual(
                             await settingsArticle.locator("[data-service-subnav] a[data-settings-section]").evaluateAll((els) => els.map((el) => el.getAttribute("data-settings-section"))),
-                            ["members", "workspaces", "models", "personas", "skills", "mcp", "env", "schedule"],
+                            ["workspaces", "models", "personas", "skills", "mcp", "env", "schedule", "members"],
                         );
                         const wsPanel = settingsArticle.locator('[data-settings-panel="workspaces"]');
                         const wsExportBox = wsPanel.locator("[data-workspace-export]");

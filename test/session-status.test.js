@@ -138,8 +138,9 @@ test("{§web-session-identity} {§web-workspace-folder} folder labels are compar
         workspaceName: "~/project",
         workspacePath: "/~/~/project",
         sessionPath: "/~/~/project#session1",
+        filesPath: "/files/~/project",
         searchPath: "/search?workspace=%7E%2Fproject&session=session1",
-        workspaceSettingsPath: "/settings/members?workspace=%7E%2Fproject&session=session1",
+        workspaceSettingsPath: "/settings/workspaces?workspace=%7E%2Fproject&session=session1",
         sessionSettingsPath: "/settings/sessions?workspace=%7E%2Fproject&session=session1",
         modelsSettingsPath: "/settings/models?workspace=%7E%2Fproject&session=session1",
         projectLabel: "",
@@ -153,11 +154,16 @@ test("{§web-session-identity} {§web-workspace-folder} folder labels are compar
     assert.equal(named.projectLabel, "~/project");
     assert.equal(named.workspacePath, "/~/review%20%3C%26%40%25%3E");
     assert.equal(named.sessionPath, "/~/review%20%3C%26%40%25%3E#session1");
+    assert.equal(named.filesPath, "/files/review%20%3C%26%40%25%3E");
     const folderless = workspaceIdentity({ name: "scratch", projectLabel: null }, "session1");
     assert.equal(folderless.workspaceIcon, "☁️");
     assert.equal(folderless.workspaceIconLabel, "Folderless workspace");
     assert.equal(folderless.projectLabel, "");
+    assert.equal(folderless.filesPath, null);
     assert.equal(folderless.workspaceSettingsPath, "/settings/workspaces?workspace=scratch&session=session1");
+    const sessionRole = workspaceIdentity({ name: "team", projectLabel: "team", capabilities: ["session", "files:read"] }, "session1");
+    assert.equal(sessionRole.filesPath, "/files/team");
+    assert.equal(sessionRole.workspaceSettingsPath, "/settings/sessions?workspace=team&session=session1");
     assert.throws(() => workspaceIdentity({ name: "../bad", projectLabel: null }, "session1"), /Workspace has no directory address/u);
 });
 

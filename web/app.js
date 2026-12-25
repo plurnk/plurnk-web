@@ -6,9 +6,12 @@ import initDialogs from "./dialogs.js";
 import { isImeComposing } from "./ime.js";
 import {
     authLogoutUrl,
+    canAccessServiceSettings,
     daemonPolicy,
     daemonSurfaces,
     formatPageTitle,
+    hasAnyChatPolicy,
+    hasAnySearchPolicy,
     isFilesOnlyPolicy,
     isModuleDocument,
     onDaemonPolicy,
@@ -23,6 +26,7 @@ import {
     recoverFromUnauthorized,
     signOut,
 } from "./oidc.js";
+import { onAssumedScopeChange, syncRolePreviewChrome } from "./role-preview.js";
 
 await the.boot({
     locale: "en",
@@ -49,6 +53,7 @@ const isArrivalHome = page === "home" && location.pathname === "/" && isModuleDo
 const isActiveAppView = page === "search"
     || page === "session"
     || page === "workspace"
+    || page === "files"
     || page === "settings"
     || page === "callback"
     || isArrivalHome;
@@ -59,11 +64,9 @@ function syncSignOutControl() {
     const existing = $(navList, "[data-oidc-sign-out]");
     if (hasActiveOidcGrant() || (authLogoutUrl() !== null && page !== "callback")) {
         if (!existing) {
-            const item = $.clone(navList, "#oidc-sign-out-item");
-            const modeTail = $(navList, "[data-header-settings], [data-header-close]");
-            if (item instanceof HTMLElement && modeTail instanceof HTMLElement) {
-                navList.insertBefore(item, modeTail);
-            }
+            $.clone(navList, "#oidc-sign-out-item");
+        } else if (existing !== navList.lastElementChild) {
+            navList.append(existing);
         }
     } else {
         existing?.remove();
@@ -75,7 +78,7 @@ function syncModuleSurfaces(surfaces = daemonSurfaces()) {
     if (!(navList instanceof HTMLUListElement)) return;
     for (const old of navList.querySelectorAll("[data-module-surface]")) old.remove();
     if (page === "callback" || page === "error" || surfaces.length === 0) return;
-    const anchor = $(navList, "[data-oidc-sign-out], [data-header-settings], [data-header-close]");
+    const anchor = $(navList, "[data-role-preview-item], [data-header-chat], [data-header-files], [data-header-settings], [data-oidc-sign-out]");
     for (const surface of surfaces) {
         const item = $.clone(navList, "#module-surface-item");
         if (!(item instanceof HTMLLIElement)) continue;
@@ -100,11 +103,21 @@ function syncPolicyChrome(policy = daemonPolicy()) {
     }
     const searchLink = $('header a[data-nav="search"]');
     if (searchLink instanceof HTMLElement) {
-        searchLink.hidden = filesOnly;
+        searchLink.hidden = !hasAnySearchPolicy(policy);
     }
-    const settingsItem = $("header [data-header-settings]");
-    if (settingsItem instanceof HTMLElement) {
-        settingsItem.hidden = filesOnly;
+    if (!hasAnyChatPolicy(policy)) {
+        const chatItem = $("header [data-header-chat]");
+        if (chatItem instanceof HTMLElement) chatItem.hidden = true;
+    }
+    if (filesOnly) {
+        const settingsItem = $("header [data-header-settings]");
+        if (settingsItem instanceof HTMLElement) settingsItem.hidden = true;
+    } else if (page === "search" && !canAccessServiceSettings(policy) && !(main instanceof HTMLElement && main.dataset.workspaceName)) {
+        const settingsItem = $("header [data-header-settings]");
+        if (settingsItem instanceof HTMLElement) settingsItem.hidden = true;
+    }
+    if (page !== "callback" && page !== "error") {
+        syncRolePreviewChrome();
     }
 }
 
@@ -114,6 +127,9 @@ if (isActiveAppView) {
     syncModuleSurfaces();
     onDaemonPolicy((policy) => {
         syncPolicyChrome(policy);
+    });
+    onAssumedScopeChange(() => {
+        syncPolicyChrome();
     });
     onOidcGrantChange(() => {
         syncSignOutControl();
@@ -148,7 +164,7 @@ on.target(window, "keydown", (rawEvent) => {
     if (!(rawEvent instanceof KeyboardEvent) || rawEvent.defaultPrevented || isImeComposing(rawEvent) || rawEvent.repeat) return;
     const modOnly = (rawEvent.metaKey !== rawEvent.ctrlKey) && !rawEvent.altKey && !rawEvent.shiftKey;
     if (!modOnly || (rawEvent.code !== "KeyK" && rawEvent.key.toLowerCase() !== "k")) return;
-    if ($("dialog[open]") || isFilesOnlyPolicy()) return;
+    if ($("dialog[open]") || !hasAnySearchPolicy()) return;
     const currentMain = $("#main");
     if (currentMain instanceof HTMLElement && the(currentMain, "page") === "search") {
         const input = $(currentMain, "input[data-overview-search]");
@@ -208,6 +224,13 @@ if (main instanceof HTMLElement && isArrivalHome) {
         const { default: observeWorkspaceWorkbench } = await import("./workspace-workbench.js");
         afterDocumentLoad(() => { void observeWorkspaceWorkbench(tabs); });
     }
+} else if (main instanceof HTMLElement && page === "files") {
+    const filesArticle = $(main, "#workspace-files");
+    if (filesArticle instanceof HTMLElement) {
+        the(filesArticle, "ws-settings-loading", "true");
+    }
+    const { default: observeWorkspaceFilesPage } = await import("./files-page.js");
+    afterDocumentLoad(() => { void observeWorkspaceFilesPage(main); });
 } else if (main instanceof HTMLElement && page === "settings") {
     const settingsArticle = $(main, "#workspace-settings");
     if (settingsArticle instanceof HTMLElement) {

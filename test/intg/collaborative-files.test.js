@@ -191,14 +191,14 @@ test("{§web-workspace-files} {§web-browser-security} live Yjs + CodeMirror 6 c
                     const checkBrowser = browserDiagnostics(context);
                     const page = await context.newPage();
                     try {
-                        await page.goto(`${base}settings/members?workspace=${encodeURIComponent(headlessWs)}`);
+                        await page.goto(`${base}files/${encodeURIComponent(headlessWs)}`);
                         const headlessNotice = page.locator("[data-files-headless]");
                         await headlessNotice.waitFor({ state: "visible" });
                         assert.match(await headlessNotice.textContent() ?? "", /This workspace has no project folder/u);
                         assert.equal(await page.locator("[data-files-browser]").isVisible(), false);
                         assert.equal(await page.locator("[data-files-editor-view]").isVisible(), false);
-                        assert.equal(await page.locator("details[data-members-rules]").isVisible(), false);
-                        assert.doesNotMatch(await page.locator('[data-settings-panel="members"]').textContent() ?? "", /workspace:\/\/|session:\/\//u);
+                        assert.equal(await page.locator("a[data-files-rules-link]").isVisible(), false);
+                        assert.doesNotMatch(await page.locator("#workspace-files").textContent() ?? "", /workspace:\/\/|session:\/\//u);
                         checkBrowser();
                     } finally {
                         await context.close();
@@ -212,7 +212,7 @@ test("{§web-workspace-files} {§web-browser-security} live Yjs + CodeMirror 6 c
                     const checkBrowser = browserDiagnostics(context);
                     const page = await context.newPage();
                     try {
-                        await page.goto(`${base}settings/members?workspace=${encodeURIComponent(wsName)}`);
+                        await page.goto(`${base}files/${encodeURIComponent(wsName)}`);
                         await page.locator('[data-files-tree] li[data-file-row][data-file-path="README.md"]').waitFor({ state: "visible" });
 
                         const docsDir = page.locator('details[data-files-dir][data-dir-path="docs"]');
@@ -243,7 +243,7 @@ test("{§web-workspace-files} {§web-browser-security} live Yjs + CodeMirror 6 c
                         await archive2026Dir.waitFor({ state: "visible" });
                         assert.equal(await archive2026Dir.evaluate((el) => /** @type {HTMLDetailsElement} */ (el).open), true);
                         await page.locator("button[data-files-refresh]").click();
-                        await page.waitForFunction(() => document.querySelector('[data-settings-panel="members"]')?.getAttribute("data-files-refreshing") === null);
+                        await page.waitForFunction(() => document.querySelector("[data-workspace-files-panel]")?.getAttribute("data-files-refreshing") === null);
                         await archive2026Dir.waitFor({ state: "visible" });
                         await archive2026Dir.locator('button[data-dir-upload="archive/2026"]').click();
                         await page.locator("input[data-files-upload-input]").setInputFiles({
@@ -320,16 +320,21 @@ test("{§web-workspace-files} {§web-browser-security} live Yjs + CodeMirror 6 c
                         await page.locator('li[data-file-row][data-file-path="docs/notes-renamed.txt"]').waitFor({ state: "visible" });
                         assert.equal(await readFile(join(projectRoot, "docs/notes-renamed.txt"), "utf8"), "Meeting notes\n");
 
-                        // Clicking governing rule pill opens Membership rules disclosure, highlights the rule, and removing it drops membership while keeping file on disk.
+                        // Clicking governing rule pill navigates to /settings/members (`File rules`), removing the rule drops membership while keeping the file on disk, and Open Files returns to /files/<workspace>.
                         const renamedRuleBtn = page.locator('li[data-file-row][data-file-path="docs/notes-renamed.txt"] button[data-file-rule]');
                         assert.equal((await renamedRuleBtn.textContent())?.trim(), "docs/notes-renamed.txt");
                         await renamedRuleBtn.click();
-                        const rulesDetails = page.locator("details[data-members-rules]");
-                        assert.equal(await rulesDetails.evaluate((el) => /** @type {HTMLDetailsElement} */ (el).open), true);
-                        const highlightedRuleRow = rulesDetails.locator('li[data-family-alias="docs/notes-renamed.txt"][data-rule-highlighted="true"]');
-                        await highlightedRuleRow.waitFor({ state: "visible" });
-                        await highlightedRuleRow.locator("button[data-family-remove]").click();
-                        await page.locator('li[data-file-row][data-file-path="docs/notes-renamed.txt"]').waitFor({ state: "detached" });
+                        await page.waitForURL((u) => new URL(u).pathname === "/settings/members" && new URL(u).searchParams.get("workspace") === wsName);
+                        const membersPanel = page.locator('#workspace-settings [data-settings-panel="members"]');
+                        const ruleRow = membersPanel.locator('li[data-family-alias="docs/notes-renamed.txt"]');
+                        await ruleRow.waitFor({ state: "visible" });
+                        await ruleRow.locator("details[data-entity-disclosure] > summary").click();
+                        await ruleRow.locator("button[data-family-remove]").click();
+                        await ruleRow.waitFor({ state: "detached" });
+                        await membersPanel.locator("a[data-members-open-files]").click();
+                        await page.waitForURL((u) => new URL(u).pathname === `/files/${wsName}`);
+                        await page.locator('[data-files-tree] li[data-file-row][data-file-path="README.md"]').waitFor({ state: "visible" });
+                        assert.equal(await page.locator('li[data-file-row][data-file-path="docs/notes-renamed.txt"]').count(), 0);
                         assert.equal(await readFile(join(projectRoot, "docs/notes-renamed.txt"), "utf8"), "Meeting notes\n");
 
                         // Contextual per-folder New file prefills folder prefix, opens CodeMirror 6 editor -> save -> back to files.
@@ -383,7 +388,7 @@ test("{§web-workspace-files} {§web-browser-security} live Yjs + CodeMirror 6 c
                         assert.equal(await readFile(join(projectRoot, "draft.md"), "utf8"), "# Draft v2\nTyped mid-save\n");
                         await page.locator("button[data-file-back]").click();
                         await page.locator('li[data-file-row][data-file-path="draft.md"]').waitFor({ state: "visible" });
-                        await page.waitForFunction(() => document.querySelector('[data-settings-panel="members"]')?.getAttribute("data-files-refreshing") !== "true");
+                        await page.waitForFunction(() => document.querySelector("[data-workspace-files-panel]")?.getAttribute("data-files-refreshing") !== "true");
 
                         // Confirmation-gated Delete (no window.confirm)
                         let dialogOpened = false;
@@ -402,7 +407,7 @@ test("{§web-workspace-files} {§web-browser-security} live Yjs + CodeMirror 6 c
 
                 await t.test("{§web-workspace-files} {§web-browser-security} real-time Yjs multiplayer co-editing, collaborator pills & carets, per-user Undo, live model edit projection, and offline 4-action conflict banner", async () => {
                     const { wsName, projectRoot } = await createCollabWorkspace(`${engine.name()}-live-yjs`);
-                    const targetUrl = `${base}settings/members?workspace=${encodeURIComponent(wsName)}&file=docs%2Fbylaws.md`;
+                    const targetUrl = `${base}files/${encodeURIComponent(wsName)}?file=docs%2Fbylaws.md`;
 
                     // 1. Live Yjs multiplayer room across two independent browser contexts (Tab A + Tab B + real daemon model turn).
                     const ctxA = await browser.newContext({ viewport: { width: 1280, height: 840 } });
@@ -504,7 +509,7 @@ test("{§web-workspace-files} {§web-browser-security} live Yjs + CodeMirror 6 c
                         await tabB.routeWebSocket("**/files/live*", (ws) => {
                             ws.close({ code: 1000, reason: "test-offline-merge" });
                         });
-                        const offlineUrl = `${base}settings/members?workspace=${encodeURIComponent(offlineWs)}&file=docs%2Fbylaws.md`;
+                        const offlineUrl = `${base}files/${encodeURIComponent(offlineWs)}?file=docs%2Fbylaws.md`;
                         await Promise.all([tabA.goto(offlineUrl), tabB.goto(offlineUrl)]);
                         await Promise.all([
                             tabA.locator('button[data-editor-mode-btn="edit"]').click(),
@@ -583,7 +588,7 @@ test("{§web-workspace-files} {§web-browser-security} live Yjs + CodeMirror 6 c
                     const checkBrowser = browserDiagnostics(context);
                     const page = await context.newPage();
                     try {
-                        await page.goto(`${shortIdleDaemon.base}settings/members?workspace=${encodeURIComponent(wsName)}&file=docs%2Fbylaws.md`);
+                        await page.goto(`${shortIdleDaemon.base}files/${encodeURIComponent(wsName)}?file=docs%2Fbylaws.md`);
                         await page.locator('button[data-editor-mode-btn="edit"]').click();
                         const textbox = page.locator('[data-file-editor] [role="textbox"]');
                         await textbox.waitFor({ state: "visible" });
@@ -622,7 +627,7 @@ test("{§web-workspace-files} {§web-browser-security} live Yjs + CodeMirror 6 c
                 await t.test("{§web-workspace-files} {§web-workspace-settings} zero-KB chat lazy boundary, full-width Files Split preview, chat deep links, Settings scope navigation, inline archive, and responsive reflow", async () => {
                     const { wsName, workspaceId, projectRoot } = await createCollabWorkspace(`${engine.name()}-files`);
                     const sessionHref = directoryPath({ kind: "session", workspace: wsName, session: "session1" });
-                    const filesDeepHref = `/settings/members?workspace=${encodeURIComponent(wsName)}&session=session1&file=docs%2Fbylaws.md`;
+                    const filesDeepHref = `/files/${encodeURIComponent(wsName)}?file=docs%2Fbylaws.md`;
                     model.setCollabLink(filesDeepHref);
 
                     // Seed a real conversation reply containing the deep link to docs/bylaws.md on session1.
@@ -662,39 +667,39 @@ test("{§web-workspace-files} {§web-browser-security} live Yjs + CodeMirror 6 c
                             "Chat workbench loads 0 KB of CodeMirror/Yjs",
                         );
 
-                        // 1. Clicking a chat deep link to /settings/members opens Read mode with 0 KB of CodeMirror/Yjs, then [edit] -> [split] lazy-mounts live collaboration.
+                        // 1. Clicking a chat deep link to /files/<workspace> opens Read mode with 0 KB of CodeMirror/Yjs, then [edit] -> [split] lazy-mounts live collaboration.
                         /** @type {string[]} */
                         const readRequests = [];
                         const recordReadReq = (/** @type {import("playwright").Request} */ req) => { readRequests.push(req.url()); };
                         page.on("request", recordReadReq);
                         await page.locator('#session-conversation a[href*="file=docs%2Fbylaws.md"]').first().click();
-                        await page.waitForURL((u) => new URL(u).pathname === "/settings/members" && new URL(u).searchParams.get("file") === "docs/bylaws.md");
-                        await page.locator("#workspace-settings article[data-file-preview] h1").waitFor({ state: "visible" });
+                        await page.waitForURL((u) => new URL(u).pathname === `/files/${wsName}` && new URL(u).searchParams.get("file") === "docs/bylaws.md");
+                        await page.locator("#workspace-files article[data-file-preview] h1").waitFor({ state: "visible" });
                         page.off("request", recordReadReq);
                         assert.equal(
                             readRequests.some((u) => u.includes("live-collab-editor")),
                             false,
                             "Read-first file open loads 0 KB of CodeMirror/Yjs",
                         );
-                        assert.equal(await page.locator("#workspace-settings [data-file-editor-surface]").getAttribute("data-editor-mode"), "read");
-                        assert.equal(await page.locator('#workspace-settings button[data-editor-mode-btn="edit"]').isVisible(), true);
-                        assert.equal(await page.locator('#workspace-settings button[data-editor-mode-btn="read"]').isVisible(), false);
-                        assert.equal(await page.locator('#workspace-settings button[data-editor-mode-btn="split"]').isVisible(), false);
+                        assert.equal(await page.locator("#workspace-files [data-file-editor-surface]").getAttribute("data-editor-mode"), "read");
+                        assert.equal(await page.locator('#workspace-files button[data-editor-mode-btn="edit"]').isVisible(), true);
+                        assert.equal(await page.locator('#workspace-files button[data-editor-mode-btn="read"]').isVisible(), false);
+                        assert.equal(await page.locator('#workspace-files button[data-editor-mode-btn="split"]').isVisible(), false);
 
-                        await page.locator('#workspace-settings button[data-editor-mode-btn="edit"]').click();
-                        await page.locator('#workspace-settings [data-file-editor] [role="textbox"]').waitFor({ state: "visible" });
-                        await page.waitForFunction(() => document.querySelector("#workspace-settings [data-file-editor]")?.getAttribute("data-live-state") === "live");
-                        assert.equal(await page.locator("#workspace-settings [data-file-editor-surface]").getAttribute("data-editor-mode"), "edit");
-                        assert.equal(await page.locator("#workspace-settings article[data-file-preview]").isVisible(), false);
-                        assert.equal(await page.locator('#workspace-settings button[data-editor-mode-btn="read"]').isVisible(), true);
-                        assert.equal(await page.locator('#workspace-settings button[data-editor-mode-btn="split"]').isVisible(), true);
+                        await page.locator('#workspace-files button[data-editor-mode-btn="edit"]').click();
+                        await page.locator('#workspace-files [data-file-editor] [role="textbox"]').waitFor({ state: "visible" });
+                        await page.waitForFunction(() => document.querySelector("#workspace-files [data-file-editor]")?.getAttribute("data-live-state") === "live");
+                        assert.equal(await page.locator("#workspace-files [data-file-editor-surface]").getAttribute("data-editor-mode"), "edit");
+                        assert.equal(await page.locator("#workspace-files article[data-file-preview]").isVisible(), false);
+                        assert.equal(await page.locator('#workspace-files button[data-editor-mode-btn="read"]').isVisible(), true);
+                        assert.equal(await page.locator('#workspace-files button[data-editor-mode-btn="split"]').isVisible(), true);
 
-                        await page.locator('#workspace-settings button[data-editor-mode-btn="split"]').click();
-                        assert.equal(await page.locator("#workspace-settings [data-file-editor-surface]").getAttribute("data-editor-mode"), "split");
-                        assert.equal(await page.locator("#workspace-settings article[data-file-preview]").isVisible(), true);
-                        assert.equal(await page.locator('#workspace-settings button[data-editor-mode-btn="read"]').isVisible(), true);
-                        assert.equal(await page.locator('#workspace-settings button[data-editor-mode-btn="edit"]').isVisible(), true);
-                        assert.equal(await page.locator('#workspace-settings button[data-editor-mode-btn="split"]').isVisible(), false);
+                        await page.locator('#workspace-files button[data-editor-mode-btn="split"]').click();
+                        assert.equal(await page.locator("#workspace-files [data-file-editor-surface]").getAttribute("data-editor-mode"), "split");
+                        assert.equal(await page.locator("#workspace-files article[data-file-preview]").isVisible(), true);
+                        assert.equal(await page.locator('#workspace-files button[data-editor-mode-btn="read"]').isVisible(), true);
+                        assert.equal(await page.locator('#workspace-files button[data-editor-mode-btn="edit"]').isVisible(), true);
+                        assert.equal(await page.locator('#workspace-files button[data-editor-mode-btn="split"]').isVisible(), false);
 
                         // Live model edit projects directly into BOTH the CodeMirror 6 editor and the rendered Split Markdown preview.
                         await runRealModelFileEdit(
@@ -705,10 +710,12 @@ test("{§web-workspace-files} {§web-browser-security} live Yjs + CodeMirror 6 c
                         );
                         await waitForEditorSnippets(page, ["Full-width split live edit"]);
                         await page.waitForFunction(() =>
-                            (document.querySelector("#workspace-settings article[data-file-preview]")?.textContent ?? "").includes("Full-width split live edit"),
+                            (document.querySelector("#workspace-files article[data-file-preview]")?.textContent ?? "").includes("Full-width split live edit"),
                         );
 
-                        // 2. Scope bar & single tab strip navigation across Service, Workspace, Session, and Help.
+                        // 2. Persistent [ ⚙ Settings ] and [ 💬 Chat ] header glyphs + Scope bar & single tab strip navigation across Service, Workspace, Session, and Help.
+                        await page.locator('header a[data-nav="settings"]').click();
+                        await page.waitForURL((u) => new URL(u).pathname === "/settings/workspaces");
                         await page.locator('#workspace-settings [data-service-subnav] a[data-settings-section="models"]').click();
                         await page.waitForURL((u) => new URL(u).pathname === "/settings/models");
                         await page.locator('#workspace-settings [data-settings-panel="models"]').waitFor({ state: "visible" });
@@ -724,10 +731,10 @@ test("{§web-workspace-files} {§web-browser-security} live Yjs + CodeMirror 6 c
                         await page.locator("#workspace-settings [data-help-empty]").waitFor({ state: "visible" });
 
                         await page.locator("header select[data-scope-workspace-select]").selectOption(wsName);
-                        await page.waitForURL((u) => new URL(u).pathname === "/settings/members" && new URL(u).searchParams.get("workspace") === wsName);
-                        await page.locator("#workspace-settings [data-files-browser]").waitFor({ state: "visible" });
+                        await page.waitForURL((u) => new URL(u).pathname === "/settings/workspaces" && new URL(u).searchParams.get("workspace") === wsName);
+                        await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null);
 
-                        await page.locator("header a[data-settings-close]").click();
+                        await page.locator('header a[data-nav="chat"]').click();
                         await page.waitForURL((u) => new URL(u).pathname === `/~/${wsName}`);
                         await page.waitForFunction(() => document.querySelector("#session-status")?.dataset.connection === "connected");
 
@@ -797,10 +804,10 @@ test("{§web-workspace-files} {§web-browser-security} live Yjs + CodeMirror 6 c
                         assert.ok(archivedRow?.archivedAt, "real daemon archived active session");
                         assert.equal(archivedRow?.lifecycle, "cancelled", "real daemon session/archive cancelled active subtree work");
 
-                        // 4. Full-page /settings/members reflows cleanly across 1024px, 768px, and 320px with zero horizontal overflow.
-                        await page.goto(new URL(`/settings/members?workspace=${encodeURIComponent(wsName)}&file=docs%2Fbylaws.md`, base).href);
-                        await page.locator('#workspace-settings button[data-editor-mode-btn="edit"]').click();
-                        await page.locator('#workspace-settings [data-file-editor] [role="textbox"]').waitFor({ state: "visible" });
+                        // 4. Full-page /files/<workspace> reflows cleanly across 1024px, 768px, and 320px with zero horizontal overflow.
+                        await page.goto(new URL(`/files/${encodeURIComponent(wsName)}?file=docs%2Fbylaws.md`, base).href);
+                        await page.locator('#workspace-files button[data-editor-mode-btn="edit"]').click();
+                        await page.locator('#workspace-files [data-file-editor] [role="textbox"]').waitFor({ state: "visible" });
                         for (const [width, height] of /** @type {const} */ ([
                             [1024, 768],
                             [768, 900],
@@ -808,7 +815,7 @@ test("{§web-workspace-files} {§web-browser-security} live Yjs + CodeMirror 6 c
                         ])) {
                             await page.setViewportSize({ width, height });
                             const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
-                            assert.equal(overflow, false, `No horizontal overflow on /settings/members at ${width}px`);
+                            assert.equal(overflow, false, `No horizontal overflow on /files/${wsName} at ${width}px`);
                         }
                         checkBrowser();
                     } finally {

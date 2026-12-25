@@ -1,0 +1,12 @@
+<section id="workspace-files" aria-labelledby="workspace-files-title" aria-busy="true" data-bind="aria-busy:ws-settings-loading">
+    <h1 id="workspace-files-title" data-sr-only>{{workspaceName}} · Files</h1>
+    <aside data-settings-feedback data-feedback-level="idle" role="status" aria-live="polite" hidden>
+        <span data-feedback-glyph aria-hidden="true"></span>
+        <div data-feedback-body>
+            <p data-text="ws-settings-message"></p>
+            <p data-text="ws-settings-recovery"></p>
+        </div>
+        <button type="button" data-feedback-dismiss aria-label="Dismiss message" title="Dismiss">✕</button>
+    </aside>
+    <div data-files-panel-outlet></div>
+</section>

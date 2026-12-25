@@ -1,7 +1,16 @@
 import { $, $$, on, the } from "on_the_money";
-import { resolveSettingsScope } from "../src/directory-addresses.js";
+import { filesPath, resolveSettingsScope, settingsReturnHref } from "../src/directory-addresses.js";
 import { createDeadline } from "./deadline.js";
-import { daemonPolicy, isFilesOnlyPolicy, onDaemonPolicy, resolveWorkspaceFileAccess, serviceVersion } from "./endpoints.js";
+import {
+    canAccessServiceSettings,
+    daemonPolicy,
+    hasAnyChatPolicy,
+    hasAnySearchPolicy,
+    onDaemonPolicy,
+    resolveWorkspaceChatAccess,
+    resolveWorkspaceSessionAccess,
+    serviceVersion,
+} from "./endpoints.js";
 import describeFailure from "./failure.js";
 import { isImeComposing } from "./ime.js";
 import managementAction from "./management-action.js";
@@ -10,6 +19,7 @@ import {
     FAMILY_SECTIONS,
     SERVICE_CAPABLE_SECTIONS,
     SUBSYSTEM_TEMPLATE_SECTIONS,
+    canAuthorizeSettingsPage,
     declaredSettingsSections,
     dispatchSettingsNotification,
     isSettingsSection,
@@ -23,6 +33,7 @@ import {
 export { default } from "./workspace-settings-page.js";
 export {
     SERVICE_CAPABLE_SECTIONS,
+    canAuthorizeSettingsPage,
     dispatchSettingsNotification,
     isSettingsSection,
     isSettingsSectionAvailable,
@@ -43,12 +54,11 @@ export {
  *   readonly activeSection?: string,
  *   readonly initialQuery?: string,
  *   readonly initialHelpFilter?: string,
- *   readonly initialFile?: string,
  *   readonly initialLoading?: boolean,
  *   readonly openCreate?: boolean,
  *   readonly from?: string | null,
  *   readonly scopeBar?: HTMLElement | null,
- *   readonly onFileChange?: (path: string | null) => void,
+ *   readonly currentWorkspace?: WorkspaceSummary | null,
  *   readonly preloadedWorkspaces?: readonly WorkspaceSummary[],
  *   readonly preloadedSessions?: { readonly sessions: readonly SessionDirectoryRow[], readonly knownNames?: Iterable<string> },
  * }} [options]
@@ -57,12 +67,11 @@ export async function createWorkspaceSettingsController(article, getContext, {
     activeSection: suppliedSection,
     initialQuery = "",
     initialHelpFilter = "",
-    initialFile = "",
     initialLoading = false,
     openCreate = false,
     from = null,
     scopeBar = $("header [data-service-scope-bar]"),
-    onFileChange,
+    currentWorkspace = null,
     preloadedWorkspaces,
     preloadedSessions,
 } = {}) {
@@ -77,9 +86,8 @@ export async function createWorkspaceSettingsController(article, getContext, {
     let refreshDepth = initialLoading ? 1 : 0;
     let pendingInitialLoad = initialLoading;
     let mounted = false;
-    let accessibleWorkspaceCount = preloadedWorkspaces
-        ? preloadedWorkspaces.filter((ws) => ws.archivedAt === null && resolveWorkspaceFileAccess(ws) !== "none").length
-        : 0;
+    /** @type {readonly WorkspaceSummary[]} */
+    let knownWorkspaces = preloadedWorkspaces ?? [];
 
     /** @type {ReturnType<typeof import("./workspace-settings-session.js").mountWorkspaceAndSessionSettings> | null} */
     let sessionController = null;
@@ -91,8 +99,13 @@ export async function createWorkspaceSettingsController(article, getContext, {
     let familiesEnvController = null;
     /** @type {ReturnType<typeof import("./schedule-panel.js").mountSchedulePanel> | null} */
     let schedulePanelController = null;
-    /** @type {ReturnType<typeof import("./workspace-files.js").mountWorkspaceFilesPanel> | null} */
-    let filesPanelController = null;
+
+    /** @returns {WorkspaceSummary | null} */
+    function resolveActiveWorkspace() {
+        const ctx = getContext();
+        return knownWorkspaces.find((ws) => (ctx.workspaceId > 0 && ws.id === ctx.workspaceId) || (ctx.workspaceName !== "" && ws.name === ctx.workspaceName))
+            ?? currentWorkspace;
+    }
 
     /** @param {string} kind @param {Record<string, unknown>} [params] @param {AbortSignal} [signal] */
     const invokeModelSearch = async (kind, params = {}, signal) => {
@@ -218,29 +231,26 @@ export async function createWorkspaceSettingsController(article, getContext, {
 
     /** @param {readonly WorkspaceSummary[]} workspaces */
     function renderWorkspaceSelect(workspaces) {
-        accessibleWorkspaceCount = workspaces.filter(
-            (ws) => ws.archivedAt === null && resolveWorkspaceFileAccess(ws) !== "none",
-        ).length;
+        knownWorkspaces = workspaces;
         if (scopeBar instanceof HTMLElement) {
             populateScopeWorkspaceSelect(scopeBar, workspaces, {
                 ctx: getContext(),
                 effectiveScope: currentEffectiveScope(),
                 creatingWorkspace,
             });
-            if (isFilesOnlyPolicy()) {
-                scopeBar.hidden = accessibleWorkspaceCount <= 1;
-            }
         }
     }
 
     /** @param {readonly { readonly name: string, readonly title?: string | null, readonly archived?: boolean }[]} sessions */
     function renderSessionSelect(sessions) {
         if (scopeBar instanceof HTMLElement) {
+            const ws = resolveActiveWorkspace();
             populateScopeSessionSelect(scopeBar, sessions, {
                 ctx: getContext(),
                 effectiveScope: currentEffectiveScope(),
                 creatingSession,
                 workspaceArchived: article.dataset.workspaceArchived === "true",
+                canCreateSession: ws ? resolveWorkspaceSessionAccess(ws) : true,
             });
         }
     }
@@ -251,7 +261,28 @@ export async function createWorkspaceSettingsController(article, getContext, {
         return isSettingsSectionAvailable(section, {
             scope: scopeOverride,
             sessionName: getContext().sessionName,
+            workspace: resolveActiveWorkspace(),
+            openCreate: section === activeSection ? openCreate : false,
         });
+    }
+
+    function syncMembersPanelChrome() {
+        const membersPanel = $(article, '[data-settings-panel="members"]');
+        if (!(membersPanel instanceof HTMLElement)) return;
+        const ctx = getContext();
+        const isHeadless = ctx.hasProjectRoot === false;
+        const headlessEl = $(membersPanel, "[data-files-headless]");
+        const bodyWrap = $(membersPanel, "[data-members-body]");
+        const openFilesLink = $(membersPanel, "a[data-members-open-files]");
+        if (headlessEl instanceof HTMLElement) headlessEl.hidden = !isHeadless;
+        if (bodyWrap instanceof HTMLElement) bodyWrap.hidden = isHeadless;
+        if (openFilesLink instanceof HTMLAnchorElement) {
+            const dest = !isHeadless && ctx.fileAccess !== "none" && ctx.workspaceName
+                ? filesPath(ctx.workspaceName)
+                : null;
+            openFilesLink.hidden = dest === null;
+            if (dest !== null) openFilesLink.href = dest;
+        }
     }
 
     /**
@@ -336,13 +367,9 @@ export async function createWorkspaceSettingsController(article, getContext, {
                 return;
             }
             if (activeSection === "members") {
-                if (ctx.hasProjectRoot === false || isFilesOnlyPolicy() || ctx.fileAccess === "read") {
-                    await filesPanelController?.load(usePreloaded);
-                } else {
-                    await Promise.all([
-                        familiesEnvController?.loadFamilySection("members"),
-                        filesPanelController?.load(usePreloaded),
-                    ]);
+                syncMembersPanelChrome();
+                if (ctx.hasProjectRoot !== false) {
+                    await familiesEnvController?.loadFamilySection("members");
                 }
                 return;
             }
@@ -376,8 +403,8 @@ export async function createWorkspaceSettingsController(article, getContext, {
 
     function syncPolicyVisibility() {
         const policy = daemonPolicy();
-        const filesOnly = isFilesOnlyPolicy(policy);
         const effectiveScope = currentEffectiveScope();
+        const activeWs = resolveActiveWorkspace();
         for (const item of $$(article, "ul[data-service-subnav] [data-settings-section]")) {
             const raw = item.getAttribute("data-settings-section");
             if (raw === null || !declaredSections.has(raw)) continue;
@@ -386,30 +413,28 @@ export async function createWorkspaceSettingsController(article, getContext, {
                 navItem.hidden = !isSectionAvailable(raw, effectiveScope);
             }
         }
-        const closeItem = $("header [data-header-close]");
-        if (closeItem instanceof HTMLElement) closeItem.hidden = filesOnly;
-        const subnavWrap = $(article, "[data-service-subnav-wrap]");
-        if (subnavWrap instanceof HTMLElement && filesOnly) subnavWrap.hidden = true;
         if (scopeBar instanceof HTMLElement) {
-            if (filesOnly) {
-                const svcLink = $(scopeBar, 'a[data-scope-link="service"]');
-                if (svcLink instanceof HTMLElement) {
-                    svcLink.hidden = true;
-                    const sep = svcLink.nextElementSibling;
-                    if (sep instanceof HTMLElement && sep.hasAttribute("data-scope-sep")) sep.hidden = true;
+            const showService = canAccessServiceSettings(policy);
+            const svcLink = $(scopeBar, 'a[data-scope-link="service"]');
+            const svcSep = $(scopeBar, "[data-scope-service-sep]");
+            if (svcLink instanceof HTMLAnchorElement) {
+                svcLink.hidden = !showService;
+                if (showService && FAMILY_SECTIONS.has(activeSection) && !isSectionAvailable(activeSection, "service")) {
+                    svcLink.setAttribute("href", from === "search" ? "/settings/service?from=search" : "/settings/service");
                 }
-                const sessSep = $(scopeBar, "[data-scope-session-sep]");
-                if (sessSep instanceof HTMLElement) sessSep.hidden = true;
-                const sessSeg = $(scopeBar, '[data-scope-segment="session"]');
-                if (sessSeg instanceof HTMLElement) sessSeg.hidden = true;
-                scopeBar.hidden = accessibleWorkspaceCount <= 1;
             }
-            const serviceScopeLink = $(scopeBar, 'a[data-scope-link="service"]');
-            if (serviceScopeLink instanceof HTMLAnchorElement && FAMILY_SECTIONS.has(activeSection) && !isSectionAvailable(activeSection, "service")) {
-                serviceScopeLink.setAttribute("href", from === "search" ? "/settings/service?from=search" : "/settings/service");
+            if (svcSep instanceof HTMLElement) svcSep.hidden = !showService;
+
+            const allowSessionSeg = activeWs ? resolveWorkspaceSessionAccess(activeWs, policy) : true;
+            if (!allowSessionSeg) {
+                const sessSep = $(scopeBar, "[data-scope-session-sep]");
+                const sessSeg = $(scopeBar, '[data-scope-segment="session"]');
+                if (sessSep instanceof HTMLElement) sessSep.hidden = true;
+                if (sessSeg instanceof HTMLElement) sessSeg.hidden = true;
             }
         }
         familiesEnvController?.applyDaemonPolicy(policy);
+        if (activeSection === "members") syncMembersPanelChrome();
         const activePanel = $(article, `[data-settings-panel="${activeSection}"]`);
         if (!isSectionAvailable(activeSection, effectiveScope)) {
             if (activePanel instanceof HTMLElement) activePanel.hidden = true;
@@ -433,7 +458,7 @@ export async function createWorkspaceSettingsController(article, getContext, {
                 creatingWorkspace,
                 creatingSession,
                 getContext,
-                confirmDiscard: () => filesPanelController?.confirmDiscardIfDirty() ?? true,
+                getWorkspaces: () => knownWorkspaces,
             });
         }
 
@@ -485,6 +510,7 @@ export async function createWorkspaceSettingsController(article, getContext, {
             modelsController = mountModelsSection(article, {
                 getContext,
                 getScope: () => currentEffectiveScope() ?? "service",
+                getWorkspace: resolveActiveWorkspace,
                 invoke,
                 runMutation,
                 setFeedback,
@@ -498,10 +524,9 @@ export async function createWorkspaceSettingsController(article, getContext, {
             if (getContext().signal.aborted) return;
             helpAboutController = mountHelpAboutSection(article, { initialHelpFilter });
         } else if (FAMILY_SECTIONS.has(activeSection)) {
-            const [{ mountFamilyAndEnvSections }, scheduleMod, filesMod] = await Promise.all([
+            const [{ mountFamilyAndEnvSections }, scheduleMod] = await Promise.all([
                 import("./workspace-settings-families.js"),
                 activeSection === "schedule" ? import("./schedule-panel.js") : Promise.resolve(null),
-                activeSection === "members" ? import("./workspace-files.js") : Promise.resolve(null),
             ]);
             if (getContext().signal.aborted) return;
             if (activeSection === "schedule" && scheduleMod) {
@@ -528,22 +553,6 @@ export async function createWorkspaceSettingsController(article, getContext, {
                     });
                 }
             }
-            if (activeSection === "members" && filesMod) {
-                const membersPanelEl = $(article, '[data-settings-panel="members"]');
-                if (membersPanelEl instanceof HTMLElement) {
-                    filesPanelController = filesMod.mountWorkspaceFilesPanel(membersPanelEl, {
-                        getContext,
-                        invoke,
-                        runMutation,
-                        setFeedback,
-                        initialFile,
-                        onFileChange,
-                        onRefreshRules: () => (isFilesOnlyPolicy() || getContext().fileAccess === "read"
-                            ? Promise.resolve()
-                            : (familiesEnvController?.loadFamilySection("members") ?? Promise.resolve())),
-                    });
-                }
-            }
             familiesEnvController = mountFamilyAndEnvSections(article, {
                 getContext,
                 invoke,
@@ -556,7 +565,7 @@ export async function createWorkspaceSettingsController(article, getContext, {
                 onRenderScheduleList: (res) => { schedulePanelController?.renderList(res); },
                 onRefreshSection: () => refreshActiveSection(false),
                 onSectionRefreshStart: (family) => {
-                    if (family === activeSection && family !== "members") {
+                    if (family === activeSection) {
                         dirtyWhileBusy = false;
                     }
                 },
@@ -566,14 +575,21 @@ export async function createWorkspaceSettingsController(article, getContext, {
         const offPolicy = onDaemonPolicy(() => { syncPolicyVisibility(); });
         syncPolicyVisibility();
 
-        const navigateClose = () => {
-            const closeLink = $("header a[data-settings-close]");
-            const href = closeLink instanceof HTMLAnchorElement ? closeLink.getAttribute("href") : null;
-            if (href) navigateTo(href);
+        const navigateReturn = () => {
+            const ctx = getContext();
+            const ws = resolveActiveWorkspace();
+            const dest = settingsReturnHref({
+                workspace: ctx.workspaceName || null,
+                session: ctx.sessionName,
+                from,
+                chatAllowed: ws ? resolveWorkspaceChatAccess(ws) : hasAnyChatPolicy(),
+                filesAllowed: Boolean(ctx.hasProjectRoot && ctx.fileAccess !== "none"),
+                searchAllowed: hasAnySearchPolicy(),
+            });
+            navigateTo(dest);
         };
 
         const offEscape = on.target(document, "keydown", (event) => {
-            if (isFilesOnlyPolicy()) return;
             if (!(event instanceof KeyboardEvent) || isImeComposing(event) || event.key !== "Escape" || event.defaultPrevented) return;
             if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
             if ($("dialog[open]") || $(article, '[role="combobox"][aria-expanded="true"]')) return;
@@ -587,7 +603,7 @@ export async function createWorkspaceSettingsController(article, getContext, {
                 return;
             }
             event.preventDefault();
-            navigateClose();
+            navigateReturn();
         });
 
         on.target(getContext().signal, "abort", () => {
@@ -598,7 +614,6 @@ export async function createWorkspaceSettingsController(article, getContext, {
             helpAboutController?.dispose();
             familiesEnvController?.dispose();
             schedulePanelController?.dispose();
-            filesPanelController?.dispose();
         });
 
         on(article, "click", "[data-feedback-dismiss]", () => {
@@ -617,7 +632,7 @@ export async function createWorkspaceSettingsController(article, getContext, {
     await ensureMounted();
 
     return {
-        canDiscardUnsavedChanges: () => filesPanelController?.confirmDiscardIfDirty() ?? true,
+        canDiscardUnsavedChanges: () => true,
         /** Hydrate the mounted active section and dispatch `plurnk:settings-section`. */
         open() {
             if (activeSection === "schedule") prefillScheduleTarget();
@@ -641,18 +656,6 @@ export async function createWorkspaceSettingsController(article, getContext, {
                 return;
             }
             void refreshActiveSection(false, true);
-        },
-        /** {§web-workspace-files} Deliver live Watch `workspace/file-changed` notifications to the Files panel. @param {unknown} payload */
-        notifyFileChanged(payload) {
-            filesPanelController?.handleFileChanged(payload);
-        },
-        /** {§web-workspace-files} Open a specific project file inside the Files editor. @param {string} path */
-        openFile(path) {
-            filesPanelController?.openFile(path);
-        },
-        /** {§web-workspace-files} Close the active file editor back to the file tree when clean. */
-        closeFile() {
-            filesPanelController?.closeFile();
         },
     };
 }

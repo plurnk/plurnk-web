@@ -28,7 +28,7 @@ export default async function startModel({ approvalCommand: initialApprovalComma
     let approvalCommand = initialApprovalCommand;
     /** @type {{ path: string, content: string } | null} */
     let collabWrite = null;
-    let collabLinkHref = "/settings/members?file=docs%2Fbylaws.md";
+    let collabLinkHref = "/files/workspace?file=docs%2Fbylaws.md";
     const requests = [];
     const errors = [];
     const pending = new Map();

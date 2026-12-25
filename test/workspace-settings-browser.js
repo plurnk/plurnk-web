@@ -176,7 +176,9 @@ export default async function verifyWorkspaceSettings({ t, withDaemon }) {
             );
 
             assert.equal(resumedSessions.length, 0, "0-session workspace mutations never attach or create a session");
-            await page.locator("[data-settings-close]").click();
+            // Unfocused Escape on Settings navigates back to the return destination (/~/workspace).
+            await page.locator("#workspace-settings").click({ position: { x: 4, y: 4 } });
+            await page.keyboard.press("Escape");
             await page.locator("#workspace-empty").waitFor({ state: "visible" });
 
             // 4. Create session "session1", jump to /settings/personas from `/personas list`, select session1 in scope dropdown to bind persona, then override PLURNK_SERVICE_PROPOSALS in Session › Environment without session/resume!
@@ -408,18 +410,21 @@ export default async function verifyWorkspaceSettings({ t, withDaemon }) {
                     await settingsArticle.waitFor({ state: "visible" });
                     await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null);
 
-                    // Rooted workspace under confined mode keeps Files visible on Workspace scope and notes confined workspace folder in standalone New workspace view
+                    // Rooted workspace under confined mode keeps File rules (/settings/members) visible on Workspace scope and notes confined workspace folder in standalone New workspace view
                     assert.equal(await settingsArticle.locator('[data-settings-section="members"]').isVisible(), true);
 
-                    // Rooted workspace selected from Service scope travels down to Files (/settings/members); the folderless default stays /settings/workspaces ({§web-workspace-settings})
+                    // Workspace selected from Service scope travels down to Workspace (/settings/workspaces); File rules (/settings/members) links directly to /files/confined-ws ({§web-workspace-settings})
                     await page.locator('header [data-scope-link="service"]').click();
                     await page.waitForURL((url) => new URL(url).pathname === "/settings/service" && new URL(url).search === "");
                     await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null);
-                    await page.waitForFunction(() => document.querySelector('header select[data-scope-workspace-select] option[value="confined-ws"]')?.dataset.workspaceRooted !== undefined, undefined, { timeout: 10_000 });
                     await page.locator("header select[data-scope-workspace-select]").selectOption("confined-ws");
+                    await page.waitForURL((url) => new URL(url).pathname === "/settings/workspaces" && new URL(url).searchParams.get("workspace") === "confined-ws");
+                    await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null);
+                    assert.equal(await settingsArticle.locator('[data-service-subnav] [data-settings-section="workspaces"]').getAttribute("aria-current"), "page");
+                    await settingsArticle.getByRole("link", { name: "File rules", exact: true }).click();
                     await page.waitForURL((url) => new URL(url).pathname === "/settings/members" && new URL(url).searchParams.get("workspace") === "confined-ws");
                     await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null);
-                    assert.equal(await settingsArticle.locator('[data-service-subnav] [data-settings-section="members"]').getAttribute("aria-current"), "page");
+                    assert.equal(await settingsArticle.locator("a[data-members-open-files]").getAttribute("href"), "/files/confined-ws");
                     await settingsArticle.getByRole("link", { name: "Workspace", exact: true }).click();
                     await page.waitForURL((url) => new URL(url).pathname === "/settings/workspaces" && new URL(url).searchParams.get("workspace") === "confined-ws");
                     await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null);
@@ -500,25 +505,19 @@ export default async function verifyWorkspaceSettings({ t, withDaemon }) {
                 tabA.setDefaultTimeout(12_000);
                 tabB.setDefaultTimeout(12_000);
 
-                // 1. Open workbench in Tab A, navigate via [ ⚙ ] directly to Files (/settings/members), verify Session -> Workspace scope link also lands on Files, upload bylaws.md via real HTTP PUT, and verify on disk.
+                // 1. Open workbench in Tab A, navigate via [ 📁 Files ] directly to /files/<workspace>, upload bylaws.md via real HTTP PUT, and verify on disk.
                 await tabA.goto(new URL(directoryPath({ kind: "session", workspace, session: "session1" }), base).href);
                 await tabA.waitForFunction(() => document.querySelector("#session-status")?.dataset.connection === "connected");
-                await tabA.locator('header a[data-nav="settings"]').click();
-                await tabA.waitForURL((url) => new URL(url).pathname === "/settings/members" && new URL(url).searchParams.get("session") === "session1");
-                await tabA.locator("#workspace-settings [data-files-browser]").waitFor({ state: "visible" });
-                await tabA.locator("header select[data-scope-session-select]").selectOption("session1");
-                await tabA.waitForURL((url) => new URL(url).pathname === "/settings/sessions");
-                await tabA.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null);
-                await tabA.locator('header [data-scope-link="workspace"]').click();
-                await tabA.waitForURL((url) => new URL(url).pathname === "/settings/members");
-                await tabA.locator("#workspace-settings [data-files-browser]").waitFor({ state: "visible" });
+                await tabA.locator('header a[data-nav="files"]').click();
+                await tabA.waitForURL((url) => new URL(url).pathname === `/files/${workspace}`);
+                await tabA.locator("#workspace-files [data-files-browser]").waitFor({ state: "visible" });
                 const bylawsSeed = ["# Bylaws", "", "Line 3 original.", "", "Line 5 original.", ""].join("\n");
-                await tabA.locator("#workspace-settings input[data-files-upload-input]").setInputFiles({
+                await tabA.locator("#workspace-files input[data-files-upload-input]").setInputFiles({
                     name: "bylaws.md",
                     mimeType: "text/markdown",
                     buffer: Buffer.from(bylawsSeed, "utf8"),
                 });
-                await tabA.locator('#workspace-settings li[data-file-row][data-file-path="bylaws.md"]').waitFor({ state: "visible" });
+                await tabA.locator('#workspace-files li[data-file-row][data-file-path="bylaws.md"]').waitFor({ state: "visible" });
                 assert.equal(await readFile(join(projectDir, "bylaws.md"), "utf8"), bylawsSeed);
 
                 /**
@@ -545,24 +544,24 @@ export default async function verifyWorkspaceSettings({ t, withDaemon }) {
                 };
 
                 // 2. Open bylaws.md in Tab A (read-first default -> Edit -> Split live Yjs mode) and Tab B (read-first -> Edit offline WS fallback to verify dirty-draft navigation confirmation + 3-way SSE merge).
-                await tabA.locator('#workspace-settings li[data-file-row][data-file-path="bylaws.md"] button[data-file-open]').click();
-                await tabA.locator("#workspace-settings article[data-file-preview] h1").waitFor({ state: "visible" });
-                assert.equal(await tabA.locator("#workspace-settings [data-file-editor-surface]").getAttribute("data-editor-mode"), "read", "Files opens in read mode by default");
-                assert.equal(await tabA.locator('#workspace-settings button[data-editor-mode-btn="edit"]').isVisible(), true);
-                assert.equal(await tabA.locator('#workspace-settings button[data-editor-mode-btn="read"]').isVisible(), false);
-                assert.equal(await tabA.locator('#workspace-settings button[data-editor-mode-btn="split"]').isVisible(), false);
-                await tabA.locator('#workspace-settings button[data-editor-mode-btn="edit"]').click();
-                await tabA.locator('#workspace-settings [data-file-editor] [role="textbox"]').waitFor({ state: "visible" });
-                assert.equal(await tabA.locator("#workspace-settings [data-file-editor-surface]").getAttribute("data-editor-mode"), "edit");
-                await tabA.locator('#workspace-settings button[data-editor-mode-btn="split"]').click();
-                assert.equal(await tabA.locator("#workspace-settings [data-file-editor-surface]").getAttribute("data-editor-mode"), "split");
-                await tabA.waitForFunction(() => document.querySelector("#workspace-settings [data-file-editor]")?.getAttribute("data-live-state") === "live");
-                assert.equal(await tabA.locator("#workspace-settings button[data-file-save]").isVisible(), false, "Live editor hides redundant manual Save button");
+                await tabA.locator('#workspace-files li[data-file-row][data-file-path="bylaws.md"] button[data-file-open]').click();
+                await tabA.locator("#workspace-files article[data-file-preview] h1").waitFor({ state: "visible" });
+                assert.equal(await tabA.locator("#workspace-files [data-file-editor-surface]").getAttribute("data-editor-mode"), "read", "Files opens in read mode by default");
+                assert.equal(await tabA.locator('#workspace-files button[data-editor-mode-btn="edit"]').isVisible(), true);
+                assert.equal(await tabA.locator('#workspace-files button[data-editor-mode-btn="read"]').isVisible(), false);
+                assert.equal(await tabA.locator('#workspace-files button[data-editor-mode-btn="split"]').isVisible(), false);
+                await tabA.locator('#workspace-files button[data-editor-mode-btn="edit"]').click();
+                await tabA.locator('#workspace-files [data-file-editor] [role="textbox"]').waitFor({ state: "visible" });
+                assert.equal(await tabA.locator("#workspace-files [data-file-editor-surface]").getAttribute("data-editor-mode"), "edit");
+                await tabA.locator('#workspace-files button[data-editor-mode-btn="split"]').click();
+                assert.equal(await tabA.locator("#workspace-files [data-file-editor-surface]").getAttribute("data-editor-mode"), "split");
+                await tabA.waitForFunction(() => document.querySelector("#workspace-files [data-file-editor]")?.getAttribute("data-live-state") === "live");
+                assert.equal(await tabA.locator("#workspace-files button[data-file-save]").isVisible(), false, "Live editor hides redundant manual Save button");
 
                 await tabB.routeWebSocket("**/files/live*", (ws) => {
                     ws.close({ code: 1000, reason: "test-offline-fallback" });
                 });
-                await tabB.goto(new URL(`/settings/members?workspace=${encodeURIComponent(workspace)}&file=bylaws.md`, base).href);
+                await tabB.goto(new URL(`/files/${encodeURIComponent(workspace)}?file=bylaws.md`, base).href);
                 await tabB.locator("article[data-file-preview] h1").waitFor({ state: "visible" });
                 await tabB.locator('button[data-editor-mode-btn="edit"]').click();
                 await tabB.locator('[data-file-editor] [role="textbox"]').waitFor({ state: "visible" });
@@ -570,24 +569,24 @@ export default async function verifyWorkspaceSettings({ t, withDaemon }) {
                 assert.equal(await tabB.locator("button[data-file-save]").isVisible(), true, "Offline fallback reveals floppy Save button");
 
                 await replaceFileEditor(tabB, bylawsSeed.trimEnd().replace("Line 5 original.", "Line 5 from Tab B."));
-                // Cancelling a dirty-draft navigation on [ ✕ ] or sibling sub-tab preserves the draft AND keeps live Watch SSE active for 3-way merge!
+                // Cancelling a dirty-draft navigation on [ 💬 Chat ] or [ ⚙ Settings ] preserves the draft AND keeps live Watch SSE active for 3-way merge!
                 let dismissedPrompts = 0;
                 const dismissOnce = async (/** @type {import("playwright").Dialog} */ dialog) => {
                     dismissedPrompts += 1;
                     await dialog.dismiss();
                 };
                 tabB.once("dialog", dismissOnce);
-                await tabB.locator("header a[data-settings-close]").click();
-                assert.equal(dismissedPrompts, 1, "clicking [ ✕ ] with unsaved file draft prompts confirmation");
-                assert.equal(new URL(tabB.url()).pathname, "/settings/members", "dismissed close keeps editor open");
+                await tabB.locator('header a[data-nav="chat"]').click();
+                assert.equal(dismissedPrompts, 1, "clicking [ 💬 Chat ] with unsaved file draft prompts confirmation");
+                assert.equal(new URL(tabB.url()).pathname, `/files/${workspace}`, "dismissed Chat navigation keeps editor open");
                 tabB.once("dialog", dismissOnce);
-                await tabB.locator('#workspace-settings [data-service-subnav] a[data-settings-section="workspaces"]').click();
-                assert.equal(dismissedPrompts, 2, "clicking sibling Settings sub-tab with unsaved file draft prompts confirmation");
-                assert.equal(new URL(tabB.url()).pathname, "/settings/members", "dismissed sub-tab click keeps editor open");
+                await tabB.locator('header a[data-nav="settings"]').click();
+                assert.equal(dismissedPrompts, 2, "clicking [ ⚙ Settings ] with unsaved file draft prompts confirmation");
+                assert.equal(new URL(tabB.url()).pathname, `/files/${workspace}`, "dismissed Settings navigation keeps editor open");
 
                 await replaceFileEditor(tabA, bylawsSeed.trimEnd().replace("# Bylaws", "# Rockford Bylaws"));
                 await tabA.keyboard.press("Control+s");
-                await tabA.waitForFunction(() => document.querySelector("#workspace-settings [data-file-sync-status]")?.textContent === "Saved.");
+                await tabA.waitForFunction(() => document.querySelector("#workspace-files [data-file-sync-status]")?.textContent === "Saved.");
 
                 await tabB.waitForFunction(() => {
                     const text = [...document.querySelectorAll("[data-file-editor] .cm-line")].map((l) => l.textContent ?? "").join("\n");
@@ -604,6 +603,91 @@ export default async function verifyWorkspaceSettings({ t, withDaemon }) {
                 await tabB.locator('li[data-file-row][data-file-path="bylaws.md"] button[data-file-delete]').click();
                 await tabB.locator("aside[data-files-delete-confirm] button[data-files-delete-confirm-btn]").click();
                 await tabB.locator('li[data-file-row][data-file-path="bylaws.md"]').waitFor({ state: "detached" });
+
+                // 4. Operator View-as role preview exercises real Plurnk-Assume-Scope / assume_scope monotonic attenuation across all 4 roles on the packed daemon!
+                await tabA.goto(new URL(directoryPath({ kind: "session", workspace, session: "session1" }), base).href);
+                await tabA.waitForFunction(() => document.querySelector("#session-status")?.dataset.connection === "connected");
+                const headerPreviewSelect = tabA.locator("header select[data-role-preview-select]");
+                await headerPreviewSelect.waitFor({ state: "visible" });
+
+                // 4a. Workspace admin (acp:<workspace>) — Service scope hidden & 403, Workspace + Session settings active.
+                await Promise.all([
+                    tabA.waitForEvent("load"),
+                    headerPreviewSelect.selectOption("workspace-admin"),
+                ]);
+                const previewBanner = tabA.locator("body > [data-role-preview-banner]");
+                await previewBanner.waitFor({ state: "visible" });
+                assert.match(await previewBanner.textContent() ?? "", /Workspace admin/u);
+                await tabA.waitForFunction(() => document.querySelector("#session-status")?.dataset.connection === "connected");
+                await tabA.locator('header a[data-nav="settings"]').click();
+                await tabA.waitForURL((url) => new URL(url).pathname === "/settings/workspaces");
+                await tabA.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null);
+                assert.equal(await tabA.locator('header [data-scope-link="service"]').isVisible(), false, "Workspace admin hides global Service scope link");
+                assert.equal(await tabA.locator('#workspace-settings [data-settings-section="mcp"]').isVisible(), true);
+                await tabA.goto(new URL("/settings/service", base).href);
+                await tabA.locator("#error-title").waitFor({ state: "visible" });
+                assert.match(await tabA.locator("#error-title").textContent() ?? "", /403 Forbidden/u);
+                assert.equal(await previewBanner.isVisible(), true, "Preview banner stays visible above 403 error card");
+
+                // 4b. Session user (session:<workspace> files:read:<workspace>) — admin session1 withheld; Chat + read-only Files + Session settings active; Workspace admin tabs withheld.
+                await previewBanner.locator("select[data-role-preview-banner-select]").selectOption("session-user");
+                await tabA.waitForURL((url) => new URL(url).pathname === `/~/${workspace}`);
+                await tabA.locator("#workspace-empty").waitFor({ state: "visible" });
+                assert.equal(await tabA.locator('header a[data-nav="files"]').isVisible(), true);
+                await tabA.locator('header a[data-nav="settings"]').click();
+                await tabA.waitForURL((url) => new URL(url).pathname === "/settings/sessions");
+                await tabA.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null);
+                assert.equal(await tabA.locator('header [data-scope-link="service"]').isVisible(), false);
+                assert.equal(await tabA.locator('#workspace-settings [data-settings-section="workspaces"]').isVisible(), false);
+                assert.equal(await tabA.locator('#workspace-settings [data-settings-section="mcp"]').isVisible(), false);
+                assert.equal(await tabA.locator('#workspace-settings [data-settings-section="sessions"]').isVisible(), true);
+                await tabA.locator("header select[data-scope-session-select]").selectOption("__new__");
+                await tabA.waitForURL((url) => new URL(url).pathname === "/settings/sessions" && new URL(url).searchParams.get("new") === "1");
+                await tabA.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null);
+                await tabA.locator('#workspace-settings form#session-create button[type="submit"]').click();
+                await tabA.waitForURL((url) => new URL(url).pathname === `/~/${workspace}` && new URL(url).hash === "#session2");
+                await tabA.waitForFunction(() => document.querySelector("#session-status")?.dataset.connection === "connected");
+
+                // 4c. File moderator (files:write:<workspace>) — lands on /files/<workspace> with write tools; Search, Chat, Settings, and File rules withheld.
+                await previewBanner.locator("select[data-role-preview-banner-select]").selectOption("files-write");
+                await tabA.waitForURL((url) => new URL(url).pathname === `/files/${workspace}`);
+                await tabA.locator("#workspace-files [data-files-browser]").waitFor({ state: "visible" });
+                assert.equal(await tabA.locator("button[data-files-upload-trigger]").isVisible(), true);
+                assert.equal(await tabA.locator("button[data-files-new-trigger]").isVisible(), true);
+                assert.equal(await tabA.locator('header a[data-nav="search"]').isVisible(), false);
+                assert.equal(await tabA.locator("header [data-header-chat]").isVisible(), false);
+                assert.equal(await tabA.locator("header [data-header-settings]").isVisible(), false);
+                assert.equal(await tabA.locator("a[data-files-rules-link]").isVisible(), false);
+                await tabA.locator("#workspace-files input[data-files-upload-input]").setInputFiles({
+                    name: "notes.md",
+                    mimeType: "text/markdown",
+                    buffer: Buffer.from("# Moderator Notes\n", "utf8"),
+                });
+                await tabA.locator('#workspace-files li[data-file-row][data-file-path="notes.md"]').waitFor({ state: "visible" });
+
+                // 4d. File reader (files:read:<workspace>) — lands on /files/<workspace> strictly read-only.
+                await Promise.all([
+                    tabA.waitForEvent("load"),
+                    previewBanner.locator("select[data-role-preview-banner-select]").selectOption("files-read"),
+                ]);
+                await tabA.locator('#workspace-files li[data-file-row][data-file-path="notes.md"]').waitFor({ state: "visible" });
+                await tabA.waitForFunction(() => document.querySelector("button[data-files-upload-trigger]")?.hasAttribute("hidden") === true);
+                assert.equal(await tabA.locator("button[data-files-upload-trigger]").isVisible(), false);
+                assert.equal(await tabA.locator("button[data-files-new-trigger]").isVisible(), false);
+                await tabA.locator('button[data-file-open="notes.md"]').click();
+                await tabA.locator("#workspace-files article[data-file-preview] h1").waitFor({ state: "visible" });
+                assert.equal(await tabA.locator("[data-file-readonly-badge]").isVisible(), true);
+
+                // 4e. Exit preview restores full unattenuated operator authority.
+                await Promise.all([
+                    tabA.waitForEvent("load"),
+                    previewBanner.locator("button[data-role-preview-exit]").click(),
+                ]);
+                await tabA.locator('#workspace-files li[data-file-row][data-file-path="notes.md"]').waitFor({ state: "visible" });
+                await tabA.waitForFunction(() => document.querySelector("body > [data-role-preview-banner]") === null);
+                assert.equal(await tabA.locator('header a[data-nav="chat"]').isVisible(), true);
+                assert.equal(await tabA.locator('header a[data-nav="settings"]').isVisible(), true);
+                assert.equal(await tabA.locator("header select[data-role-preview-select]").isVisible(), true);
 
                 checkBrowser();
             } finally {

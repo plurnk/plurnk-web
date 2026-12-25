@@ -16,6 +16,7 @@ import { computeOrderedUnarchived } from "./workspace-workbench-state.js";
  *   readonly getWorkspaceId: () => number,
  *   readonly getWorkspaceName: () => string,
  *   readonly getSelectedSessionName: () => string | null,
+ *   readonly canManageSessions?: () => boolean,
  *   readonly onSyncHeaderControls: () => void,
  *   readonly onSelectSession: (sessionName: string, options: { updateHistory: "push" | "replace" | "none" }) => Promise<void>,
  *   readonly onArchiveSession: (sessionName: string, button: HTMLButtonElement) => Promise<void>,
@@ -29,6 +30,7 @@ export function createWorkbenchTabs({
     getWorkspaceId,
     getWorkspaceName,
     getSelectedSessionName,
+    canManageSessions = () => true,
     onSyncHeaderControls,
     onSelectSession,
     onArchiveSession,
@@ -56,6 +58,7 @@ export function createWorkbenchTabs({
             mobileSelect.replaceChildren();
             return;
         }
+        const allowNew = !workspaceArchived && canManageSessions();
         const choices = [
             ...visible.map((session) => {
                 const titleText = typeof session.title === "string" && session.title.trim() !== "" ? session.title.trim() : null;
@@ -67,7 +70,7 @@ export function createWorkbenchTabs({
                     disabled: false,
                 };
             }),
-            ...(!workspaceArchived ? [{ value: "__new__", label: "+ New session…", disabled: false }] : []),
+            ...(allowNew ? [{ value: "__new__", label: "+ New session…", disabled: false }] : []),
         ];
         $.cloneEach(mobileSelect, "#setting-option", choices, (optEl, choice) => {
             the(optEl, {
@@ -111,17 +114,18 @@ export function createWorkbenchTabs({
                 if (session.archived) row.dataset.archived = "true";
                 else delete row.dataset.archived;
 
+                const allowSessionSettings = canManageSessions();
                 const link = $(row, 'a[data-workspace-route="session"]');
                 if (link instanceof HTMLAnchorElement) {
                     link.dataset.tabSession = session.name;
-                    const nextHref = session.name === selectedSessionName
+                    const nextHref = session.name === selectedSessionName && allowSessionSettings
                         ? (settingsPath("sessions", { workspace: currentWorkspaceName, session: session.name }) ?? sessionHash)
                         : sessionHash;
                     if (link.getAttribute("href") !== nextHref) link.setAttribute("href", nextHref);
                     const baseHoverTitle = titleText !== null
                         ? `${titleText} (${session.name} · ${session.lifecycle})`
                         : `${session.name} (${session.lifecycle})`;
-                    const hoverTitle = session.name === selectedSessionName
+                    const hoverTitle = session.name === selectedSessionName && allowSessionSettings
                         ? `${baseHoverTitle} — click for session settings`
                         : baseHoverTitle;
                     if (link.getAttribute("title") !== hoverTitle) link.setAttribute("title", hoverTitle);
@@ -151,14 +155,15 @@ export function createWorkbenchTabs({
 
                 const archiveForm = $(row, "form[data-tab-archive-form]");
                 const archiveBtn = $(row, "button[data-tab-archive]");
+                const hideArchive = session.archived || workspaceArchived || !allowSessionSettings;
                 if (archiveForm instanceof HTMLFormElement) {
-                    archiveForm.hidden = session.archived || workspaceArchived;
+                    archiveForm.hidden = hideArchive;
                 }
                 if (archiveBtn instanceof HTMLButtonElement) {
                     archiveBtn.dataset.tabArchive = session.name;
                     const label = `Archive ${session.name}`;
                     if (archiveBtn.getAttribute("aria-label") !== label) archiveBtn.setAttribute("aria-label", label);
-                    archiveBtn.hidden = session.archived || workspaceArchived;
+                    archiveBtn.hidden = hideArchive;
                 }
             },
         });
@@ -229,7 +234,7 @@ export function createWorkbenchTabs({
         }
 
         if (rawEvent.code === "KeyN") {
-            if (tabs.dataset.workspaceArchived !== "true") {
+            if (tabs.dataset.workspaceArchived !== "true" && canManageSessions()) {
                 rawEvent.preventDefault();
                 onNewSession(newSessionHref());
             }

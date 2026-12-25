@@ -11,7 +11,7 @@ import {
     unsetWorkspaceConfig,
 } from "./config-actions.js";
 import { createModelEffortSync } from "./effort-select.js";
-import { daemonPolicy } from "./endpoints.js";
+import { canAccessServiceSettings, daemonPolicy } from "./endpoints.js";
 import { mountEnvSectionController } from "./env-panel.js";
 import { formatProblemRecord } from "./failure.js";
 import {
@@ -20,7 +20,12 @@ import {
     sessionConfigOption,
 } from "./session-models.js";
 import { isRecord } from "./session-translator.js";
-import { mountMcpSettingsController, populateMcpHeaderRows, resetMcpHeaderRows } from "./settings-mcp.js";
+import {
+    MCP_ENV_REF_RE,
+    mountMcpSettingsController,
+    populateMcpHeaderRows,
+    resetMcpSaveFormState,
+} from "./settings-mcp.js";
 import {
     mountCandidatePager,
     mountCollectionBar,
@@ -268,6 +273,32 @@ export function mountFamilyAndEnvSections(article, {
     }
 
     /**
+     * Check whether an inherited row (`origin !== "workspace"`) can be overridden at `workspace` scope under daemon policy.
+     * @param {WorkspaceFamily} family
+     * @param {Record<string, unknown>} item
+     * @returns {boolean}
+     */
+    function canOverrideInheritedAtWorkspace(family, item) {
+        if (item.alias === "plurnk") return false;
+        const policy = daemonPolicy();
+        if (family === "mcp") {
+            const def = isRecord(item.definition) ? item.definition : null;
+            const transport = def?.type === "streamable-http" ? "streamable-http" : "stdio";
+            const allowedTransports = policy?.mcp ? policy.mcp.workspaceTransports : ["stdio", "streamable-http"];
+            return /** @type {readonly string[]} */ (allowedTransports).includes(transport);
+        }
+        if (family === "skills") {
+            const def = isRecord(item.definition) ? item.definition : null;
+            if (typeof def?.source !== "string" || def.source.trim() === "") return false;
+            const projectRootMode = policy?.projectRoot ?? "unrestricted";
+            const localUsable = projectRootMode !== "none" && !(projectRootMode === "confined" && getContext().hasProjectRoot === false);
+            const admitted = policy?.skills ? policy.skills.workspaceSources : ["mcp", "git", "local"];
+            return admitted.some((kind) => kind !== "local" || localUsable);
+        }
+        return family === "personas";
+    }
+
+    /**
      * @param {WorkspaceFamily} family
      * @param {unknown} res
      */
@@ -347,14 +378,14 @@ export function mountFamilyAndEnvSections(article, {
                 && state !== "disabled"
                 && !isSelectedSessionPersona;
             const editableRow = scope !== "session" && origin === scope && (family === "personas" || family === "mcp" || family === "skills");
-            const secretInfo = family === "mcp" ? mcpController.getServerSecretInfo(alias) : undefined;
-            const localKeyCount = secretInfo?.keys.length ?? 0;
-            const inheritedKeyCount = secretInfo?.inheritedKeys.length ?? 0;
-            const secretsLabel = localKeyCount > 0
-                ? `Keys (${localKeyCount})`
-                : inheritedKeyCount > 0
-                    ? `Keys (${inheritedKeyCount} svc)`
-                    : "Keys";
+            const overridableRow = scope === "workspace"
+                && origin !== "workspace"
+                && (family === "personas" || family === "mcp" || family === "skills")
+                && canOverrideInheritedAtWorkspace(family, item);
+            const manageInService = scope === "workspace"
+                && origin === "service"
+                && (family === "personas" || family === "mcp" || family === "skills")
+                && canAccessServiceSettings();
             const detailsSummary = formatFamilyDetails(family, item);
             const detailsFull = formatFamilyDetailsFull(family, item);
             const bodyFull = extractFamilyBody(family, item);
@@ -376,16 +407,20 @@ export function mountFamilyAndEnvSections(article, {
                 "family-status-title": problemDetail ? `${statusText}: ${problemDetail}` : statusText,
                 "family-badge": badgeTone,
                 "family-editable": editableRow,
+                "family-overridable": overridableRow,
+                "family-manage-service": manageInService,
+                "family-manage-service-href": `/settings/${family}`,
                 "family-removable": scope !== "session" && origin === scope,
                 "family-state": rowState,
                 "family-can-enable": canToggleState && rowState === "disabled",
                 "family-can-retry": canToggleState && rowState === "retryable",
                 "family-can-disable": canToggleState && rowState !== "disabled",
                 "family-auth": supportsOAuth,
-                "family-secrets-capable": family === "mcp",
-                "family-secrets-label": secretsLabel,
                 "family-session-usable": sessionUsable,
             });
+            if (family === "mcp" && scope !== "session") {
+                mcpController.populateInlineSecretsRow(rowEl, alias, scope);
+            }
             const detailsEl = $(rowEl, "details[data-entity-disclosure]");
             if (detailsEl instanceof HTMLDetailsElement && openAliases.has(alias)) {
                 detailsEl.open = true;
@@ -401,9 +436,6 @@ export function mountFamilyAndEnvSections(article, {
             ...(family === "personas" ? { "family-is-session": scope === "session" } : {}),
         });
         if (isBusy()) the(list, "ws-settings-busy", true);
-        if (family === "mcp" && mcpController.hasOpenSecretsTarget()) {
-            mcpController.renderOpenSecretsBox();
-        }
     }
 
     /**
@@ -501,18 +533,19 @@ export function mountFamilyAndEnvSections(article, {
     }
 
     /**
-     * Pre-populate a family's save form from an existing row for one-click editing.
+     * Pre-populate a family's save form from an existing row for one-click editing or workspace override.
      * @param {"personas" | "mcp" | "skills"} family
      * @param {string} alias
      * @param {FamilyScope} scope
+     * @param {{ readonly allowInheritedOverride?: boolean }} [options]
      */
-    function openFamilyEditForm(family, alias, scope) {
+    function openFamilyEditForm(family, alias, scope, { allowInheritedOverride = false } = {}) {
         const item = rowItems.get(`${family}:${alias}`);
         if (!item) return;
         const def = isRecord(item.definition) ? item.definition : {};
         const detail = isRecord(item.detail) ? item.detail : {};
         const origin = typeof item.origin === "string" ? item.origin : scope;
-        if (origin !== scope) return;
+        if (origin !== scope && !(allowInheritedOverride && scope === "workspace")) return;
         const disclosure = $(article, `details[data-family-disclosure="${family}"]`);
         if (disclosure instanceof HTMLDetailsElement) {
             disclosure.hidden = false;
@@ -570,6 +603,8 @@ export function mountFamilyAndEnvSections(article, {
         if (family === "mcp") {
             const form = $(article, "form[data-mcp-save-form]");
             if (!(form instanceof HTMLFormElement)) return;
+            resetMcpSaveFormState(form, { clearInputs: true });
+            form.dataset.editingAlias = alias;
             const transport = def.type === "streamable-http" ? "streamable-http" : "stdio";
             const transportSelect = $(form, 'select[name="transport"]');
             if (transportSelect instanceof HTMLSelectElement) transportSelect.value = transport;
@@ -586,20 +621,81 @@ export function mountFamilyAndEnvSections(article, {
                     argsInput.value = args.map((a) => (/\s/u.test(a) ? JSON.stringify(a) : a)).join(" ");
                 }
                 if (cwdInput instanceof HTMLInputElement) cwdInput.value = typeof def.cwd === "string" ? def.cwd : "";
-                resetMcpHeaderRows(form);
             } else {
                 const urlInput = $(form, 'input[name="url"]');
                 const authSelect = $(form, 'select[name="authMode"]');
                 const bearerInput = $(form, 'input[name="bearerToken"]');
+                const apiKeyHeaderInput = $(form, 'input[name="apiKeyHeader"]');
+                const apiKeyValueInput = $(form, 'input[name="apiKeyValue"]');
                 if (urlInput instanceof HTMLInputElement) urlInput.value = typeof def.url === "string" ? def.url : "";
                 const auth = isRecord(def.authorization) ? def.authorization : null;
-                const authMode = auth?.type === "bearer" ? "bearer" : auth?.type === "oauth" ? "oauth" : "none";
+                const rawHeaders = isRecord(def.headers) ? def.headers : null;
+                const secretInfo = mcpController.getServerSecretInfo(alias);
+                const knownSecrets = new Set([
+                    ...(secretInfo?.keys ?? []),
+                    ...(secretInfo?.inheritedKeys ?? []),
+                ]);
+                /** @type {string} */
+                let authMode = "none";
+                /** @type {Record<string, string> | null} */
+                let remainingHeaders = rawHeaders
+                    ? Object.fromEntries(
+                        Object.entries(rawHeaders).filter(/** @returns {e is [string, string]} */ (e) => typeof e[1] === "string"),
+                    )
+                    : null;
+
+                if (auth?.type === "bearer") {
+                    authMode = "bearer";
+                    const token = typeof auth.token === "string" ? auth.token.trim() : "";
+                    const refMatch = MCP_ENV_REF_RE.exec(token);
+                    if (refMatch && refMatch[1]) {
+                        form.dataset.editingBearerRef = token;
+                        form.dataset.editingBearerVar = refMatch[1];
+                        if (bearerInput instanceof HTMLInputElement) {
+                            bearerInput.value = "";
+                            bearerInput.placeholder = `Stored (${token}) — enter new token to rotate`;
+                        }
+                    } else if (bearerInput instanceof HTMLInputElement) {
+                        bearerInput.value = token;
+                    }
+                } else if (auth?.type === "oauth") {
+                    authMode = "oauth";
+                } else if (remainingHeaders !== null) {
+                    const detected = Object.entries(remainingHeaders).find(([hName, hVal]) => {
+                        if (hName.toLowerCase() === "authorization") return false;
+                        const match = MCP_ENV_REF_RE.exec(hVal.trim());
+                        if (!match || !match[1]) return false;
+                        const varName = match[1];
+                        return varName === "MCP_API_KEY"
+                            || knownSecrets.has(varName)
+                            || /^(?:x-)?api[-_]?key$/iu.test(hName)
+                            || hName.toLowerCase().endsWith("-api-key")
+                            || hName.toLowerCase().endsWith("-token");
+                    });
+                    if (detected) {
+                        const [apiHeaderName, apiHeaderVal] = detected;
+                        const match = MCP_ENV_REF_RE.exec(apiHeaderVal.trim());
+                        const varName = match?.[1] ?? "MCP_API_KEY";
+                        authMode = "api-key";
+                        form.dataset.editingApiKeyRef = apiHeaderVal.trim();
+                        form.dataset.editingApiKeyVar = varName;
+                        form.dataset.editingApiKeyHeader = apiHeaderName;
+                        if (apiKeyHeaderInput instanceof HTMLInputElement) {
+                            apiKeyHeaderInput.value = apiHeaderName;
+                        }
+                        if (apiKeyValueInput instanceof HTMLInputElement) {
+                            apiKeyValueInput.value = "";
+                            apiKeyValueInput.placeholder = `Stored (${apiHeaderVal.trim()}) — enter new key to rotate`;
+                        }
+                        const copy = { ...remainingHeaders };
+                        delete copy[apiHeaderName];
+                        remainingHeaders = copy;
+                    }
+                }
+
                 if (authSelect instanceof HTMLSelectElement) authSelect.value = authMode;
                 form.dataset.mcpAuth = authMode;
-                if (bearerInput instanceof HTMLInputElement) {
-                    bearerInput.value = authMode === "bearer" && typeof auth?.token === "string" ? auth.token : "";
-                }
-                populateMcpHeaderRows(form, def.headers);
+                populateMcpHeaderRows(form, remainingHeaders);
             }
             form.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
             if (aliasInput instanceof HTMLElement) aliasInput.focus();
@@ -730,13 +826,9 @@ export function mountFamilyAndEnvSections(article, {
         const submitter = event instanceof SubmitEvent && event.submitter instanceof HTMLButtonElement ? event.submitter : null;
         const operation = submitter?.value ?? "";
         const alias = String(new FormData(form).get("alias") ?? "").trim();
-        if (!alias || !["enable", "disable", "remove", "oauth", "secrets", "select", "edit"].includes(operation)) return;
-        if (operation === "edit" && (family === "personas" || family === "mcp" || family === "skills")) {
-            openFamilyEditForm(family, alias, scope);
-            return;
-        }
-        if (operation === "secrets" && family === "mcp") {
-            mcpController.toggleSecretsDrawer(alias);
+        if (!alias || !["enable", "disable", "remove", "oauth", "select", "edit", "override"].includes(operation)) return;
+        if ((operation === "edit" || operation === "override") && (family === "personas" || family === "mcp" || family === "skills")) {
+            openFamilyEditForm(family, alias, scope, { allowInheritedOverride: operation === "override" });
             return;
         }
         void runMutation(async () => {
@@ -754,9 +846,6 @@ export function mountFamilyAndEnvSections(article, {
                 return await mcpController.beginOAuth(alias, oauthScope);
             }
             await invoke(`${scope}.${family}.${operation}`, family === "members" ? { file: alias } : { alias });
-            if (operation === "remove" && family === "mcp") {
-                mcpController.clearSecretsTargetIfMatching(alias);
-            }
             await (family === "members" ? onRefreshSection("members") : loadFamilySection(family));
             const isRetry = submitter?.hasAttribute("data-family-retry") === true;
             const verbLabel = operation === "remove" ? "removed" : isRetry ? "retried" : `${operation}d`;

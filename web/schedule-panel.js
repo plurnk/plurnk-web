@@ -213,7 +213,7 @@ export function mountSchedulePanel(panel, host) {
         } catch (error) {
             if (host.getContext().signal.aborted) return null;
             const status = Reflect.get(Object(error), "status");
-            if (status === 400 || status === 404 || status === 501) return null;
+            if (status === 400 || status === 403 || status === 404 || status === 501) return null;
             throw error;
         }
     }

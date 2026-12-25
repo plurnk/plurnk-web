@@ -385,7 +385,7 @@ test("{§web-package} packed module on the candidate daemon", { timeout: 600_000
                     await accountPanel.waitFor({ state: "visible" });
                     await page.waitForFunction(() => document.querySelector("[data-ext-rendered]")?.textContent === "account|ws=workspace1|sess=session1");
                     assert.ok(Number(await accountPanel.locator("[data-ext-count]").textContent()) >= 1);
-                    assert.equal(await page.locator("header a[data-settings-close]").getAttribute("href"), "/~/workspace1#session1");
+                    assert.equal(await page.locator('header a[data-nav="chat"]').getAttribute("href"), "/~/workspace1#session1");
 
                     // 4. Switch to Service tab (Service scope), drill down into Workspace & Session scopes via header scope controls, travel back up to Service, and return to Account without errors.
                     await page.locator('#workspace-settings [data-service-subnav] [data-settings-section="service"]').click();

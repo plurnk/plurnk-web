@@ -2,6 +2,7 @@ import { $, on } from "on_the_money";
 import { boundedFetch, createDeadline, raceAbort, readBodyBounded } from "./deadline.js";
 import { acpOrigin, authLoginUrl, authLogoutMethod, authLogoutUrl } from "./endpoints.js";
 import { isPageUnloading, onPageResume, onPageSuspend, visitSignal } from "./page-lifetime.js";
+import { QUERY_ASSUME_SCOPE, clearAssumedScope, readAssumedScope } from "./role-preview.js";
 
 export const OIDC_GRANT_KEY = "plurnk_oidc_grant";
 export const OIDC_PKCE_KEY = "plurnk_oidc_pkce";
@@ -341,6 +342,7 @@ export function writeOidcGrant(grant) {
  * {§web-oidc} Clear `plurnk_oidc_grant` from `localStorage` and `plurnk_oidc_pkce` from `sessionStorage`.
  */
 export function clearOidcState() {
+    clearAssumedScope();
     const hadGrant = safeStorageGet("localStorage", OIDC_GRANT_KEY) !== null;
     safeStorageRemove("localStorage", OIDC_GRANT_KEY);
     safeStorageRemove("sessionStorage", OIDC_PKCE_KEY);
@@ -348,14 +350,22 @@ export function clearOidcState() {
 }
 
 /**
- * {§web-oidc} Append `?access_token=<encodeURIComponent(accessToken)>` to WebSocket `/acp` and `<img src="/acp/.../entry">` URLs when non-empty.
+ * {§web-oidc} {§web-configuration} Append `?access_token=<accessToken>` (and `?assume_scope=<scope>` when `View as…` preview is active)
+ * to WebSocket `/acp`, live-file WebSocket, file download, and `<img src="/acp/.../entry">` URLs when non-empty.
  * @param {string} urlString
  * @param {string | null | undefined} [accessToken]
  */
 export function withAccessTokenQuery(urlString, accessToken = readOidcGrant()?.accessToken ?? null) {
-    if (typeof accessToken !== "string" || accessToken.length === 0) return urlString;
+    const hasToken = typeof accessToken === "string" && accessToken.length > 0;
+    const assumed = readAssumedScope();
+    if (!hasToken && assumed === null) return urlString;
     const url = new URL(urlString, acpOrigin());
-    url.searchParams.set("access_token", accessToken);
+    if (hasToken) {
+        url.searchParams.set("access_token", accessToken);
+    }
+    if (assumed !== null) {
+        url.searchParams.set(QUERY_ASSUME_SCOPE, assumed.scope);
+    }
     return url.href;
 }
 

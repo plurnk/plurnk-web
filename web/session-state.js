@@ -26,8 +26,24 @@ export default function sessionState(element, main = $("#main")) {
         if (searchNav) {
             the(searchNav, { "search-path": latestIdentity.searchPath });
         }
+        const chatNav = $('header a[data-nav="chat"]');
+        if (chatNav) {
+            the(chatNav, { "chat-path": latestIdentity.sessionPath });
+        }
+        const filesItem = $("header [data-header-files]");
+        const filesNav = $('header a[data-nav="files"]');
+        if (filesItem instanceof HTMLElement) {
+            filesItem.hidden = latestIdentity.filesPath === null;
+        }
+        if (filesNav && latestIdentity.filesPath !== null) {
+            the(filesNav, { "files-path": latestIdentity.filesPath });
+        }
+        const settingsItem = $("header [data-header-settings]");
         const settingsNav = $('header a[data-nav="settings"]');
-        if (settingsNav) {
+        if (settingsItem instanceof HTMLElement) {
+            settingsItem.hidden = latestIdentity.workspaceSettingsPath === "";
+        }
+        if (settingsNav && latestIdentity.workspaceSettingsPath !== "") {
             the(settingsNav, { "settings-path": latestIdentity.workspaceSettingsPath });
         }
         for (const el of $$('[data-text="active-session-name"]')) {
@@ -52,7 +68,14 @@ export default function sessionState(element, main = $("#main")) {
         const { workspace, status, providers, configOptions, laneQueue, turnPhase } = state.plurnk ?? {};
         if (workspace) {
             if (`${workspace.id}#${sessionName}` !== sessionId) throw new Error("Session state identifies a different workspace.");
-            const identity = workspaceIdentity(workspace, sessionName);
+            const rawCaps = $("#workspace-tabs")?.getAttribute("data-workspace-capabilities");
+            const capabilities = typeof rawCaps === "string"
+                ? /** @type {import("./endpoints.js").GrantedWorkspaceCapability[]} */ (rawCaps.split(",").filter(Boolean))
+                : undefined;
+            const identity = workspaceIdentity(
+                capabilities !== undefined ? { ...workspace, capabilities } : workspace,
+                sessionName,
+            );
             latestIdentity = identity;
             syncHeader();
             the(element, {

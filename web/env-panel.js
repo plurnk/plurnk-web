@@ -330,6 +330,79 @@ export function mountEnvSectionController(article, {
     let loadedReadOnlyScope = null;
     /** @type {EnvEditTarget | null} */
     let editingEnvTarget = null;
+    let envSetSecretManual = false;
+
+    /**
+     * @param {string} trimmed
+     * @param {EnvScope} targetScope
+     * @returns {boolean}
+     */
+    function isConfigVariableWrite(trimmed, targetScope) {
+        if (!trimmed) return false;
+        return trimmed.startsWith("PLURNK_")
+            || trimmed.startsWith("OTEL_")
+            || lastConfigAllowlist.has(trimmed)
+            || lastEditableConfigKeys.has(trimmed)
+            || ((targetScope === "service" || targetScope === "workspace") && lastProviderCredentialKeys.has(trimmed));
+    }
+
+    /**
+     * Synchronize the explicit `Secret (encrypted)` checkbox and `value` input masking on `form[data-env-set-form]`.
+     * @param {HTMLFormElement} form
+     */
+    function syncEnvSetSecretControl(form) {
+        const aliasInput = $(form, 'input[name="alias"]');
+        const valueInput = $(form, 'input[name="value"]');
+        const secretBox = $(form, "input[data-env-set-secret]");
+        if (!(aliasInput instanceof HTMLInputElement) || !(valueInput instanceof HTMLInputElement)) return;
+        const trimmed = aliasInput.value.trim();
+        if (!trimmed) {
+            if (secretBox instanceof HTMLInputElement) {
+                secretBox.disabled = false;
+                if (!envSetSecretManual) secretBox.checked = true;
+            }
+            valueInput.type = secretBox instanceof HTMLInputElement && !secretBox.checked ? "text" : "password";
+            return;
+        }
+        const targetScope = getScope();
+        const isConfigWrite = isConfigVariableWrite(trimmed, targetScope);
+        if (!isConfigWrite) {
+            if (secretBox instanceof HTMLInputElement) {
+                secretBox.checked = true;
+                secretBox.disabled = true;
+            }
+            valueInput.type = "password";
+            return;
+        }
+        const knownEntry = lastEnvConfigEntries?.get(trimmed);
+        const fixedNonSecretKnob = trimmed.startsWith("PLURNK_SERVICE_") || trimmed === "PLURNK_MEMBERS_AUTO_ADD";
+        if (targetScope === "session" || fixedNonSecretKnob || knownEntry?.secret === true) {
+            const forcedSecret = knownEntry?.secret === true;
+            if (secretBox instanceof HTMLInputElement) {
+                secretBox.checked = forcedSecret;
+                secretBox.disabled = true;
+            }
+            valueInput.type = forcedSecret ? "password" : "text";
+            return;
+        }
+        const defaultSecret = knownEntry !== undefined
+            ? knownEntry.secret
+            : !((trimmed.startsWith("PLURNK_") || trimmed.startsWith("OTEL_"))
+                && !trimmed.includes("_SECRET")
+                && !trimmed.includes("_TOKEN")
+                && !trimmed.endsWith("_KEY")
+                && !trimmed.endsWith("_BEARER")
+                && !trimmed.includes("HEADERS"));
+        if (secretBox instanceof HTMLInputElement) {
+            secretBox.disabled = false;
+            if (!envSetSecretManual) {
+                secretBox.checked = defaultSecret;
+            }
+            valueInput.type = secretBox.checked ? "password" : "text";
+        } else {
+            valueInput.type = defaultSecret ? "password" : "text";
+        }
+    }
 
     /** @param {Element} form */
     function collapseDisclosure(form) {
@@ -638,21 +711,22 @@ export function mountEnvSectionController(article, {
             }
             const value = valueInput.value;
             const targetScope = getScope();
-            const isConfigWrite = alias.startsWith("PLURNK_")
-                || alias.startsWith("OTEL_")
-                || lastConfigAllowlist.has(alias)
-                || lastEditableConfigKeys.has(alias)
-                || ((targetScope === "service" || targetScope === "workspace") && lastProviderCredentialKeys.has(alias));
+            const isConfigWrite = isConfigVariableWrite(alias, targetScope);
+            const secretBox = $(form, "input[data-env-set-secret]");
+            const secretOption = secretBox instanceof HTMLInputElement && !secretBox.disabled
+                ? { secret: secretBox.checked }
+                : undefined;
             void runMutation(async () => {
                 if (isConfigWrite) {
                     const callTarget = (/** @type {string} */ action, /** @type {Record<string, unknown>} */ params = {}) =>
                         invoke(action, params, { requireSession: targetScope === "session" });
-                    const setFn = targetScope === "session"
-                        ? setSessionConfig
-                        : targetScope === "workspace"
-                            ? setWorkspaceConfig
-                            : setServiceConfig;
-                    await setFn(callTarget, alias, value.trim());
+                    if (targetScope === "session") {
+                        await setSessionConfig(callTarget, alias, value.trim());
+                    } else if (targetScope === "workspace") {
+                        await setWorkspaceConfig(callTarget, alias, value.trim(), secretOption);
+                    } else {
+                        await setServiceConfig(callTarget, alias, value.trim(), secretOption);
+                    }
                 } else {
                     await invoke(`${targetScope}.env.replace`, { alias, value }, {
                         requireSession: targetScope === "session",
@@ -661,7 +735,8 @@ export function mountEnvSectionController(article, {
                 await loadEnvSection();
                 aliasInput.value = "";
                 valueInput.value = "";
-                valueInput.type = "password";
+                envSetSecretManual = false;
+                syncEnvSetSecretControl(form);
                 collapseDisclosure(form);
                 return `${alias}  active`;
             });
@@ -669,20 +744,21 @@ export function mountEnvSectionController(article, {
         on(article, "input", '[data-env-set-form] input[name="alias"]', (_event, target) => {
             if (!(target instanceof HTMLInputElement)) return;
             target.setCustomValidity("");
+            if (!target.value.trim()) {
+                envSetSecretManual = false;
+            }
             const form = target.closest("form[data-env-set-form]");
+            if (form instanceof HTMLFormElement) {
+                syncEnvSetSecretControl(form);
+            }
+        }),
+        on(article, "change", "[data-env-set-form] input[data-env-set-secret]", (_event, checkbox) => {
+            if (!(checkbox instanceof HTMLInputElement)) return;
+            envSetSecretManual = true;
+            const form = checkbox.closest("form[data-env-set-form]");
             const valueInput = form ? $(form, 'input[name="value"]') : null;
             if (valueInput instanceof HTMLInputElement) {
-                const trimmed = target.value.trim();
-                const knownEntry = lastEnvConfigEntries?.get(trimmed);
-                const nonSecret = knownEntry !== undefined
-                    ? !knownEntry.secret
-                    : ((trimmed.startsWith("PLURNK_") || trimmed.startsWith("OTEL_"))
-                        && !trimmed.includes("_SECRET")
-                        && !trimmed.includes("_TOKEN")
-                        && !trimmed.endsWith("_KEY")
-                        && !trimmed.endsWith("_BEARER")
-                        && !trimmed.includes("HEADERS"));
-                valueInput.type = nonSecret ? "text" : "password";
+                valueInput.type = checkbox.checked ? "password" : "text";
             }
         }),
     ];

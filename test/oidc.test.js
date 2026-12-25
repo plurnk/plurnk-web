@@ -8,9 +8,14 @@ import {
     authLoginUrl,
     authLogoutMethod,
     authLogoutUrl,
+    canAccessServiceSettings,
+    canManageWorkspaceMembers,
     daemonPolicy,
     daemonSurfaces,
     formatPageTitle,
+    hasAnyChatPolicy,
+    hasAnySearchPolicy,
+    hasGlobalAcp,
     isFilesOnlyPolicy,
     isModuleDocument,
     mermaidUrl,
@@ -27,10 +32,25 @@ import {
     recordDaemonSurfaces,
     recordServiceVersion,
     resolveSurfaceHref,
+    resolveWorkspaceAcp,
+    resolveWorkspaceChatAccess,
     resolveWorkspaceFileAccess,
+    resolveWorkspaceScheduleAccess,
+    resolveWorkspaceSessionAccess,
+    resolveWorkspaceSettingsHref,
     serviceVersion,
     webVersion,
 } from "../web/endpoints.js";
+import {
+    ASSUME_SCOPE_KEY,
+    HEADER_ASSUME_SCOPE,
+    buildRolePreviewChoices,
+    clearAssumedScope,
+    formatWorkspaceScopeQualifier,
+    isSymbolicScopeQualifier,
+    readAssumedScope,
+    setAssumedScope,
+} from "../web/role-preview.js";
 import {
     OIDC_GRANT_KEY,
     OIDC_PKCE_KEY,
@@ -247,6 +267,95 @@ test("{§web-configuration} {§web-workspace-settings} endpoints resolve data-ac
     assert.equal(policyFilesCeiling(fullAuthPolicy), null);
     assert.equal(resolveWorkspaceFileAccess({}, fullAuthPolicy), "write");
     assert.equal(resolveWorkspaceFileAccess(null, null), "write");
+
+    // Multi-role capability projection across acp:<ws>, session:<ws>, actor:<ws>, schedule:*:<ws>, and files:*:<ws>.
+    const sessionPolicy = parseDaemonPolicy({
+        projectRoot: "confined",
+        capabilities: { acp: false, session: true, actor: true, schedule: "read", files: "read" },
+        families: ["env", "personas", "schedule"],
+        familyScopes: { env: ["session"], personas: ["session"], schedule: ["workspace"] },
+    });
+    assert.equal(hasGlobalAcp(sessionPolicy), false);
+    assert.equal(canAccessServiceSettings(sessionPolicy), false);
+    assert.equal(hasAnyChatPolicy(sessionPolicy), true);
+    assert.equal(hasAnySearchPolicy(sessionPolicy), true);
+    assert.equal(isFilesOnlyPolicy(sessionPolicy), false);
+
+    const wsAdmin = { name: "ws-admin", capabilities: /** @type {const} */ (["acp", "session", "actor", "schedule:read", "schedule:write", "files:read", "files:write"]) };
+    const wsSession = { name: "ws-sess", capabilities: /** @type {const} */ (["session", "actor", "files:read"]) };
+    const wsActor = { name: "ws-actor", capabilities: /** @type {const} */ (["actor"]) };
+    const wsSchedRo = { name: "ws-sched", capabilities: /** @type {const} */ (["schedule:read"]) };
+    const wsFilesOnly = { name: "ws-files", capabilities: /** @type {const} */ (["files:read"]) };
+
+    assert.equal(resolveWorkspaceAcp(wsAdmin, sessionPolicy), true);
+    assert.equal(canManageWorkspaceMembers(wsAdmin, sessionPolicy), false, "families filter without members blocks members management");
+    assert.equal(canManageWorkspaceMembers(wsAdmin, fullAuthPolicy), true);
+    assert.equal(resolveWorkspaceSettingsHref(wsAdmin, "s1", sessionPolicy), "/settings/workspaces?workspace=ws-admin&session=s1");
+    assert.equal(resolveWorkspaceAcp(wsSession, sessionPolicy), false);
+    assert.equal(resolveWorkspaceSessionAccess(wsSession, sessionPolicy), true);
+    assert.equal(resolveWorkspaceChatAccess(wsSession, sessionPolicy), true);
+    assert.equal(resolveWorkspaceSettingsHref(wsSession, "s1", sessionPolicy), "/settings/sessions?workspace=ws-sess&session=s1");
+    assert.equal(resolveWorkspaceSessionAccess(wsActor, sessionPolicy), false);
+    assert.equal(resolveWorkspaceChatAccess(wsActor, sessionPolicy), true);
+    assert.equal(resolveWorkspaceSettingsHref(wsActor, "s1", sessionPolicy), null);
+    assert.equal(resolveWorkspaceScheduleAccess(wsSchedRo, sessionPolicy), "read");
+    assert.equal(resolveWorkspaceSettingsHref(wsSchedRo, null, sessionPolicy), "/settings/schedule?workspace=ws-sched");
+    assert.equal(resolveWorkspaceChatAccess(wsFilesOnly, sessionPolicy), false);
+    assert.equal(resolveWorkspaceSettingsHref(wsFilesOnly, null, sessionPolicy), null);
+});
+
+test("{§web-configuration} {§web-page-shell} {§web-oidc} View-as monotonic request attenuation formats safe scope tokens, attaches Plurnk-Assume-Scope and assume_scope, and clears on sign-out", async (t) => {
+    const env = installBrowserEnv(t, { dataset: { acpUrl: "/acp" } });
+    assert.equal(isSymbolicScopeQualifier("alpha"), true);
+    assert.equal(isSymbolicScopeQualifier("team/alpha"), true);
+    assert.equal(isSymbolicScopeQualifier("bad:colon"), false);
+    assert.equal(isSymbolicScopeQualifier("has space"), false);
+    assert.equal(isSymbolicScopeQualifier("../escape"), false);
+    assert.equal(formatWorkspaceScopeQualifier("alpha", 7), "alpha");
+    assert.equal(formatWorkspaceScopeQualifier("review:ws", 7), "7");
+
+    const rootedChoices = buildRolePreviewChoices({ workspaceName: "alpha", workspaceId: 7, hasProjectRoot: true });
+    assert.deepEqual(
+        rootedChoices.map((c) => [c.role, c.scope, c.landing]),
+        [
+            ["workspace-admin", "acp:alpha", "chat"],
+            ["session-user", "session:alpha files:read:alpha", "chat"],
+            ["files-write", "files:write:alpha", "files"],
+            ["files-read", "files:read:alpha", "files"],
+        ],
+    );
+    const folderlessChoices = buildRolePreviewChoices({ workspaceName: "review ws", workspaceId: 9, hasProjectRoot: false });
+    assert.deepEqual(
+        folderlessChoices.map((c) => [c.role, c.scope, c.landing]),
+        [
+            ["workspace-admin", "acp:9", "chat"],
+            ["session-user", "session:9", "chat"],
+        ],
+    );
+
+    assert.equal(readAssumedScope(), null);
+    setAssumedScope({
+        role: "files-read",
+        label: "File reader (files:read)",
+        scope: "files:read:alpha",
+        workspaceName: "alpha",
+        workspaceId: 7,
+    });
+    assert.equal(readAssumedScope()?.scope, "files:read:alpha");
+    assert.deepEqual(await accessHeaders(), { [HEADER_ASSUME_SCOPE]: "files:read:alpha" });
+    assert.equal(
+        withAccessTokenQuery("ws://127.0.0.1:4100/acp", null),
+        "ws://127.0.0.1:4100/acp?assume_scope=files%3Aread%3Aalpha",
+    );
+    assert.equal(
+        withAccessTokenQuery("http://127.0.0.1:4100/acp/7/files?path=notes.md&download=1", "jwt-tok"),
+        "http://127.0.0.1:4100/acp/7/files?path=notes.md&download=1&access_token=jwt-tok&assume_scope=files%3Aread%3Aalpha",
+    );
+    assert.ok(env.sessionStorage.getItem(ASSUME_SCOPE_KEY));
+
+    clearOidcState();
+    assert.equal(readAssumedScope(), null, "clearOidcState clears tab-ephemeral Plurnk-Assume-Scope");
+    clearAssumedScope();
 });
 
 test("{§web-oidc} loopback unauthenticated fast path returns empty accessHeaders with zero network preflight", async (t) => {

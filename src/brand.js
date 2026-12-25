@@ -39,7 +39,7 @@ export const BUILTIN_SETTINGS_SECTIONS = Object.freeze([
     "env",
     "help",
 ]);
-const RESERVED_SETTINGS_SECTION_SET = new Set([...BUILTIN_SETTINGS_SECTIONS, "search", "about"]);
+const RESERVED_SETTINGS_SECTION_SET = new Set([...BUILTIN_SETTINGS_SECTIONS, "files", "search", "about"]);
 const MAX_APP_NAME_CHARS = 100;
 const MAX_APP_DESCRIPTION_CHARS = 300;
 const MAX_ABOUT_LINKS = 20;

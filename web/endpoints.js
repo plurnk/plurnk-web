@@ -1,3 +1,5 @@
+import { settingsPath } from "../src/directory-addresses.js";
+
 const DEFAULT_ACP_PATH = "/acp";
 const DEFAULT_APP_NAME = "Plurnk";
 const DEFAULT_OVERVIEW_SESSIONS = 200;
@@ -8,10 +10,15 @@ const DEFAULT_WEB_VERSION = "14.1.0";
  * @typedef {"unrestricted" | "confined" | "none"} ProjectRootPolicyMode
  * @typedef {"service" | "workspace" | "session"} FunctionalityScope
  * @typedef {"none" | "read" | "write"} FileAccessLevel
+ * @typedef {"none" | "read" | "write"} ScheduleAccessLevel
  * @typedef {"files:read" | "files:write"} GrantedFileCapability
+ * @typedef {"acp" | "session" | "actor" | "files:read" | "files:write" | "schedule:read" | "schedule:write"} GrantedWorkspaceCapability
  * @typedef {{
  *   readonly acp?: boolean,
+ *   readonly session?: boolean,
+ *   readonly actor?: boolean,
  *   readonly files?: FileAccessLevel,
+ *   readonly schedule?: ScheduleAccessLevel,
  * }} DaemonPolicyCapabilities
  * @typedef {{
  *   readonly workspaceTransports: readonly ("stdio" | "streamable-http")[],
@@ -45,7 +52,7 @@ const serviceVersionListeners = new Set();
 /** @type {DaemonPolicy | null} */
 let cachedDaemonPolicy = null;
 let cachedDaemonPolicyKey = "";
-/** @type {Set<(policy: DaemonPolicy) => void>} */
+/** @type {Set<(policy: DaemonPolicy | null) => void>} */
 const daemonPolicyListeners = new Set();
 
 /** @type {readonly DaemonHttpSurface[]} */
@@ -81,10 +88,16 @@ export function parseDaemonPolicy(raw) {
         next.projectRoot = raw.projectRoot;
     }
     if (isRecord(raw.capabilities)) {
-        /** @type {{ acp?: boolean, files?: FileAccessLevel }} */
+        /** @type {{ acp?: boolean, session?: boolean, actor?: boolean, files?: FileAccessLevel, schedule?: ScheduleAccessLevel }} */
         const caps = {};
         if (typeof raw.capabilities.acp === "boolean") {
             caps.acp = raw.capabilities.acp;
+        }
+        if (typeof raw.capabilities.session === "boolean") {
+            caps.session = raw.capabilities.session;
+        }
+        if (typeof raw.capabilities.actor === "boolean") {
+            caps.actor = raw.capabilities.actor;
         }
         if (
             raw.capabilities.files === "none"
@@ -92,6 +105,13 @@ export function parseDaemonPolicy(raw) {
             || raw.capabilities.files === "write"
         ) {
             caps.files = raw.capabilities.files;
+        }
+        if (
+            raw.capabilities.schedule === "none"
+            || raw.capabilities.schedule === "read"
+            || raw.capabilities.schedule === "write"
+        ) {
+            caps.schedule = raw.capabilities.schedule;
         }
         if (Object.keys(caps).length > 0) {
             next.capabilities = Object.freeze(caps);
@@ -349,16 +369,23 @@ export function onServiceVersion(listener) {
 
 /**
  * {§web-workspace-settings} {§web-workspace-creation} Record daemon confinement policy observed from `/acp` `initialize` `response._meta.plurnk.policy`.
+ * Passing `null` or `undefined` clears cached policy when full authority omits `_meta.plurnk.policy`.
  * @param {unknown} raw
  */
 export function recordDaemonPolicy(raw) {
     const parsed = parseDaemonPolicy(raw);
-    if (parsed === null) return;
-    const key = JSON.stringify(parsed);
+    const key = parsed === null ? "" : JSON.stringify(parsed);
     if (key === cachedDaemonPolicyKey) return;
     cachedDaemonPolicy = parsed;
     cachedDaemonPolicyKey = key;
     for (const listener of daemonPolicyListeners) listener(parsed);
+}
+
+/**
+ * Reset cached daemon confinement policy before switching `View as…` role attenuation.
+ */
+export function resetDaemonPolicy() {
+    recordDaemonPolicy(null);
 }
 
 /**
@@ -370,7 +397,7 @@ export function daemonPolicy() {
 }
 
 /**
- * @param {(policy: DaemonPolicy) => void} listener
+ * @param {(policy: DaemonPolicy | null) => void} listener
  * @returns {() => void}
  */
 export function onDaemonPolicy(listener) {
@@ -380,13 +407,52 @@ export function onDaemonPolicy(listener) {
 }
 
 /**
- * {§web-configuration} {§web-workspace-files} True when daemon policy restricts this principal to files-only access (`capabilities.acp === false`).
+ * {§web-configuration} True when the principal holds global `acp` (or unconstrained loopback full authority).
+ * @param {DaemonPolicy | null} [policy]
+ * @returns {boolean}
+ */
+export function hasGlobalAcp(policy = cachedDaemonPolicy) {
+    return policy?.capabilities?.acp !== false;
+}
+
+/**
+ * {§web-configuration} True when the principal holds Chat access in at least one workspace (`acp`, `session`, or `actor`).
+ * @param {DaemonPolicy | null} [policy]
+ * @returns {boolean}
+ */
+export function hasAnyChatPolicy(policy = cachedDaemonPolicy) {
+    return hasGlobalAcp(policy)
+        || policy?.capabilities?.session === true
+        || policy?.capabilities?.actor === true;
+}
+
+/**
+ * {§web-configuration} {§web-search} True when `/search` (`session/list` cross-session directory) is available to this principal.
+ * @param {DaemonPolicy | null} [policy]
+ * @returns {boolean}
+ */
+export function hasAnySearchPolicy(policy = cachedDaemonPolicy) {
+    return hasGlobalAcp(policy) || policy?.capabilities?.session === true;
+}
+
+/**
+ * {§web-configuration} {§web-workspace-settings} True when global Service-scope Settings (`/settings/service`, `/settings/help`, and host extensions) are available.
+ * @param {DaemonPolicy | null} [policy]
+ * @returns {boolean}
+ */
+export function canAccessServiceSettings(policy = cachedDaemonPolicy) {
+    return hasGlobalAcp(policy);
+}
+
+/**
+ * {§web-configuration} {§web-workspace-files} True when daemon policy restricts this principal strictly to files-only access
+ * (no global `acp`, no `session`, no `actor`, and no `schedule`).
  * Absent `capabilities` means full authority (`false`).
  * @param {DaemonPolicy | null} [policy]
  * @returns {boolean}
  */
 export function isFilesOnlyPolicy(policy = cachedDaemonPolicy) {
-    return policy?.capabilities?.acp === false;
+    return !hasAnyChatPolicy(policy) && (policy?.capabilities?.schedule ?? "none") === "none";
 }
 
 /**
@@ -399,14 +465,86 @@ export function policyFilesCeiling(policy = cachedDaemonPolicy) {
 }
 
 /**
+ * {§web-configuration} True when the principal holds full workspace admin (`acp`) authority in `workspace`.
+ * @param {{ readonly capabilities?: readonly GrantedWorkspaceCapability[] } | null | undefined} workspace
+ * @param {DaemonPolicy | null} [policy]
+ * @returns {boolean}
+ */
+export function resolveWorkspaceAcp(workspace, policy = cachedDaemonPolicy) {
+    if (!workspace) return false;
+    if (Array.isArray(workspace.capabilities)) {
+        return workspace.capabilities.includes("acp");
+    }
+    return hasGlobalAcp(policy);
+}
+
+/**
+ * {§web-configuration} True when the principal holds full session lifecycle (`acp` or `session`) authority in `workspace`.
+ * @param {{ readonly capabilities?: readonly GrantedWorkspaceCapability[] } | null | undefined} workspace
+ * @param {DaemonPolicy | null} [policy]
+ * @returns {boolean}
+ */
+export function resolveWorkspaceSessionAccess(workspace, policy = cachedDaemonPolicy) {
+    if (!workspace) return false;
+    if (resolveWorkspaceAcp(workspace, policy)) return true;
+    if (Array.isArray(workspace.capabilities)) {
+        return workspace.capabilities.includes("session");
+    }
+    return policy?.capabilities?.session === true;
+}
+
+/**
+ * {§web-configuration} True when the principal can open Chat (`/~/workspace`) via `acp`, `session`, or `actor` in `workspace`.
+ * @param {{ readonly capabilities?: readonly GrantedWorkspaceCapability[] } | null | undefined} workspace
+ * @param {DaemonPolicy | null} [policy]
+ * @returns {boolean}
+ */
+export function resolveWorkspaceChatAccess(workspace, policy = cachedDaemonPolicy) {
+    if (!workspace) return false;
+    if (resolveWorkspaceSessionAccess(workspace, policy)) return true;
+    if (Array.isArray(workspace.capabilities)) {
+        return workspace.capabilities.includes("actor");
+    }
+    return policy?.capabilities?.actor === true;
+}
+
+/**
+ * {§web-configuration} Resolve effective schedule access (`"none" | "read" | "write"`) in `workspace`.
+ * @param {{ readonly capabilities?: readonly GrantedWorkspaceCapability[] } | null | undefined} workspace
+ * @param {DaemonPolicy | null} [policy]
+ * @returns {ScheduleAccessLevel}
+ */
+export function resolveWorkspaceScheduleAccess(workspace, policy = cachedDaemonPolicy) {
+    if (!workspace) return "none";
+    if (resolveWorkspaceAcp(workspace, policy)) return "write";
+    const ceiling = policy?.capabilities?.schedule ?? (hasGlobalAcp(policy) ? "write" : "none");
+    if (ceiling === "none") return "none";
+    /** @type {ScheduleAccessLevel} */
+    let workspaceLevel = ceiling;
+    if (Array.isArray(workspace.capabilities)) {
+        if (workspace.capabilities.includes("schedule:write")) {
+            workspaceLevel = "write";
+        } else if (workspace.capabilities.includes("schedule:read")) {
+            workspaceLevel = "read";
+        } else {
+            workspaceLevel = "none";
+        }
+    }
+    if (workspaceLevel === "none") return "none";
+    if (ceiling === "read" || workspaceLevel === "read") return "read";
+    return "write";
+}
+
+/**
  * {§web-configuration} {§web-workspace-files} Resolve effective file access (`"none" | "read" | "write"`) for a workspace by intersecting
  * optional `workspace.list` `.capabilities` with `_meta.plurnk.policy.capabilities.files`.
  * Absent capabilities on both policy and workspace indicate full authority (`"write"`).
- * @param {{ readonly capabilities?: readonly GrantedFileCapability[] } | null | undefined} workspace
+ * @param {{ readonly capabilities?: readonly GrantedWorkspaceCapability[] } | null | undefined} workspace
  * @param {DaemonPolicy | null} [policy]
  * @returns {FileAccessLevel}
  */
 export function resolveWorkspaceFileAccess(workspace, policy = cachedDaemonPolicy) {
+    if (policy?.projectRoot === "none") return "none";
     const ceiling = policy?.capabilities?.files ?? "write";
     if (ceiling === "none") return "none";
     /** @type {FileAccessLevel} */
@@ -423,6 +561,44 @@ export function resolveWorkspaceFileAccess(workspace, policy = cachedDaemonPolic
     if (workspaceLevel === "none") return "none";
     if (ceiling === "read" || workspaceLevel === "read") return "read";
     return "write";
+}
+
+/**
+ * {§web-workspace-settings} {§web-workspace-files} True when the principal can manage `workspace.members.*` file rules for `workspace`.
+ * @param {{ readonly capabilities?: readonly GrantedWorkspaceCapability[], readonly projectRoot?: string | null } | null | undefined} workspace
+ * @param {DaemonPolicy | null} [policy]
+ * @returns {boolean}
+ */
+export function canManageWorkspaceMembers(workspace, policy = cachedDaemonPolicy) {
+    if (!workspace || policy?.projectRoot === "none") return false;
+    if (!resolveWorkspaceAcp(workspace, policy)) return false;
+    if (Array.isArray(policy?.families) && !policy.families.includes("members")) return false;
+    return true;
+}
+
+/**
+ * {§web-workspace-settings} Resolve the canonical `[ ⚙ Settings ]` landing href for `workspace` (or `null` when no Settings surface is authorized).
+ * @param {{ readonly name: string, readonly capabilities?: readonly GrantedWorkspaceCapability[] } | null | undefined} workspace
+ * @param {string | null} [sessionName]
+ * @param {DaemonPolicy | null} [policy]
+ * @returns {string | null}
+ */
+export function resolveWorkspaceSettingsHref(workspace, sessionName = null, policy = cachedDaemonPolicy) {
+    if (workspace) {
+        if (resolveWorkspaceAcp(workspace, policy)) {
+            return settingsPath("workspaces", { workspace: workspace.name, session: sessionName });
+        }
+        if (resolveWorkspaceSessionAccess(workspace, policy)) {
+            return settingsPath("sessions", { workspace: workspace.name, session: sessionName });
+        }
+        if (resolveWorkspaceScheduleAccess(workspace, policy) !== "none") {
+            return settingsPath("schedule", { workspace: workspace.name });
+        }
+    }
+    if (canAccessServiceSettings(policy)) {
+        return "/settings/service";
+    }
+    return null;
 }
 
 /**

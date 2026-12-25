@@ -3,17 +3,25 @@ import { assertWorkspaceName, isRecord } from "@plurnk/plurnk-contracts";
 import {
     DEFAULT_SESSION_NAME,
     directoryPath,
+    filesPath,
     nextSequentialName,
     projectScopeBarState,
 } from "../src/directory-addresses.js";
 import { syncProjectFolderField } from "./dialogs.js";
-import { daemonPolicy, isFilesOnlyPolicy, onDaemonPolicy, resolveWorkspaceFileAccess } from "./endpoints.js";
+import {
+    canAccessServiceSettings,
+    daemonPolicy,
+    hasGlobalAcp,
+    onDaemonPolicy,
+    resolveWorkspaceChatAccess,
+    resolveWorkspaceFileAccess,
+} from "./endpoints.js";
 import managementAction from "./management-action.js";
 
 export { isRecord };
 
 /** @typedef {import("./endpoints.js").FileAccessLevel} FileAccessLevel */
-/** @typedef {import("./endpoints.js").GrantedFileCapability} GrantedFileCapability */
+/** @typedef {import("./endpoints.js").GrantedWorkspaceCapability} GrantedWorkspaceCapability */
 
 /**
  * @typedef {{
@@ -33,7 +41,7 @@ export { isRecord };
  *   readonly projectRoot: string | null,
  *   readonly projectLabel: string | null,
  *   readonly archivedAt: string | null,
- *   readonly capabilities?: readonly GrantedFileCapability[],
+ *   readonly capabilities?: readonly GrantedWorkspaceCapability[],
  * }} WorkspaceSummary
  */
 
@@ -69,8 +77,15 @@ export function parseWorkspaceList(raw) {
         const capabilities = Array.isArray(item.capabilities)
             ? Object.freeze([
                 ...new Set(item.capabilities.filter(
-                    /** @returns {value is GrantedFileCapability} */
-                    (value) => value === "files:read" || value === "files:write",
+                    /** @returns {value is GrantedWorkspaceCapability} */
+                    (value) =>
+                        value === "acp"
+                        || value === "session"
+                        || value === "actor"
+                        || value === "files:read"
+                        || value === "files:write"
+                        || value === "schedule:read"
+                        || value === "schedule:write",
                 )),
             ])
             : undefined;
@@ -150,7 +165,11 @@ export async function allocateSequentialResource(kind, seenNames, attemptCreate,
             const result = await attemptCreate(candidate);
             return { name: candidate, result };
         } catch (error) {
-            if (Reflect.get(Object(error), "status") === 409 && attempt < MAX_SEQUENTIAL_ATTEMPTS - 1) {
+            const status = Reflect.get(Object(error), "status");
+            const isHiddenSessionCollision = kind === "session"
+                && status === 403
+                && String(error instanceof Error ? error.message : error).includes("holds capabilities outside");
+            if ((status === 409 || isHiddenSessionCollision) && attempt < MAX_SEQUENTIAL_ATTEMPTS - 1) {
                 seenNames.add(candidate);
                 continue;
             }
@@ -158,6 +177,33 @@ export async function allocateSequentialResource(kind, seenNames, attemptCreate,
         }
     }
     throw new Error(`Could not allocate sequential ${kind} name.`);
+}
+
+/**
+ * {§web-page-shell} Synchronize the persistent top-right `[ 💬 Chat ] [ 📁 Files ] [ ⚙ Settings ]` mode links.
+ * @param {{
+ *   readonly activeSurface?: "chat" | "files" | "settings" | null,
+ *   readonly chatHref: string | null,
+ *   readonly filesHref: string | null,
+ *   readonly settingsHref: string | null,
+ * }} state
+ */
+export function syncHeaderModeNav({ activeSurface = null, chatHref, filesHref, settingsHref }) {
+    const applyItem = (/** @type {string} */ itemSelector, /** @type {string} */ linkSelector, /** @type {"chat-path" | "files-path" | "settings-path"} */ key, /** @type {string | null} */ href, /** @type {boolean} */ isCurrent) => {
+        const item = $(`header ${itemSelector}`);
+        const link = $(`header ${linkSelector}`);
+        if (item instanceof HTMLElement) {
+            item.hidden = href === null;
+        }
+        if (link instanceof HTMLAnchorElement && href !== null) {
+            the(link, { [key]: href });
+            if (isCurrent) link.setAttribute("aria-current", "page");
+            else link.removeAttribute("aria-current");
+        }
+    };
+    applyItem("[data-header-chat]", 'a[data-nav="chat"]', "chat-path", chatHref, activeSurface === "chat");
+    applyItem("[data-header-files]", 'a[data-nav="files"]', "files-path", filesHref, activeSurface === "files");
+    applyItem("[data-header-settings]", 'a[data-nav="settings"]', "settings-path", settingsHref, activeSurface === "settings");
 }
 
 /**
@@ -172,7 +218,6 @@ export async function allocateSequentialResource(kind, seenNames, attemptCreate,
  *   readonly sessionName: string | null,
  *   readonly openCreate?: boolean,
  *   readonly from?: string | null,
- *   readonly workspaceRooted?: boolean,
  *   readonly workspaceGlyph?: string,
  * }} state
  */
@@ -183,7 +228,6 @@ export function renderScopeBarDom(hostEl, scopeBar, {
     sessionName,
     openCreate = false,
     from = null,
-    workspaceRooted = false,
     workspaceGlyph,
 }) {
     const projected = projectScopeBarState(section, activeScope, {
@@ -191,11 +235,11 @@ export function renderScopeBarDom(hostEl, scopeBar, {
         session: sessionName,
         openCreate,
         from,
-        workspaceRooted,
     });
     scopeBar.dataset.activeScope = activeScope;
     hostEl.dataset.activeScope = activeScope;
 
+    const showService = canAccessServiceSettings();
     const wsLabel = projected.wsParam;
     const showSess = projected.showSessionSegment;
     const sessParam = showSess ? projected.sessParam : null;
@@ -215,9 +259,14 @@ export function renderScopeBarDom(hostEl, scopeBar, {
     });
 
     const svcLink = $(scopeBar, 'a[data-scope-link="service"]');
+    const svcSep = $(scopeBar, "[data-scope-service-sep]");
     if (svcLink instanceof HTMLAnchorElement) {
-        if (projected.serviceCurrent) svcLink.setAttribute("aria-current", "true");
+        svcLink.hidden = !showService;
+        if (projected.serviceCurrent && showService) svcLink.setAttribute("aria-current", "true");
         else svcLink.removeAttribute("aria-current");
+    }
+    if (svcSep instanceof HTMLElement) {
+        svcSep.hidden = !showService;
     }
 
     const wsSegment = $(scopeBar, '[data-scope-segment="workspace"]');
@@ -263,9 +312,10 @@ export function populateHeaderWorkspaceSelect(selectEl, workspaces, {
     currentWorkspaceName = "",
     filesOnly = false,
 } = {}) {
+    const canCreateWorkspace = !filesOnly && hasGlobalAcp();
     const visibleWorkspaces = workspaces
         .filter((ws) => filesOnly
-            ? (ws.archivedAt === null && resolveWorkspaceFileAccess(ws) !== "none")
+            ? (ws.archivedAt === null && (ws.projectLabel ?? ws.projectRoot) !== null && resolveWorkspaceFileAccess(ws) !== "none")
             : (ws.archivedAt === null || ws.name === currentWorkspaceName))
         .filter((ws) => directoryPath({ kind: "workspace", workspace: ws.name }) !== null);
 
@@ -290,7 +340,7 @@ export function populateHeaderWorkspaceSelect(selectEl, workspaces, {
                 disabled: false,
             };
         }),
-        ...(!filesOnly ? [{ value: "__new__", label: "+ New workspace…", hidden: false, disabled: false }] : []),
+        ...(canCreateWorkspace ? [{ value: "__new__", label: "+ New workspace…", hidden: false, disabled: false }] : []),
     ];
 
     $.cloneEach(selectEl, "#setting-option", choices, (optEl, choice) => {
@@ -305,18 +355,22 @@ export function populateHeaderWorkspaceSelect(selectEl, workspaces, {
 }
 
 /**
- * {§web-page-shell} Wire `change` on `select[data-header-workspace-select]` inside `header` to navigate directly to `/~/<workspace>` or `/settings/workspaces?new=1`.
+ * {§web-page-shell} Wire `change` on `select[data-header-workspace-select]` inside `header` to navigate directly to `/~/<workspace>`, `/files/<workspace>`, or `/settings/workspaces?new=1`.
  * @param {HTMLElement} header
  * @param {{
  *   readonly getCurrentWorkspaceName: () => string,
  *   readonly confirmDiscard?: () => boolean,
  *   readonly navigate: (url: string) => void,
+ *   readonly surface?: "chat" | "files",
+ *   readonly getWorkspaces?: () => readonly WorkspaceSummary[],
  * }} options
  */
 export function wireHeaderWorkspaceSelect(header, {
     getCurrentWorkspaceName,
     confirmDiscard = () => true,
     navigate,
+    surface = "chat",
+    getWorkspaces,
 }) {
     return on(header, "change", "select[data-header-workspace-select]", (_event, selectEl) => {
         if (!(selectEl instanceof HTMLSelectElement)) return;
@@ -329,8 +383,14 @@ export function wireHeaderWorkspaceSelect(header, {
         }
         selectEl.value = current;
         if (val === "__new__") {
-            if (isFilesOnlyPolicy()) return;
+            if (!hasGlobalAcp()) return;
             navigate("/settings/workspaces?new=1");
+            return;
+        }
+        const matched = getWorkspaces?.().find((ws) => ws.name === val) ?? null;
+        if (surface === "files" || (matched !== null && !resolveWorkspaceChatAccess(matched))) {
+            const dest = filesPath(val);
+            if (dest !== null) navigate(dest);
             return;
         }
         const dest = directoryPath({ kind: "workspace", workspace: val });

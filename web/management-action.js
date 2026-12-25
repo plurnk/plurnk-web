@@ -25,6 +25,7 @@ import {
 import { acpOrigin, acpUrl, recordDaemonPolicy, recordDaemonSurfaces, recordServiceVersion, webVersion } from "./endpoints.js";
 import { recoverFromUnauthorized } from "./oidc.js";
 import { isPageUnloading, onPageSuspend, visitSignal } from "./page-lifetime.js";
+import { HEADER_ASSUME_SCOPE } from "./role-preview.js";
 import { executeAgentAction } from "./session-rpc.js";
 import { isRecord } from "./session-translator.js";
 
@@ -678,6 +679,9 @@ function createPooledConnection(poolKey, endpoint, headers, config) {
             if (isRecord(initRes._meta) && isRecord(initRes._meta.plurnk)) {
                 recordDaemonPolicy(initRes._meta.plurnk.policy);
                 recordDaemonSurfaces(initRes._meta.plurnk.surfaces);
+            } else {
+                recordDaemonPolicy(null);
+                recordDaemonSurfaces([]);
             }
         }
         connected = true;
@@ -843,13 +847,14 @@ export default async function managementAction(kind, params, sessionId, signal, 
 
         const endpoint = acpUrl();
         const authKey = headers.Authorization ?? headers.authorization ?? "";
-        const poolKey = `${endpoint}\n${authKey}`;
+        const assumeKey = headers[HEADER_ASSUME_SCOPE] ?? "";
+        const poolKey = assumeKey ? `${endpoint}\n${authKey}\n${assumeKey}` : `${endpoint}\n${authKey}`;
         let pool = sharePool ? activePools.get(poolKey) : undefined;
         if (!pool || pool.closing || pool.broken) {
             pool = createPooledConnection(poolKey, endpoint, headers, {
                 fetchImpl,
                 sharePool,
-                useCrossTabLocks,
+                useCrossTabLocks: useCrossTabLocks && assumeKey === "",
                 sseOpenTimeoutMs,
                 postOpenTimeoutMs,
             });
