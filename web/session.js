@@ -1,7 +1,7 @@
 import { $, on, the } from "on_the_money";
 import { parseDirectory } from "../src/directory-addresses.js";
 import accessHeaders from "./access-headers.js";
-import { extractEnabledMcpCatalog } from "./client-kit-bridge.js";
+import { extractEnabledMcpCatalog, formatShellTurnPromptCompat } from "./client-kit-bridge.js";
 import { acpUrl } from "./endpoints.js";
 import describeFailure, { formatProblemRecord } from "./failure.js";
 import managementAction from "./management-action.js";
@@ -217,6 +217,38 @@ export default function observeSession(element, { main: suppliedMain = $("#main"
         isDisposed: () => disposed,
         onAvailabilityChange: () => availability(),
         onRunCommand: (text) => runCommand(text, resources.signal),
+        onExecShellTurn: async (shellCommand) => {
+            const visitSignal = resources.signal;
+            the(feedback, { "message-status": "", "command-error": "" });
+            try {
+                const stmt = `plurnk.sh(${JSON.stringify({ command: shellCommand })})`;
+                const res = await action("op.exec", { text: stmt }, visitSignal);
+                if (visitSignal.aborted) return null;
+                const results = isRecord(res) && Array.isArray(res.results) ? res.results : [];
+                const first = isRecord(results[0]) ? results[0] : undefined;
+                if (typeof first?.status === "number" && first.status >= 400 && typeof first.exitCode !== "number") {
+                    const problem = isRecord(first.problem) ? first.problem : undefined;
+                    const formatted = problem ? formatProblemRecord(problem) : null;
+                    const errorText = formatted
+                        ? ([formatted.message, formatted.recovery].filter(Boolean).join(" ") || `Shell execution failed (${String(first.status)}).`)
+                        : `Shell execution failed (${String(first.status)}).`;
+                    the(feedback, { "message-status": "", "command-error": errorText });
+                    slate.sync();
+                    return null;
+                }
+                return formatShellTurnPromptCompat(shellCommand, /** @type {{ readonly status?: number, readonly exitCode?: number, readonly stdout?: string, readonly stderr?: string, readonly content?: string } | undefined} */ (first));
+            } catch (error) {
+                if (!visitSignal.aborted) {
+                    const { message, recovery } = await describeFailure(error);
+                    the(feedback, {
+                        "message-status": "",
+                        "command-error": [message, recovery].filter(Boolean).join(" "),
+                    });
+                    slate.sync();
+                }
+                return null;
+            }
+        },
         onToggleYolo: async () => {
             const visitSignal = resources.signal;
             try {

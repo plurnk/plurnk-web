@@ -257,6 +257,31 @@ export default async function verifySessionCommands({ t, withDaemon }) {
             await page.waitForFunction(() => /** @type {HTMLTextAreaElement} */ (document.querySelector("#session-message"))?.value === "");
             assert.equal(model.requests.length, 2);
             assert.match(sent.at(-1).params.prompt[0].text, /SKILL\.md[\s\S]*mcp:\/\/\/plurnk\/skills\.json[\s\S]*Focus: Lifecycle fixture: learn-focus\./u);
+
+            // Single `! <command>` runs passively via op.exec in #dialog-command-output without waking inference
+            await send("! printf 'passive-shell-only\\n'");
+            const outputDialog = page.locator("#dialog-command-output");
+            await outputDialog.waitFor({ state: "visible" });
+            assert.match((await outputDialog.textContent()) ?? "", /passive-shell-only/u);
+            await outputDialog.locator("button[data-dialog-close]").click();
+            await outputDialog.waitFor({ state: "hidden" });
+            assert.equal(model.requests.length, 2, "single ! shell escape must not wake model inference");
+
+            // Bare `!!` reports local usage error and preserves draft without inference
+            await field.fill("!!   ");
+            await page.getByRole("button", { name: "Send", exact: true }).click();
+            await page.locator('[aria-label="Message feedback"] [role="alert"]').waitFor({ state: "visible" });
+            assert.match((await page.locator('[aria-label="Message feedback"]').textContent()) ?? "", /Usage: !! <command>/u);
+            assert.equal(await field.inputValue(), "!!   ");
+            assert.equal(model.requests.length, 2);
+
+            // Double `!! <command>` runs op.exec and submits formatted command + output via session/prompt
+            await field.fill("!! printf 'Lifecycle fixture: shell-turn.\\n'");
+            await page.getByRole("button", { name: "Send", exact: true }).click();
+            await page.getByText("Completed shell-turn.", { exact: true }).waitFor();
+            await page.waitForFunction(() => /** @type {HTMLTextAreaElement} */ (document.querySelector("#session-message"))?.value === "");
+            assert.equal(model.requests.length, 3);
+            assert.match(sent.at(-1).params.prompt[0].text, /^\$ printf 'Lifecycle fixture: shell-turn\.\\n'\n```text\nLifecycle fixture: shell-turn\.\n```$/u);
             checkBrowser();
         }, { authenticated: true, env: reasoning }));
 

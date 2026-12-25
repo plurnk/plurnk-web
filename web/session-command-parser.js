@@ -15,6 +15,7 @@ const SHELL_TOKENIZED_COMMANDS = new Set([...FAMILY_COMMANDS, "actors", "config"
 export function isLocalExec(text, options) {
     const trimmed = text.trimStart();
     if (trimmed === ":" || /^:[ \t\r\n]/u.test(trimmed)) return false;
+    if (trimmed.startsWith("!!")) return false;
     return trimmed.startsWith("!") || extractDirectMcpExpressionCompat(text, options) !== null;
 }
 
@@ -113,10 +114,10 @@ export function expandPromptCommand(text, options) {
 }
 
 /**
- * {§web-session-input} Prepare composer prompt text (`: ` escape, `/learn`, `? ` forced review, `... ` follow-up, `@path` openPaths).
+ * {§web-session-input} Prepare composer prompt text (`: ` escape, `!! ` shell turn, `/learn`, `? ` forced review, `... ` follow-up, `@path` openPaths).
  * @param {string} rawText
  * @param {{ readonly projectRoot?: string | null }} [options]
- * @returns {{ readonly ok: true, readonly prompt: string, readonly forceReview: boolean, readonly openPaths: readonly string[] } | { readonly ok: false, readonly error: string }}
+ * @returns {{ readonly ok: true, readonly prompt: string, readonly shellCommand?: string, readonly forceReview: boolean, readonly openPaths: readonly string[] } | { readonly ok: false, readonly error: string }}
  */
 export function prepareComposerPrompt(rawText, options) {
     const trimmedStart = rawText.trimStart();
@@ -124,6 +125,11 @@ export function prepareComposerPrompt(rawText, options) {
         const prompt = trimmedStart.slice(1).replace(/^[ \t]/u, "");
         if (!prompt.trim()) return { ok: false, error: "Usage: : <message>" };
         return { ok: true, prompt, forceReview: false, openPaths: extractOpenPaths(prompt, options?.projectRoot) };
+    }
+    if (trimmedStart.startsWith("!!")) {
+        const shellCommand = trimmedStart.slice(2).trimStart().trimEnd();
+        if (!shellCommand) return { ok: false, error: "Usage: !! <command>" };
+        return { ok: true, prompt: rawText, shellCommand, forceReview: false, openPaths: [] };
     }
     const learn = resolvePromptCommand(rawText, options);
     if (learn !== null) {

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { unwrapAcpFailure } from "../web/acp-http.js";
+import { formatShellTurnPromptCompat } from "../web/client-kit-bridge.js";
 import describeFailure from "../web/failure.js";
 import problemFromResponse from "../web/problem-response.js";
 import {
@@ -20,6 +21,8 @@ import { resolveRewindCursorId } from "../web/session-commands.js";
 test("{§web-session-input} isLocalExec distinguishes local shell, plurnk/workspace MCP expressions, and mcp fences from prose and escaped prompts", () => {
     assert.equal(isLocalExec("!git status"), true);
     assert.equal(isLocalExec("  !echo hello"), true);
+    assert.equal(isLocalExec("!!git status"), false);
+    assert.equal(isLocalExec("  !! ! test -f missing"), false);
     assert.equal(isLocalExec('plurnk.read("README.md")'), true);
     assert.equal(isLocalExec('  await plurnk.note({ body: "ok" })'), true);
     assert.equal(isLocalExec('gitea.list_issues({ state: "open" })', { mcpServers: ["gitea", "funishments"] }), true);
@@ -118,6 +121,21 @@ test("{§web-session-input} prepareComposerPrompt handles literal escape, /learn
     assert.deepEqual(
         prepareComposerPrompt("... Check @SPEC.md next", { projectRoot: "/repo" }),
         { ok: true, prompt: "Check @SPEC.md next", forceReview: false, openPaths: ["SPEC.md"] },
+    );
+
+    assert.deepEqual(prepareComposerPrompt("!!"), { ok: false, error: "Usage: !! <command>" });
+    assert.deepEqual(prepareComposerPrompt("  !!   "), { ok: false, error: "Usage: !! <command>" });
+    assert.deepEqual(
+        prepareComposerPrompt("!! ! test -f missing", { projectRoot: "/repo" }),
+        { ok: true, prompt: "!! ! test -f missing", shellCommand: "! test -f missing", forceReview: false, openPaths: [] },
+    );
+    assert.deepEqual(
+        prepareComposerPrompt(": !! echo literal", { projectRoot: "/repo" }),
+        { ok: true, prompt: "!! echo literal", forceReview: false, openPaths: [] },
+    );
+    assert.equal(
+        formatShellTurnPromptCompat("pytest -q", { status: 200, exitCode: 1, stdout: "1 failed\n", stderr: "" }),
+        "$ pytest -q (exit 1)\n```text\n1 failed\n```",
     );
 
     const badLearn = prepareComposerPrompt("/learn --scope invalid");
