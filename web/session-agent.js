@@ -85,8 +85,12 @@ export default class SessionAgent {
     #connectTimeoutMs;
     /** @type {ReturnType<ReturnType<typeof client>["connect"]> | undefined} */
     #conn = undefined;
+    /** @type {ReturnType<typeof createHttpStream> | undefined} */
+    #stream = undefined;
     /** @type {AbortController | undefined} */
     #connController = undefined;
+    /** @type {(() => void) | undefined} */
+    #offVisitAbort = undefined;
     /** @type {Promise<void>} */
     #notificationChain = Promise.resolve();
     /** @type {SessionSubscriber} */
@@ -170,18 +174,25 @@ export default class SessionAgent {
     }
 
     close() {
+        this.#offVisitAbort?.();
+        this.#offVisitAbort = undefined;
         this.#updates.reset();
         this.#outcomes.reset();
         this.#inFlightRequest = undefined;
         this.#streamProblem = undefined;
-        this.#connController?.abort();
-        this.#connController = undefined;
         this.#connAuth = "";
+        const prevStream = this.#stream;
         const prev = this.#conn;
+        this.#stream = undefined;
         this.#conn = undefined;
+        if (prevStream) {
+            void prevStream.writable.abort().catch(() => {});
+        }
         if (prev) {
             prev.close();
         }
+        this.#connController?.abort();
+        this.#connController = undefined;
     }
 
     async #drainNotifications() {
@@ -313,7 +324,9 @@ export default class SessionAgent {
         });
 
         const conn = app.connect(stream);
+        this.#stream = stream;
         this.#conn = conn;
+        this.#offVisitAbort = on.target(visitSignal(), "abort", () => this.close(), { once: true });
         void conn.closed.then(() => {
             if (connController.signal.aborted) return;
             void this.#notificationChain.then(() => {
