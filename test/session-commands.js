@@ -281,7 +281,7 @@ export default async function verifySessionCommands({ t, withDaemon }) {
             await page.getByText("Completed shell-turn.", { exact: true }).waitFor();
             await page.waitForFunction(() => /** @type {HTMLTextAreaElement} */ (document.querySelector("#session-message"))?.value === "");
             assert.equal(model.requests.length, 3);
-            assert.match(sent.at(-1).params.prompt[0].text, /^\$ printf 'Lifecycle fixture: shell-turn\.\\n'\n```text\nLifecycle fixture: shell-turn\.\n```$/u);
+            assert.match(sent.at(-1).params.prompt[0].text, /^\$ printf 'Lifecycle fixture: shell-turn\.\\n' \(exit 0\)\n```\nLifecycle fixture: shell-turn\.\n```$/u);
             checkBrowser();
         }, { authenticated: true, env: reasoning }));
 

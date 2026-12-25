@@ -135,7 +135,7 @@ test("{§web-session-input} prepareComposerPrompt handles literal escape, /learn
     );
     assert.equal(
         formatShellTurnPromptCompat("pytest -q", { status: 200, exitCode: 1, stdout: "1 failed\n", stderr: "" }),
-        "$ pytest -q (exit 1)\n```text\n1 failed\n```",
+        "$ pytest -q (exit 1)\n```\n1 failed\n```",
     );
 
     const badLearn = prepareComposerPrompt("/learn --scope invalid");
