@@ -112,12 +112,12 @@ const SETTINGS_SECTION_PATTERN = /^[a-z0-9][a-z0-9-]{0,31}$/u;
 /** @typedef {"service" | "workspace" | "session"} SettingsScope */
 
 export const SERVICE_SCOPE_SECTIONS = Object.freeze(["service", "models", "personas", "skills", "mcp", "env", "help"]);
-export const WORKSPACE_SCOPE_SECTIONS = Object.freeze(["workspaces", "models", "personas", "skills", "mcp", "env", "schedule", "members"]);
+export const WORKSPACE_SCOPE_SECTIONS = Object.freeze(["workspaces", "actors", "models", "personas", "skills", "mcp", "env", "schedule", "members"]);
 export const SESSION_SCOPE_SECTIONS = Object.freeze(["sessions", "models", "personas", "env"]);
 const SERVICE_SCOPE_SECTION_SET = new Set(SERVICE_SCOPE_SECTIONS);
 const WORKSPACE_SCOPE_SECTION_SET = new Set(WORKSPACE_SCOPE_SECTIONS);
 const SESSION_SCOPE_SECTION_SET = new Set(SESSION_SCOPE_SECTIONS);
-const WORKSPACE_ONLY_SECTION_SET = new Set(["workspaces", "schedule", "members"]);
+const WORKSPACE_ONLY_SECTION_SET = new Set(["workspaces", "actors", "schedule", "members"]);
 const THREE_SCOPE_SECTION_SET = new Set(["models", "personas", "env"]);
 const TWO_SCOPE_SECTION_SET = new Set(["mcp", "skills"]);
 

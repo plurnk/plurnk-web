@@ -200,6 +200,11 @@ export default async function verifyCommands(t) {
                             members: ["src/**"],
                             env: ["API_TOKEN"],
                         },
+                        mcpServers: ["gitea"],
+                        mcpToolsByServer: {
+                            gitea: ["list_issues", "create_issue"],
+                        },
+                        actorIds: ["maya"],
                     };
                     const suggest = (draft, availableCommands = [], extra = {}) =>
                         page.evaluate(({ draft, sources }) => window.computeCommandSuggestions(draft, sources), {
@@ -243,6 +248,19 @@ export default async function verifyCommands(t) {
                     assert.deepEqual((await suggest("/learn ")).items, ["--scope"]);
                     assert.deepEqual((await suggest("/learn --scope ")).items, ["project", "plurnk"]);
                     assert.deepEqual((await suggest("/learn --scope ", [], { projectRoot: null })).items, ["plurnk"], "folderless workspace omits project scope");
+                    assert.ok((await suggest("plurnk.")).items.includes("plurnk.schedule"), "plurnk. surfaces all built-in VM and subsystem tools");
+                    assert.ok((await suggest("plurnk.")).items.includes("plurnk.mcp"));
+                    assert.deepEqual((await suggest("gitea.li")).items, ["gitea.list_issues"]);
+                    assert.equal(await accept("gitea.li", "gitea.list_issues"), "gitea.list_issues");
+                    assert.ok((await suggest("await ")).items.includes("await gitea."));
+                    assert.deepEqual((await suggest("/actors ")).items, ["list", "set", "remove", "policy"]);
+                    assert.deepEqual((await suggest("/actors policy ")).items, ["open", "closed", "default"]);
+                    assert.deepEqual((await suggest("/actors remove ")).items, ["maya"]);
+                    assert.deepEqual((await suggest("/config --scope ")).items, ["session", "workspace", "service"]);
+                    assert.ok((await suggest("/read ")).items.includes("ops://"));
+                    assert.ok((await suggest("/find ")).items.includes("mcp:///"));
+                    assert.deepEqual((await suggest("/mcp add remote --auth ")).items, ["none", "bearer", "api-key", "oauth", "wag", "client-credentials"]);
+                    assert.deepEqual((await suggest("/personas add bot --visibility ")).items, ["workspace", "actor"]);
 
                     // {§web-session-commands} {§web-workspace-settings} Inspection and list commands route directly to unified /settings/ tabs.
                     const feedback = page.locator('[aria-label="Message feedback"]');
@@ -275,6 +293,11 @@ export default async function verifyCommands(t) {
                         ["/env list", "/settings/env?workspace=conversation&session=session1"],
                         ["/env --scope workspace list", "/settings/env?workspace=conversation"],
                         ["/env --scope service list", "/settings/env"],
+                        ["/actors", "/settings/actors?workspace=conversation"],
+                        ["/actors list", "/settings/actors?workspace=conversation"],
+                        ["/config", "/settings/env?workspace=conversation"],
+                        ["/config --scope service list", "/settings/env"],
+                        ["/config --scope session list", "/settings/env?workspace=conversation&session=session1"],
                     ]) {
                         await page.evaluate(() => { window.lastNavigated = null; });
                         assert.equal(await command(cmd), true, cmd);
@@ -308,6 +331,73 @@ export default async function verifyCommands(t) {
                     assert.equal(requests.at(-1).params.kind, "op.exec");
                     await outputDialog.waitFor({ state: "visible" });
                     assert.equal(await outputDialog.locator('[data-text="command-literal"]').textContent(), "note-ok");
+                    await outputDialog.press("Escape");
+                    await outputDialog.waitFor({ state: "hidden" });
+
+                    await page.evaluate(() => { window.mcpServers = ["gitea"]; });
+                    result = { results: [{ status: 200, content: "issues-ok" }] };
+                    assert.equal(await command('gitea.list_issues({ state: "open" })'), true);
+                    assert.equal(requests.at(-1).params.kind, "op.exec");
+                    assert.equal(requests.at(-1).params.params.text, 'gitea.list_issues({ state: "open" })');
+                    await outputDialog.waitFor({ state: "visible" });
+                    assert.equal(await outputDialog.locator('[data-text="command-literal"]').textContent(), "issues-ok");
+                    await outputDialog.press("Escape");
+                    await outputDialog.waitFor({ state: "hidden" });
+
+                    result = { results: [{ status: 200, content: "fence-ok" }] };
+                    assert.equal(await command("```mcp\nplurnk.read({ path: \"ops://\" })\n```"), true);
+                    assert.equal(requests.at(-1).params.kind, "op.exec");
+                    assert.equal(requests.at(-1).params.params.text, 'plurnk.read({ path: "ops://" })');
+                    await outputDialog.waitFor({ state: "visible" });
+                    assert.equal(await outputDialog.locator('[data-text="command-title"]').textContent(), "```mcp");
+                    assert.equal(await outputDialog.locator('[data-text="command-literal"]').textContent(), "fence-ok");
+                    await outputDialog.press("Escape");
+                    await outputDialog.waitFor({ state: "hidden" });
+
+                    assert.equal(await command("```mcp\n   \n```"), false);
+                    assert.match(await errorText.textContent() ?? "", /Usage: ```mcp/u);
+
+                    result = { actor: { id: "maya", userName: "maya", displayName: "Maya Lin", active: true, roles: [{ value: "parent" }] } };
+                    assert.equal(await command('/actors set maya --handle maya --name "Maya Lin" --role parent'), true);
+                    assert.equal(requests.at(-1).params.kind, "workspace.actors.set");
+                    assert.deepEqual(requests.at(-1).params.params, {
+                        actor: {
+                            id: "maya",
+                            userName: "maya",
+                            displayName: "Maya Lin",
+                            roles: [{ value: "parent" }],
+                        },
+                        merge: true,
+                    });
+                    assert.match(await statusText.textContent() ?? "", /maya[\s\S]*@maya[\s\S]*Maya Lin/u);
+
+                    result = { entry: { key: "PLURNK_ACTORS_POLICY", value: "closed", secret: false } };
+                    assert.equal(await command("/actors policy closed"), true);
+                    assert.equal(requests.at(-1).params.kind, "workspace.config.set");
+                    assert.deepEqual(requests.at(-1).params.params, { key: "PLURNK_ACTORS_POLICY", value: "closed" });
+                    assert.equal(await statusText.textContent(), "policy: closed");
+
+                    result = { entry: { key: "PLURNK_MODEL", value: "fast", secret: false } };
+                    assert.equal(await command("/config --scope service set PLURNK_MODEL fast"), true);
+                    assert.equal(requests.at(-1).params.kind, "service.config.set");
+                    assert.deepEqual(requests.at(-1).params.params, { key: "PLURNK_MODEL", value: "fast" });
+                    assert.equal(await statusText.textContent(), "PLURNK_MODEL = fast  (service)");
+
+                    result = { entry: { channels: { body: { content: "ops-body-ok" } } } };
+                    assert.equal(await command("/read ops://"), true);
+                    assert.equal(requests.at(-1).params.kind, "entry.read");
+                    assert.deepEqual(requests.at(-1).params.params, { target: "ops://" });
+                    await outputDialog.waitFor({ state: "visible" });
+                    assert.equal(await outputDialog.locator('[data-text="command-literal"]').textContent(), "ops-body-ok");
+                    await outputDialog.press("Escape");
+                    await outputDialog.waitFor({ state: "hidden" });
+
+                    result = { items: [{ uri: "mcp:///plurnk/read.json", channels: ["body"] }] };
+                    assert.equal(await command("/find mcp:/// read"), true);
+                    assert.equal(requests.at(-1).params.kind, "entry.find");
+                    assert.deepEqual(requests.at(-1).params.params, { path: "mcp:///", pattern: "read" });
+                    await outputDialog.waitFor({ state: "visible" });
+                    assert.match(await outputDialog.locator('[data-text="command-literal"]').textContent() ?? "", /mcp:\/\/\/plurnk\/read\.json/u);
                     await outputDialog.press("Escape");
                     await outputDialog.waitFor({ state: "hidden" });
 

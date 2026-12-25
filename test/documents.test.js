@@ -120,7 +120,7 @@ test("{§web-workspace-settings} {§web-workspace-files} {§web-workspace-creati
     const wsSubnavMatch = /<ul data-service-subnav>([\s\S]*?)<\/ul>/u.exec(wsHtml);
     assert.ok(wsSubnavMatch, "workspace tab strip rendered");
     const wsSubtabs = [...wsSubnavMatch[1].matchAll(/data-settings-section="([^"]+)"/gu)].map((m) => m[1]);
-    assert.deepEqual(wsSubtabs, ["workspaces", "models", "personas", "skills", "mcp", "env", "schedule", "members"]);
+    assert.deepEqual(wsSubtabs, ["workspaces", "actors", "models", "personas", "skills", "mcp", "env", "schedule", "members"]);
     assert.match(wsSubnavMatch[1], /data-settings-section="workspaces" aria-current="page" title="Workspace"/u);
     assert.match(wsSubnavMatch[1], /data-settings-section="models" title="Models"/u);
     assert.match(wsSubnavMatch[1], /data-settings-section="members" title="File rules"><span data-tab-label data-i18n="ws-settings-tab-file-rules">File rules<\/span>/u);
@@ -228,6 +228,8 @@ test("{§web-page-shell} {§web-build} {§web-document} error shell escapes untr
         "storage-indicator-item",
         "workspace-card",
         "workspace-tab-item",
+        "settings-panel-actors",
+        "workspace-actor-row",
         "settings-panel-models",
         "workspace-settings-schedule",
         "session-controls",

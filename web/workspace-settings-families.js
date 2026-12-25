@@ -583,6 +583,17 @@ export function mountFamilyAndEnvSections(article, {
             if (modelInput instanceof HTMLInputElement) modelInput.value = model;
             personaEffortSync.sync(model, effort);
             if (effortSelect instanceof HTMLSelectElement) effortSelect.value = effort;
+            const visibilitySelect = $(form, 'select[name="visibility"]');
+            const scopesInput = $(form, 'input[name="scopes"]');
+            const visibility = typeof def.visibility === "string" ? def.visibility
+                : typeof detail.visibility === "string" ? detail.visibility : "";
+            const rawScopes = Array.isArray(def.scopes) ? def.scopes
+                : Array.isArray(detail.scopes) ? detail.scopes : null;
+            const formattedScopes = rawScopes !== null
+                ? (rawScopes.length === 0 ? "[]" : rawScopes.filter((s) => typeof s === "string").join(", "))
+                : "";
+            if (visibilitySelect instanceof HTMLSelectElement) visibilitySelect.value = visibility;
+            if (scopesInput instanceof HTMLInputElement) scopesInput.value = formattedScopes;
             const schemaInput = $(form, 'textarea[name="outputSchema"]');
             const schemaDisclosure = $(form, "details[data-persona-output-schema-disclosure]");
             const rawSchema = isRecord(def.outputSchema)
@@ -811,6 +822,8 @@ export function mountFamilyAndEnvSections(article, {
     on(article, "reset", "[data-personas-save-form]", (_event, form) => {
         if (!(form instanceof HTMLFormElement)) return;
         form.dataset.personaMode = "inline";
+        const visibilitySelect = $(form, 'select[name="visibility"]');
+        if (visibilitySelect instanceof HTMLSelectElement) visibilitySelect.value = "";
         const schemaDisclosure = $(form, "details[data-persona-output-schema-disclosure]");
         if (schemaDisclosure instanceof HTMLDetailsElement) schemaDisclosure.open = false;
     });

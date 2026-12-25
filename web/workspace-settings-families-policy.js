@@ -1,4 +1,5 @@
 import { $, $$ } from "on_the_money";
+import { SESSION_VISIBILITIES, parsePersonaScopesCompat } from "./client-kit-bridge.js";
 import { isRecord } from "./session-translator.js";
 import { MCP_SAVE_SPEC } from "./settings-mcp.js";
 
@@ -87,12 +88,24 @@ export function formatFamilyDetails(family, item) {
         return [effect, matched, ignored, provSource].filter((part) => part.length > 0).join(" · ");
     }
     if (def) {
+        const detail = isRecord(item.detail) ? item.detail : null;
         const desc = typeof def.description === "string" ? def.description
             : typeof def.source === "string" ? def.source : provSource;
-        const hasOutputSchema = isRecord(def.outputSchema) || (isRecord(item.detail) && isRecord(item.detail.outputSchema));
+        const hasOutputSchema = isRecord(def.outputSchema) || (detail !== null && isRecord(detail.outputSchema));
+        const visibility = typeof def.visibility === "string" ? def.visibility
+            : typeof detail?.visibility === "string" ? detail.visibility : "";
+        const rawScopes = Array.isArray(def.scopes) ? def.scopes
+            : Array.isArray(detail?.scopes) ? detail.scopes : null;
+        const scopesTag = rawScopes !== null
+            ? (rawScopes.length === 0
+                ? "scopes: []"
+                : `scopes: ${rawScopes.filter((s) => typeof s === "string").join(", ")}`)
+            : "";
         const defaults = [
             typeof def.model === "string" ? def.model : "",
             typeof def.effort === "string" ? def.effort : "",
+            visibility ? `visibility: ${visibility}` : "",
+            scopesTag,
             hasOutputSchema ? "#json" : "",
         ].filter((part) => part.length > 0).join(", ");
         return defaults ? `${desc} [${defaults}]` : desc;
@@ -149,6 +162,17 @@ export function formatFamilyDetailsFull(family, item) {
         const extra = [];
         if (def && typeof def.source === "string" && def.source.trim()) {
             extra.push(`source: ${def.source.trim()}`);
+        }
+        const visibility = typeof def?.visibility === "string" ? def.visibility
+            : typeof detail?.visibility === "string" ? detail.visibility : "";
+        if (visibility) {
+            extra.push(`visibility: ${visibility}`);
+        }
+        const rawScopes = Array.isArray(def?.scopes) ? def.scopes
+            : Array.isArray(detail?.scopes) ? detail.scopes : null;
+        if (rawScopes !== null) {
+            const scopeTokens = rawScopes.filter((s) => typeof s === "string");
+            extra.push(scopeTokens.length === 0 ? "scopes: [] (zero-I/O)" : `scopes: ${scopeTokens.join(", ")}`);
         }
         if (detail && typeof detail.description === "string" && detail.description.trim() && detail.description.trim() !== summary) {
             extra.push(detail.description.trim());
@@ -219,6 +243,32 @@ export function parsePersonaOutputSchema(raw) {
 }
 
 /**
+ * Parse optional Persona session visibility (`""` -> omitted; `"workspace"` or `"actor"`).
+ * @param {string} raw
+ * @returns {import("@plurnk/plurnk-contracts").SessionVisibility | undefined}
+ */
+export function parsePersonaVisibility(raw) {
+    const trimmed = raw.trim();
+    if (!trimmed) return undefined;
+    if (/** @type {readonly string[]} */ (SESSION_VISIBILITIES).includes(trimmed)) {
+        return /** @type {import("@plurnk/plurnk-contracts").SessionVisibility} */ (trimmed);
+    }
+    throw new Error("Persona session visibility must be 'workspace' or 'actor'.");
+}
+
+/**
+ * Parse optional Persona capability ceiling input (`""` -> omitted; `"[]"` -> `[]` zero-I/O; comma-separated or JSON array -> normalized scopes).
+ * @param {string} raw
+ * @returns {readonly string[] | undefined}
+ */
+export function parsePersonaScopes(raw) {
+    const trimmed = raw.trim();
+    if (!trimmed) return undefined;
+    const parsed = parsePersonaScopesCompat(trimmed, "add");
+    return parsed === "none" ? undefined : parsed;
+}
+
+/**
  * {§web-workspace-settings} Table-driven Functionality save contracts across workspace families.
  * @type {readonly {
  *   readonly family: WorkspaceFamily,
@@ -265,6 +315,8 @@ export const FAMILY_SAVE_SPECS = [
             const alias = String(data.get("alias") ?? "").trim();
             const model = String(data.get("model") ?? "").trim();
             const effort = String(data.get("effort") ?? "").trim();
+            const visibility = parsePersonaVisibility(String(data.get("visibility") ?? ""));
+            const scopes = parsePersonaScopes(String(data.get("scopes") ?? ""));
             const outputSchema = parsePersonaOutputSchema(String(data.get("outputSchema") ?? ""));
             if (!alias) throw new Error("Enter a persona name.");
             if (mode === "source") {
@@ -277,6 +329,8 @@ export const FAMILY_SAVE_SPECS = [
                         source,
                         ...(model ? { model } : {}),
                         ...(effort ? { effort } : {}),
+                        ...(visibility !== undefined ? { visibility } : {}),
+                        ...(scopes !== undefined ? { scopes } : {}),
                         ...(outputSchema !== undefined ? { outputSchema } : {}),
                     },
                 };
@@ -294,6 +348,8 @@ export const FAMILY_SAVE_SPECS = [
                     body,
                     ...(model ? { model } : {}),
                     ...(effort ? { effort } : {}),
+                    ...(visibility !== undefined ? { visibility } : {}),
+                    ...(scopes !== undefined ? { scopes } : {}),
                     ...(outputSchema !== undefined ? { outputSchema } : {}),
                 },
             };
@@ -304,6 +360,8 @@ export const FAMILY_SAVE_SPECS = [
             }
             const effortField = $(form, 'select[name="effort"]');
             if (effortField instanceof HTMLSelectElement) effortField.value = "";
+            const visibilityField = $(form, 'select[name="visibility"]');
+            if (visibilityField instanceof HTMLSelectElement) visibilityField.value = "";
             const schemaDetails = $(form, "details[data-persona-output-schema-disclosure]");
             if (schemaDetails instanceof HTMLDetailsElement) schemaDetails.open = false;
         },

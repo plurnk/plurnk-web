@@ -1,6 +1,7 @@
 import { $, on, the } from "on_the_money";
 import { parseDirectory } from "../src/directory-addresses.js";
 import accessHeaders from "./access-headers.js";
+import { extractEnabledMcpCatalog } from "./client-kit-bridge.js";
 import { acpUrl } from "./endpoints.js";
 import describeFailure, { formatProblemRecord } from "./failure.js";
 import managementAction from "./management-action.js";
@@ -164,6 +165,7 @@ export default function observeSession(element, { main: suppliedMain = $("#main"
             sessionName: element.dataset.sessionName || "session1",
         }),
         getCursors: () => (isRecord(agent.state.cursors) ? agent.state.cursors : undefined),
+        getMcpServers: () => extractEnabledMcpCatalog(Reflect.get(Object(agent.state.plurnk), "configOptions")).mcpServers,
         getPendingGates: () => agent.pendingGates,
         resolveGate: async (resolution) => {
             if (the(element, "connection") !== "interrupted" || cancellation) {

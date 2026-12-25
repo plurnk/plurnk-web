@@ -1,14 +1,23 @@
 import {
     FAMILY_SUBCOMMANDS_BY_FAMILY,
-    INTERACTIVE_COMMANDS,
     SCHEDULE_ADD_FLAGS,
 } from "@plurnk/plurnk-client-kit";
+import {
+    ACTORS_SET_FLAG_NAMES,
+    BUILTIN_VM_TOOLS,
+    INTERACTIVE_COMMANDS_COMPAT,
+    MCP_HTTP_AUTH_MODES,
+    MCP_MUTATE_FLAG_NAMES,
+    PERSONAS_MUTATE_FLAG_NAMES,
+    SESSION_VISIBILITIES,
+    WORKSPACE_URI_SCHEMES,
+} from "./client-kit-bridge.js";
 
 /** @returns {"⌘" | "Ctrl"} */
 export const primaryModifierLabel = () =>
     /\b(?:Macintosh|Mac OS|iPhone|iPad|iPod)\b/iu.test(navigator.userAgent) ? "⌘" : "Ctrl";
 
-const CONTRACTS_HAS_REWIND = INTERACTIVE_COMMANDS.some((spec) => spec.name === "rewind");
+const CONTRACTS_HAS_REWIND = INTERACTIVE_COMMANDS_COMPAT.some((spec) => spec.name === "rewind");
 /** @type {import("@plurnk/plurnk-client-kit").InteractiveCommandSpec} */
 const REWIND_COMMAND_SPEC = Object.freeze({
     name: "rewind",
@@ -18,7 +27,7 @@ const REWIND_COMMAND_SPEC = Object.freeze({
 
 /** {§web-session-commands} Authoritative interactive slash-command vocabulary projected from `@plurnk/plurnk-contracts`. */
 export const WEB_INTERACTIVE_COMMANDS = Object.freeze(
-    INTERACTIVE_COMMANDS
+    INTERACTIVE_COMMANDS_COMPAT
         .filter((spec) => spec.clientOnly !== "term")
         .map((spec) => (!CONTRACTS_HAS_REWIND && spec.name === "rollback" ? REWIND_COMMAND_SPEC : spec)),
 );
@@ -59,6 +68,13 @@ const FAMILY_DISCOVER_FLAGS = Object.freeze({
     schedule: ["--rule", "--cursor", "--limit"],
 });
 const MODELS_FLAGS = Object.freeze(["--provider", "--all", "--offset", "--limit"]);
+const ACTORS_SUBCOMMANDS_LIST = Object.freeze(["list", "set", "remove", "policy"]);
+const ACTORS_POLICY_CHOICES = Object.freeze(["open", "closed", "default"]);
+const ACTORS_VALUE_FLAGS = new Set(["--handle", "--name", "--email", "--photo", "--role", "--tz", "--locale", "--title", "--json"]);
+const CONFIG_SUBCOMMANDS_LIST = Object.freeze(["list", "get", "set", "unset", "--scope", "--secret", "--all"]);
+const ENTRY_READ_FLAGS = Object.freeze(["--channel", "--offset"]);
+const ENTRY_READ_CHANNELS = Object.freeze(["body", "stdout", "stderr", "json"]);
+const ENTRY_FIND_FLAGS = Object.freeze(["--pattern", "--limit"]);
 
 const FAMILY_ALIAS_SUBS = new Set(["show", "inspect", "replace", "enable", "disable", "remove", "oauth", "run", "done", "reopen", "unset"]);
 
@@ -80,6 +96,9 @@ const FAMILY_ALIAS_SUBS = new Set(["show", "inspect", "replace", "enable", "disa
  *   readonly cursors?: readonly string[],
  *   readonly gateIds?: readonly string[],
  *   readonly familyAliases?: Partial<Record<"mcp" | "skills" | "schedule" | "personas" | "members" | "env", readonly string[]>>,
+ *   readonly mcpServers?: readonly string[],
+ *   readonly mcpToolsByServer?: Readonly<Record<string, readonly string[]>>,
+ *   readonly actorIds?: readonly string[],
  *   readonly projectRoot?: string | null,
  * }} SuggestionSources
  */
@@ -232,6 +251,80 @@ function resolveArgumentStage(cmd, completedArgs, sources) {
     if (cmd === "models") {
         return { candidates: MODELS_FLAGS, advances: true };
     }
+    if (cmd === "actors") {
+        if (completedArgs.length === 0) {
+            return { candidates: ACTORS_SUBCOMMANDS_LIST, advances: true };
+        }
+        const sub = completedArgs[0] ?? "";
+        const prevTok = completedArgs.at(-1) ?? "";
+        if (sub === "list") {
+            return completedArgs.length === 1 ? { candidates: ["--all"], advances: false } : { candidates: [], advances: false };
+        }
+        if (sub === "policy") {
+            return completedArgs.length === 1 ? { candidates: ACTORS_POLICY_CHOICES, advances: false } : { candidates: [], advances: false };
+        }
+        if (sub === "remove") {
+            return completedArgs.length === 1 ? { candidates: sources.actorIds ?? [], advances: false } : { candidates: [], advances: false };
+        }
+        if (sub === "set") {
+            if (completedArgs.length === 1) {
+                return { candidates: sources.actorIds ?? [], advances: true };
+            }
+            if (ACTORS_VALUE_FLAGS.has(prevTok)) {
+                return { candidates: [], advances: true };
+            }
+            return { candidates: ACTORS_SET_FLAG_NAMES, advances: true };
+        }
+        return { candidates: [], advances: false };
+    }
+    if (cmd === "config") {
+        const envVars = sources.familyAliases?.env ?? [];
+        const hasScope = completedArgs[0] === "--scope";
+        if (hasScope && completedArgs.length === 1) {
+            return { candidates: ["session", "workspace", "service"], advances: true };
+        }
+        const effective = hasScope ? completedArgs.slice(2) : completedArgs;
+        if (effective.length === 0) {
+            return {
+                candidates: hasScope ? CONFIG_SUBCOMMANDS_LIST.filter((item) => item !== "--scope") : CONFIG_SUBCOMMANDS_LIST,
+                advances: true,
+            };
+        }
+        const sub = effective[0] ?? "";
+        const prevTok = effective.at(-1) ?? "";
+        if (prevTok === "--scope") {
+            return { candidates: ["session", "workspace", "service"], advances: true };
+        }
+        if ((sub === "get" || sub === "unset") && effective.length === 1) {
+            return { candidates: envVars, advances: false };
+        }
+        if (sub === "set") {
+            if (effective.length === 1) {
+                return { candidates: ["--secret", ...envVars], advances: true };
+            }
+            if (effective.length === 2 && effective[1] === "--secret") {
+                return { candidates: envVars, advances: true };
+            }
+        }
+        return { candidates: [], advances: false };
+    }
+    if (cmd === "read") {
+        if (completedArgs.length === 0) {
+            return { candidates: WORKSPACE_URI_SCHEMES, advances: false };
+        }
+        const prevTok = completedArgs.at(-1) ?? "";
+        if (prevTok === "--channel") return { candidates: ENTRY_READ_CHANNELS, advances: true };
+        if (prevTok === "--offset") return { candidates: [], advances: true };
+        return { candidates: ENTRY_READ_FLAGS, advances: true };
+    }
+    if (cmd === "find") {
+        if (completedArgs.length === 0) {
+            return { candidates: WORKSPACE_URI_SCHEMES, advances: false };
+        }
+        const prevTok = completedArgs.at(-1) ?? "";
+        if (prevTok === "--pattern" || prevTok === "--limit") return { candidates: [], advances: true };
+        return { candidates: ENTRY_FIND_FLAGS, advances: true };
+    }
     if (cmd === "env") {
         const envVars = sources.familyAliases?.env ?? [];
         const hasScope = completedArgs[0] === "--scope";
@@ -280,8 +373,26 @@ function resolveArgumentStage(cmd, completedArgs, sources) {
             const aliases = sources.familyAliases?.[cmd] ?? [];
             return { candidates: aliases, advances: sub === "oauth" || sub === "replace" };
         }
+        if (cmd === "mcp" && sub === "secrets") {
+            if (completedArgs.length === 1) {
+                return { candidates: ["list", "set", "unset"], advances: true };
+            }
+            if (completedArgs.length === 2) {
+                return { candidates: sources.familyAliases?.mcp ?? [], advances: completedArgs[1] !== "list" };
+            }
+            return { candidates: [], advances: false };
+        }
         if (cmd === "mcp" && completedArgs.length === 2 && sub === "oauth") {
             return { candidates: ["begin", "complete"], advances: false };
+        }
+        if (cmd === "mcp" && (sub === "add" || sub === "replace") && completedArgs.length >= 2) {
+            if (prevTok === "--auth") return { candidates: MCP_HTTP_AUTH_MODES, advances: true };
+            return { candidates: MCP_MUTATE_FLAG_NAMES, advances: true };
+        }
+        if (cmd === "personas" && (sub === "add" || sub === "replace") && completedArgs.length >= 2) {
+            if (prevTok === "--visibility") return { candidates: SESSION_VISIBILITIES, advances: true };
+            if (prevTok === "--effort") return { candidates: sources.efforts ?? [], advances: true };
+            return { candidates: PERSONAS_MUTATE_FLAG_NAMES, advances: true };
         }
         if (cmd === "schedule" && (sub === "add" || sub === "replace") && completedArgs.length >= 2) {
             return { candidates: SCHEDULE_ADD_FLAG_NAMES, advances: true };
@@ -321,7 +432,8 @@ export function computeCommandSuggestions(rawInput, sources = {}, options = {}) 
     }
 
     const trimmedStart = rawInput.trimStart();
-    if (!trimmedStart.startsWith(": ") && !rawInput.includes("\n")) {
+    const isLiteralEscaped = trimmedStart === ":" || /^:[ \t\r\n]/u.test(trimmedStart);
+    if (!isLiteralEscaped && !rawInput.includes("\n")) {
         const argMatch = /^\/([a-z0-9_-]+)\s+([\s\S]*)$/iu.exec(trimmedStart);
         if (argMatch) {
             const cmd = (argMatch[1] ?? "").toLowerCase();
@@ -340,6 +452,38 @@ export function computeCommandSuggestions(rawInput, sources = {}, options = {}) 
                     ...(details ? { details } : {}),
                     ...(menu ? { menu: true } : {}),
                 };
+            }
+        }
+
+        const awaitServerMatch = /^(await\s+)([a-z0-9_-]*)$/iu.exec(trimmedStart);
+        if (awaitServerMatch) {
+            const lead = awaitServerMatch[1] ?? "await ";
+            const typed = awaitServerMatch[2] ?? "";
+            const enabledAliases = [
+                ...(sources.mcpServers ?? []),
+                ...Object.keys(sources.mcpToolsByServer ?? {}),
+                ...(sources.familyAliases?.mcp ?? []),
+            ].filter((s) => typeof s === "string" && s.length > 0 && s !== "plurnk");
+            const servers = ["plurnk", ...new Set(enabledAliases)];
+            const items = filterCandidates(servers.map((s) => `${lead}${s}.`), `${lead}${typed}`, true);
+            if (items.length > 0) {
+                return { kind: "command", items, advances: false };
+            }
+        }
+
+        const exprMatch = /^((?:await\s+)?([a-z][a-z0-9_-]*)\.)([A-Za-z0-9_$-]*)$/u.exec(trimmedStart);
+        if (exprMatch) {
+            const callPrefix = exprMatch[1] ?? "";
+            const serverAlias = exprMatch[2] ?? "";
+            const typedTool = exprMatch[3] ?? "";
+            const tools = serverAlias === "plurnk"
+                ? BUILTIN_VM_TOOLS
+                : (sources.mcpToolsByServer?.[serverAlias] ?? []);
+            if (tools.length > 0) {
+                const items = filterCandidates(tools.map((tool) => `${callPrefix}${tool}`), `${callPrefix}${typedTool}`, true);
+                if (items.length > 0) {
+                    return { kind: "command", items, advances: false };
+                }
             }
         }
     }
@@ -379,7 +523,8 @@ export function acceptCommandSuggestion(rawInput, suggestion, sources = {}) {
         return ZERO_ARG_COMMANDS.has(text) ? text : `${text} `;
     }
     const trimmedStart = rawInput.trimStart();
-    if (!trimmedStart.startsWith(": ") && !rawInput.includes("\n")) {
+    const isLiteralEscaped = trimmedStart === ":" || /^:[ \t\r\n]/u.test(trimmedStart);
+    if (!isLiteralEscaped && !rawInput.includes("\n")) {
         const argMatch = /^\/([a-z0-9_-]+)\s+([\s\S]*)$/iu.exec(trimmedStart);
         if (argMatch) {
             const cmd = (argMatch[1] ?? "").toLowerCase();
@@ -388,14 +533,19 @@ export function acceptCommandSuggestion(rawInput, suggestion, sources = {}) {
             const parts = restRaw.trim() ? restRaw.trim().split(/\s+/u) : [];
             const completedArgs = endsWithSpace ? parts : parts.slice(0, -1);
             const { advances } = resolveArgumentStage(cmd, completedArgs, sources);
-            const nextSubAdvances = (cmd === "mcp" || cmd === "skills" || cmd === "schedule" || cmd === "personas" || cmd === "members" || cmd === "env")
+            const nextSubAdvances = (cmd === "mcp" || cmd === "skills" || cmd === "schedule" || cmd === "personas" || cmd === "members" || cmd === "env" || cmd === "actors" || cmd === "config")
                 && completedArgs.length === 0
-                ? text !== "list"
-                : cmd === "model" && completedArgs.length === 0 && sources.effortsByModel && Object.hasOwn(sources.effortsByModel, text)
-                    ? (sources.effortsByModel[text]?.length ?? 0) > 0
-                    : advances;
+                ? text !== "list" && text !== "--all"
+                : (cmd === "actors" && completedArgs[0] === "set" && (text === "--active" || text === "--inactive" || text === "--replace"))
+                    ? true
+                    : cmd === "model" && completedArgs.length === 0 && sources.effortsByModel && Object.hasOwn(sources.effortsByModel, text)
+                        ? (sources.effortsByModel[text]?.length ?? 0) > 0
+                        : advances;
             const prefixTokens = [`/${argMatch[1]}`, ...completedArgs, text].join(" ");
             return nextSubAdvances ? `${prefixTokens} ` : prefixTokens;
+        }
+        if (/^(?:await\s+[a-z0-9_-]*|(?:await\s+)?[a-z][a-z0-9_-]*\.[A-Za-z0-9_$-]*)$/iu.test(trimmedStart)) {
+            return text;
         }
     }
     return text;

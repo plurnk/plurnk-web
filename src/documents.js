@@ -47,6 +47,7 @@ export const TEMPLATE_BANK_ORDER = Object.freeze([
 export const BUILTIN_SECTION_META = Object.freeze({
     service: { label: "Service", glyph: "🐹", i18n: "ws-settings-tab-service" },
     workspaces: { label: "Workspace", glyph: "🗂️", i18n: "ws-settings-tab-workspace" },
+    actors: { label: "Actors", glyph: "👥", i18n: "ws-settings-tab-actors" },
     sessions: { label: "Session", glyph: "💬", i18n: "ws-settings-tab-session" },
     models: { label: "Models", glyph: "🎲", i18n: "ws-settings-tab-models" },
     mcp: { label: "MCP", glyph: "🔌", i18n: "ws-settings-tab-mcp" },

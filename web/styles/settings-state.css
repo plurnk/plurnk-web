@@ -167,6 +167,7 @@
     #workspace-settings [data-provider-id-tag],
     #workspace-settings [data-family-origin-pill],
     #workspace-settings [data-alias-origin-pill],
+    #workspace-settings [data-actor-handle-pill],
     #workspace-settings [data-alias-effort-meta] {
         color: var(--otm-muted-color);
         font-size: 0.8rem;
@@ -591,8 +592,8 @@
     }
 
     :is(#workspace-settings, #workspace-files) [data-field] :is(input, select),
-    #workspace-settings :is([data-models-apply], [data-personas-apply], [data-session-mode-apply]),
-    #workspace-settings :is([data-models-defaults-actions], [data-personas-default-actions]) > button {
+    #workspace-settings :is([data-models-apply], [data-personas-apply], [data-actors-policy-apply], [data-session-mode-apply]),
+    #workspace-settings :is([data-models-defaults-actions], [data-personas-default-actions], [data-actors-policy-actions]) > button {
         block-size: calc(1rem * var(--otm-line-height) + var(--otm-form-element-spacing-block) * 2 + var(--otm-border-width) * 2);
     }
 
@@ -609,11 +610,11 @@
         gap: calc(var(--otm-spacing) * 0.65) var(--otm-spacing);
     }
 
-    #workspace-settings :is([data-models-apply], [data-personas-apply]) {
+    #workspace-settings :is([data-models-apply], [data-personas-apply], [data-actors-policy-apply]) {
         margin: 0;
     }
 
-    #workspace-settings :is([data-models-defaults-actions], [data-personas-default-actions]) {
+    #workspace-settings :is([data-models-defaults-actions], [data-personas-default-actions], [data-actors-policy-actions]) {
         display: flex;
         flex-wrap: wrap;
         align-items: center;
@@ -621,7 +622,7 @@
         gap: calc(var(--otm-spacing) * 0.5);
     }
 
-    #workspace-settings :is([data-models-defaults-actions], [data-personas-default-actions]) > button {
+    #workspace-settings :is([data-models-defaults-actions], [data-personas-default-actions], [data-actors-policy-actions]) > button {
         inline-size: auto;
         margin: 0;
     }
@@ -727,12 +728,17 @@
             align-items: end;
         }
 
-        #workspace-settings :is([data-field-row="models-child-apply"], [data-field-row="persona-session-apply"], [data-field-row="persona-default-apply"], [data-field-row="session-mode-apply"]) {
+        #workspace-settings :is([data-field-row="persona-access"], [data-field-row="actor-identity"]) {
+            grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+            align-items: end;
+        }
+
+        #workspace-settings :is([data-field-row="models-child-apply"], [data-field-row="persona-session-apply"], [data-field-row="persona-default-apply"], [data-field-row="actors-policy-apply"], [data-field-row="session-mode-apply"]) {
             grid-template-columns: minmax(0, 1fr) auto;
             align-items: end;
         }
 
-        #workspace-settings :is([data-models-apply], [data-personas-apply], [data-session-mode-apply]) {
+        #workspace-settings :is([data-models-apply], [data-personas-apply], [data-actors-policy-apply], [data-session-mode-apply]) {
             inline-size: auto;
         }
 

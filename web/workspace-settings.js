@@ -91,6 +91,8 @@ export async function createWorkspaceSettingsController(article, getContext, {
 
     /** @type {ReturnType<typeof import("./workspace-settings-session.js").mountWorkspaceAndSessionSettings> | null} */
     let sessionController = null;
+    /** @type {ReturnType<typeof import("./workspace-settings-actors.js").mountActorsSection> | null} */
+    let actorsController = null;
     /** @type {ReturnType<typeof import("./workspace-settings-models.js").mountModelsSection> | null} */
     let modelsController = null;
     /** @type {ReturnType<typeof import("./workspace-settings-help.js").mountHelpAboutSection> | null} */
@@ -358,6 +360,10 @@ export async function createWorkspaceSettingsController(article, getContext, {
                 await sessionController?.loadSessionSection(usePreloaded ? preloadedSessions : undefined);
                 return;
             }
+            if (activeSection === "actors") {
+                await actorsController?.loadActorsSection();
+                return;
+            }
             if (activeSection === "models") {
                 await modelsController?.loadModelsCatalog();
                 return;
@@ -434,6 +440,7 @@ export async function createWorkspaceSettingsController(article, getContext, {
             }
         }
         familiesEnvController?.applyDaemonPolicy(policy);
+        actorsController?.syncPolicy();
         if (activeSection === "members") syncMembersPanelChrome();
         const activePanel = $(article, `[data-settings-panel="${activeSection}"]`);
         if (!isSectionAvailable(activeSection, effectiveScope)) {
@@ -503,6 +510,17 @@ export async function createWorkspaceSettingsController(article, getContext, {
                 onWorkspacesLoaded: (workspaces) => { renderWorkspaceSelect(workspaces); },
                 onSessionsLoaded: (sessions) => { renderSessionSelect(sessions); },
                 openCreate,
+            });
+        } else if (activeSection === "actors") {
+            const { mountActorsSection } = await import("./workspace-settings-actors.js");
+            if (getContext().signal.aborted) return;
+            actorsController = mountActorsSection(article, {
+                getContext,
+                getWorkspace: resolveActiveWorkspace,
+                invoke,
+                runMutation,
+                setFeedback,
+                isBusy: () => busy,
             });
         } else if (activeSection === "models") {
             const { mountModelsSection } = await import("./workspace-settings-models.js");
@@ -610,6 +628,7 @@ export async function createWorkspaceSettingsController(article, getContext, {
             offPolicy();
             offEscape();
             sessionController?.dispose();
+            actorsController?.dispose();
             modelsController?.dispose();
             helpAboutController?.dispose();
             familiesEnvController?.dispose();

@@ -29,6 +29,7 @@ export const MAX_BRAND_FILE_BYTES = 1024 * 1024;
 export const BUILTIN_SETTINGS_SECTIONS = Object.freeze([
     "service",
     "workspaces",
+    "actors",
     "sessions",
     "models",
     "mcp",

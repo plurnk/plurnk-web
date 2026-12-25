@@ -1,17 +1,21 @@
+import { extractDirectMcpExpressionCompat } from "./client-kit-bridge.js";
 import { formatProblemRecord } from "./failure.js";
 import { COMMANDS, FAMILY_COMMANDS } from "./session-command-suggestions.js";
 import { isRecord } from "./session-translator.js";
 
 /** @typedef {import("./session-agent.js").SessionGate} SessionGate */
 
+const SHELL_TOKENIZED_COMMANDS = new Set([...FAMILY_COMMANDS, "actors", "config", "read", "find"]);
+
 /**
  * @param {string} text
+ * @param {{ readonly mcpServers?: ReadonlySet<string> | readonly string[] }} [options]
  * @returns {boolean}
  */
-export function isLocalExec(text) {
-    if (text.trimStart().startsWith(": ")) return false;
+export function isLocalExec(text, options) {
     const trimmed = text.trimStart();
-    return trimmed.startsWith("!") || /^(?:await\s+)?plurnk\.[a-zA-Z0-9_]+\s*\(/u.test(trimmed);
+    if (trimmed === ":" || /^:[ \t\r\n]/u.test(trimmed)) return false;
+    return trimmed.startsWith("!") || extractDirectMcpExpressionCompat(text, options) !== null;
 }
 
 /**
@@ -116,8 +120,8 @@ export function expandPromptCommand(text, options) {
  */
 export function prepareComposerPrompt(rawText, options) {
     const trimmedStart = rawText.trimStart();
-    if (trimmedStart.startsWith(": ")) {
-        const prompt = trimmedStart.slice(2);
+    if (trimmedStart === ":" || /^:[ \t\r\n]/u.test(trimmedStart)) {
+        const prompt = trimmedStart.slice(1).replace(/^[ \t]/u, "");
         if (!prompt.trim()) return { ok: false, error: "Usage: : <message>" };
         return { ok: true, prompt, forceReview: false, openPaths: extractOpenPaths(prompt, options?.projectRoot) };
     }
@@ -146,7 +150,7 @@ export function prepareComposerPrompt(rawText, options) {
  */
 export function isCommand(text, availableCommands = []) {
     const trimmed = text.trimStart();
-    if (trimmed.startsWith(": ") || !trimmed.startsWith("/")) return false;
+    if (trimmed === ":" || /^:[ \t\r\n]/u.test(trimmed) || !trimmed.startsWith("/")) return false;
     const match = /^\/(\S*)/u.exec(trimmed);
     const name = match?.[1] ?? "";
     if (name === "learn") return false;
@@ -224,7 +228,7 @@ export function parseCommand(text) {
     const name = match[1] || "help";
     if (!COMMANDS.has(name)) throw new Error(`Unknown command /${name}. Use /help.`);
     const rest = match[2].trim();
-    const args = rest ? (FAMILY_COMMANDS.has(name) ? tokenizeFamilyArgs(rest) : rest.split(/\s+/u)) : [];
+    const args = rest ? (SHELL_TOKENIZED_COMMANDS.has(name) ? tokenizeFamilyArgs(rest) : rest.split(/\s+/u)) : [];
     const zeroArg = new Set([
         "yolo", "stop", "logout", "update", "workspaces", "sessions", "loops",
         "parent", "enter", "older", "newer", "review",
