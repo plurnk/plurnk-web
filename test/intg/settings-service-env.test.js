@@ -314,7 +314,7 @@ test("{§web-workspace-settings} Service tab, storage quota, workspace delete, m
                             && document.querySelector('#workspace-settings [data-settings-panel="env"] li[data-env-alias="SVC_DEFAULT_TZ"]') !== null,
                         );
 
-                        // 4. Workspace entity tab (/settings/workspaces): 8 sub-tabs, archived sessions filter & row Unarchive
+                        // 4. Workspace entity tab (/settings/workspaces): 9 sub-tabs, archived sessions filter & row Unarchive
                         await page.locator("header select[data-scope-workspace-select]").selectOption(wsConv);
                         await page.waitForURL((url) => new URL(url).pathname === "/settings/env" && new URL(url).searchParams.get("workspace") === wsConv);
                         await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null);
@@ -323,7 +323,7 @@ test("{§web-workspace-settings} Service tab, storage quota, workspace delete, m
                         await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null && document.querySelectorAll("#workspace-settings [data-sessions-rows] > li").length === 2);
                         assert.deepEqual(
                             await settingsArticle.locator("[data-service-subnav] a[data-settings-section]").evaluateAll((els) => els.map((el) => el.getAttribute("data-settings-section"))),
-                            ["workspaces", "models", "personas", "skills", "mcp", "env", "schedule", "members"],
+                            ["workspaces", "actors", "models", "personas", "skills", "mcp", "env", "schedule", "members"],
                         );
                         const wsPanel = settingsArticle.locator('[data-settings-panel="workspaces"]');
                         const wsExportBox = wsPanel.locator("[data-workspace-export]");
