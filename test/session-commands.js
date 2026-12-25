@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { INTERACTIVE_COMMANDS } from "@plurnk/plurnk-client-kit";
+import { INTERACTIVE_COMMANDS_COMPAT } from "../web/client-kit-bridge.js";
 import { inputPage, onAcpSent } from "./session-input.js";
 import { httpFailure } from "./browser-diagnostics.js";
 
@@ -200,7 +200,7 @@ export default async function verifySessionCommands({ t, withDaemon }) {
             const names = await helpPanel.locator("[data-command-name]").evaluateAll((items) => items.map((item) => item.dataset.commandName));
             assert.deepEqual(
                 names,
-                INTERACTIVE_COMMANDS.filter((command) => command.clientOnly !== "term").map((command) => command.name),
+                INTERACTIVE_COMMANDS_COMPAT.filter((command) => command.clientOnly !== "term").map((command) => command.name),
             );
             await page.locator('header a[data-nav="chat"]').click();
             await page.waitForFunction(() => document.querySelector("#session-status")?.dataset.connection === "connected");

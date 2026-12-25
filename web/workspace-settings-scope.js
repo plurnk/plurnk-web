@@ -7,9 +7,11 @@ import {
 import {
     canAccessServiceSettings,
     daemonPolicy,
+    hasAnyChatPolicy,
     hasAnySearchPolicy,
     hasGlobalAcp,
     resolveWorkspaceAcp,
+    resolveWorkspaceChatAccess,
     resolveWorkspaceScheduleAccess,
     resolveWorkspaceSessionAccess,
     resolveWorkspaceSettingsHref,
@@ -18,7 +20,7 @@ import { navigateTo } from "./page-lifetime.js";
 import { isRecord } from "./workspace-records.js";
 
 /**
- * @typedef {"service" | "workspaces" | "sessions" | "models" | "mcp" | "skills" | "schedule" | "personas" | "members" | "env" | "help"} SettingsSection
+ * @typedef {"service" | "workspaces" | "actors" | "sessions" | "models" | "mcp" | "skills" | "schedule" | "personas" | "members" | "env" | "help"} SettingsSection
  */
 
 /** @typedef {import("./workspace-records.js").WorkspaceSettingsContext} WorkspaceSettingsContext */
@@ -28,6 +30,7 @@ import { isRecord } from "./workspace-records.js";
 export const SECTIONS = /** @type {const} */ ([
     "service",
     "workspaces",
+    "actors",
     "sessions",
     "models",
     "mcp",
@@ -39,7 +42,7 @@ export const SECTIONS = /** @type {const} */ ([
     "help",
 ]);
 export const FAMILY_SECTIONS = new Set(["mcp", "skills", "schedule", "personas", "members", "env"]);
-export const SUBSYSTEM_TEMPLATE_SECTIONS = new Set(["workspaces", "sessions", "models", "mcp", "skills", "personas", "members", "env", "help"]);
+export const SUBSYSTEM_TEMPLATE_SECTIONS = new Set(["workspaces", "actors", "sessions", "models", "mcp", "skills", "personas", "members", "env", "help"]);
 export const SERVICE_CAPABLE_SECTIONS = new Set(["models", "mcp", "skills", "personas", "env"]);
 
 /** @param {unknown} value @returns {value is SettingsSection} */
@@ -74,6 +77,9 @@ export function canAuthorizeSettingsPage(section, {
     if (section === "workspaces") {
         if (openCreate) return hasGlobalAcp(policy);
         return workspace ? resolveWorkspaceAcp(workspace, policy) : hasGlobalAcp(policy);
+    }
+    if (section === "actors") {
+        return workspace ? resolveWorkspaceChatAccess(workspace, policy) : hasAnyChatPolicy(policy);
     }
     if (section === "sessions") {
         return workspace ? resolveWorkspaceSessionAccess(workspace, policy) : hasAnySearchPolicy(policy);
@@ -176,11 +182,11 @@ export function topicAffectsActiveSection(activeSection, familyOrTopic) {
     return (
         familyOrTopic === "resync"
         || familyOrTopic === activeSection
-        || (familyOrTopic === "config" && (activeSection === "env" || activeSection === "models"))
+        || (familyOrTopic === "config" && (activeSection === "env" || activeSection === "models" || activeSection === "actors"))
         || (familyOrTopic === "workspaces" && activeSection === "service")
         || (familyOrTopic === "storage" && activeSection === "service")
         || (familyOrTopic === "sessions" && (activeSection === "workspaces" || activeSection === "sessions"))
-        || (familyOrTopic === "policy" && (activeSection === "env" || activeSection === "models" || activeSection === "personas" || activeSection === "sessions"))
+        || (familyOrTopic === "policy" && (activeSection === "env" || activeSection === "models" || activeSection === "personas" || activeSection === "sessions" || activeSection === "actors"))
         || (familyOrTopic === "personas" && (activeSection === "personas" || activeSection === "schedule"))
         || (familyOrTopic === "mcp" && activeSection === "schedule")
     );

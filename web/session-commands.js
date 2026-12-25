@@ -1,5 +1,17 @@
 import { $, on, the } from "on_the_money";
 import { directoryPath, settingsPath } from "../src/directory-addresses.js";
+import {
+    extractDirectMcpExpressionCompat,
+    formatActorsResultCompat,
+    formatEntryFindResultCompat,
+    formatEntryReadResultCompat,
+    formatStage2ConfigResultCompat,
+    parseActorsCommandCompat,
+    parseFamilyCommandCompat,
+    parseFindCommandCompat,
+    parseReadCommandCompat,
+    parseStage2ConfigCommandCompat,
+} from "./client-kit-bridge.js";
 import describeFailure from "./failure.js";
 import { authLogoutMethod, authLogoutUrl } from "./endpoints.js";
 import { hasActiveOidcGrant, signOut } from "./oidc.js";
@@ -103,6 +115,7 @@ export function resolveRewindCursorId(rawArg, cursors) {
  *   toggleYolo: () => Promise<boolean>,
  *   stop: () => Promise<string>,
  *   getContext?: () => { workspaceName: string, sessionName: string },
+ *   getMcpServers?: () => readonly string[],
  *   getCursors?: () => Record<string, unknown> | undefined,
  *   getPendingGates?: () => readonly SessionGate[],
  *   resolveGate?: (resolution: GateResolution) => Promise<void> | void,
@@ -201,7 +214,9 @@ export default function sessionCommands(main, actions) {
         the(feedback, { "command-error": "" });
         try {
             signal.throwIfAborted();
-            if (isLocalExec(text)) {
+            const mcpServers = actions.getMcpServers?.();
+            const execOpts = mcpServers !== undefined ? { mcpServers } : undefined;
+            if (isLocalExec(text, execOpts)) {
                 const trimmed = text.trimStart();
                 const stmt = trimmed.startsWith("!")
                     ? (() => {
@@ -209,12 +224,19 @@ export default function sessionCommands(main, actions) {
                         if (!shellCmd) throw new Error("Usage: ! <command>.");
                         return `plurnk.sh(${JSON.stringify({ command: shellCmd })})`;
                     })()
-                    : text.trim();
+                    : (() => {
+                        const extracted = extractDirectMcpExpressionCompat(text, execOpts);
+                        if (extracted?.kind === "statement-empty") {
+                            throw new Error("Usage: ```mcp\n<statement>\n```.");
+                        }
+                        return extracted?.kind === "statement" ? extracted.text : text.trim();
+                    })();
                 const res = await call("op.exec", { text: stmt });
                 signal.throwIfAborted();
                 const out = formatExecResults(res);
                 if (out) {
-                    showOutputModal(trimmed, out);
+                    const modalTitle = trimmed.includes("\n") ? "```mcp" : trimmed;
+                    showOutputModal(modalTitle, out);
                 } else {
                     showStatus("Completed.");
                 }
@@ -281,8 +303,7 @@ export default function sessionCommands(main, actions) {
                     );
                     return true;
                 }
-                const { parseFamilyCommand } = await import("@plurnk/plurnk-client-kit");
-                const parsed = parseFamilyCommand(name, args);
+                const parsed = parseFamilyCommandCompat(name, args);
                 if (parsed.sub === "list") {
                     const scopePrefix = parsed.scopePrefix === "service" || parsed.scopePrefix === "session"
                         ? parsed.scopePrefix
@@ -312,6 +333,58 @@ export default function sessionCommands(main, actions) {
                     showOutputModal(text.trim(), formatted.literal, formatted.message);
                 } else {
                     showStatus(formatted.message);
+                }
+                return true;
+            }
+            if (name === "actors") {
+                const parsed = parseActorsCommandCompat(args);
+                if (parsed.sub === "list" && parsed.params.includeInactive !== true) {
+                    navigateToSettings("actors", undefined, "workspace");
+                    return true;
+                }
+                const res = await call(parsed.actionName, parsed.params);
+                signal.throwIfAborted();
+                const formatted = formatActorsResultCompat(parsed.sub, parsed.params, res);
+                if (parsed.sub === "list" || formatted.includes("\n")) {
+                    showOutputModal(text.trim(), formatted);
+                } else {
+                    showStatus(formatted);
+                }
+                return true;
+            }
+            if (name === "config") {
+                const parsed = parseStage2ConfigCommandCompat(args, { defaultScope: "workspace" });
+                if (parsed.sub === "list" && parsed.exactKey === undefined && !parsed.query && !parsed.includeDefaults) {
+                    navigateToSettings("env", undefined, parsed.scope);
+                    return true;
+                }
+                const res = await call(parsed.actionName, parsed.params);
+                signal.throwIfAborted();
+                const formatted = formatStage2ConfigResultCompat(parsed, res);
+                if (parsed.sub === "set" || parsed.sub === "unset") {
+                    showStatus(formatted);
+                } else {
+                    showOutputModal(text.trim(), formatted);
+                }
+                return true;
+            }
+            if (name === "read") {
+                const parsed = parseReadCommandCompat(args);
+                const res = await call(parsed.actionName, parsed.params);
+                signal.throwIfAborted();
+                const formatted = formatEntryReadResultCompat(res, parsed.channel);
+                showOutputModal(text.trim(), formatted || "(empty)");
+                return true;
+            }
+            if (name === "find") {
+                const parsed = parseFindCommandCompat(args);
+                const res = await call(parsed.actionName, parsed.params);
+                signal.throwIfAborted();
+                const formatted = formatEntryFindResultCompat(res);
+                if (formatted === "find: none") {
+                    showStatus(formatted);
+                } else {
+                    showOutputModal(text.trim(), formatted);
                 }
                 return true;
             }

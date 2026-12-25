@@ -670,8 +670,8 @@ test("{§web-workspace-files} {§web-arrival} {§web-configuration} {§web-diagr
         assert.equal(await page.locator("header [data-header-files] a[data-nav='files']").getAttribute("aria-current"), "page");
         assert.equal(await page.locator("button[data-files-upload-trigger]").isVisible(), false);
 
-        // 9. Navigating to unreachable `/settings/service`, `/settings/members`, and `/settings/models` renders terminal 403 Forbidden.
-        for (const unreachable of ["/settings/service", "/settings/members?workspace=docs-ro", "/settings/models?workspace=docs-rw"]) {
+        // 9. Navigating to unreachable `/settings/service`, `/settings/members`, `/settings/models`, and `/settings/actors` renders terminal 403 Forbidden.
+        for (const unreachable of ["/settings/service", "/settings/members?workspace=docs-ro", "/settings/models?workspace=docs-rw", "/settings/actors?workspace=docs-ro"]) {
             await page.goto(`${fx.base}${unreachable}`);
             await page.locator("#error-title").waitFor({ state: "visible" });
             assert.match(await page.locator("#error-title").textContent() ?? "", /403 Forbidden/u, unreachable);
@@ -960,6 +960,8 @@ test("{§web-workspace-files} {§web-arrival} {§web-configuration} {§web-diagr
                 definition: { description: "Service persona", body: "Service instructions." },
             },
         ];
+        /** @type {Array<Record<string, unknown>>} */
+        let actorsStore = [];
         let openrouterStored = false;
         let providersReadyZero = true;
         let lockedHostDefaultOnly = false;
@@ -1171,6 +1173,16 @@ test("{§web-workspace-files} {§web-arrival} {§web-configuration} {§web-diagr
                         source: "workspace",
                         editable: true,
                     }));
+                    if (!wsConfig.has("PLURNK_ACTORS_POLICY")) {
+                        entries.push({
+                            key: "PLURNK_ACTORS_POLICY",
+                            value: "",
+                            secret: false,
+                            origin: "default",
+                            source: "default",
+                            editable: true,
+                        });
+                    }
                     return { result: { entries } };
                 }
                 if (kind === "workspace.config.set") {
@@ -1255,11 +1267,39 @@ test("{§web-workspace-files} {§web-arrival} {§web-configuration} {§web-diagr
                             definition: {
                                 ...(typeof params.description === "string" ? { description: params.description } : {}),
                                 ...(typeof params.body === "string" ? { body: params.body } : {}),
+                                ...(typeof params.visibility === "string" ? { visibility: params.visibility } : {}),
+                                ...(Array.isArray(params.scopes) ? { scopes: params.scopes } : {}),
                                 ...(params.outputSchema !== undefined ? { outputSchema: params.outputSchema } : {}),
                             },
                         },
                     ];
                     return { result: { status: 201 } };
+                }
+                if (kind === "workspace.actors.list") {
+                    const policyVal = wsConfig.get("PLURNK_ACTORS_POLICY")?.value === "closed" ? "closed" : "open";
+                    const includeInactive = params.includeInactive === true;
+                    const visible = includeInactive ? actorsStore : actorsStore.filter((a) => a.active !== false);
+                    return { result: { policy: policyVal, actors: visible } };
+                }
+                if (kind === "workspace.actors.set") {
+                    mutations.push({ kind, params });
+                    const incoming = typeof params.actor === "object" && params.actor !== null
+                        ? /** @type {Record<string, unknown>} */ (params.actor)
+                        : {};
+                    const id = String(incoming.id ?? "");
+                    const prev = actorsStore.find((a) => a.id === id);
+                    const nextActor = params.merge === true && prev
+                        ? { ...prev, ...incoming }
+                        : { active: true, ...incoming };
+                    actorsStore = [...actorsStore.filter((a) => a.id !== id), nextActor];
+                    return { result: { actor: nextActor } };
+                }
+                if (kind === "workspace.actors.remove") {
+                    mutations.push({ kind, params });
+                    const id = String(params.id ?? "");
+                    const existed = actorsStore.some((a) => a.id === id);
+                    actorsStore = actorsStore.filter((a) => a.id !== id);
+                    return { result: { id, removed: existed } };
                 }
                 return undefined;
             },
@@ -1386,25 +1426,94 @@ test("{§web-workspace-files} {§web-arrival} {§web-configuration} {§web-diagr
         assert.match(await page.locator('[data-text="ws-settings-message"]').textContent() ?? "", /Output schema must be a JSON Schema object/u);
         assert.equal(mutations.filter((m) => m.kind === "workspace.personas.replace").length, beforeSaveCount);
 
+        const visibilityField = personaDisc.locator('select[name="visibility"]');
+        const scopesField = personaDisc.locator('input[name="scopes"]');
+        await visibilityField.selectOption("actor");
+        await scopesField.fill("files:read:999");
+        await schemaField.fill("");
+        await personaDisc.getByRole("button", { name: "Save persona", exact: true }).click();
+        assert.match(await page.locator('[data-text="ws-settings-message"]').textContent() ?? "", /Invalid --scopes capability token/u);
+        assert.equal(mutations.filter((m) => m.kind === "workspace.personas.replace").length, beforeSaveCount);
+
         const validSchema = {
             type: "object",
             required: ["verdict"],
             properties: { verdict: { type: "string" } },
             additionalProperties: false,
         };
+        await scopesField.fill("[]");
         await schemaField.fill(JSON.stringify(validSchema));
         await personaDisc.getByRole("button", { name: "Save persona", exact: true }).click();
         const structuredRow = personasPanel.locator('li[data-family-alias="structured-bot"]');
         await structuredRow.waitFor({ state: "visible" });
         assert.deepEqual(mutations.at(-1)?.params?.outputSchema, validSchema);
+        assert.equal(mutations.at(-1)?.params?.visibility, "actor");
+        assert.deepEqual(mutations.at(-1)?.params?.scopes, []);
+        assert.match(await structuredRow.locator('[data-text="family-summary"]').textContent() ?? "", /visibility: actor, scopes: \[\], #json/u);
 
         await structuredRow.locator("details[data-entity-disclosure] > summary").click();
         assert.equal(await structuredRow.locator("[data-family-schema-fact]").isVisible(), true);
         assert.equal(await structuredRow.locator("pre[data-family-schema-preview]").textContent(), JSON.stringify(validSchema, null, 2));
+        assert.match(await structuredRow.locator('[data-text="family-details-full"]').textContent() ?? "", /visibility: actor[\s\S]*scopes: \[\] \(zero-I\/O\)/u);
 
         await structuredRow.locator("button[data-family-edit]").click();
         assert.equal(await schemaDisc.evaluate((el) => /** @type {HTMLDetailsElement} */ (el).open), true);
         assert.equal(await schemaField.inputValue(), JSON.stringify(validSchema, null, 2));
+        assert.equal(await visibilityField.inputValue(), "actor");
+        assert.equal(await scopesField.inputValue(), "[]");
+
+        // 5b. Workspace › Actors (/settings/actors?workspace=ux-ws) manages PLURNK_ACTORS_POLICY and SCIM 2.0 actor roster (create, edit, deactivate/activate, filter, remove).
+        await page.goto(`${fx.base}/settings/actors?workspace=ux-ws`);
+        const actorsPanel = page.locator('#workspace-settings [data-settings-panel="actors"]');
+        await actorsPanel.waitFor({ state: "visible" });
+        await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null);
+        assert.equal(await actorsPanel.locator('[data-text="actors-policy-pill"]').textContent(), "policy: open");
+        const policyForm = actorsPanel.locator("form[data-actors-policy-form]");
+        await policyForm.waitFor({ state: "visible" });
+        await policyForm.locator('select[name="policy"]').selectOption("closed");
+        await policyForm.locator("button[data-actors-policy-apply]").click();
+        await page.waitForFunction(() => (document.querySelector('[data-text="ws-settings-message"]')?.textContent ?? "").includes("Actor admission policy: closed."));
+        assert.equal(await actorsPanel.locator('[data-text="actors-policy-pill"]').textContent(), "policy: closed");
+        await policyForm.locator("button[data-actors-policy-reset]").click();
+        await page.waitForFunction(() => (document.querySelector('[data-text="ws-settings-message"]')?.textContent ?? "").includes("Actor admission policy override reset."));
+        assert.equal(await actorsPanel.locator('[data-text="actors-policy-pill"]').textContent(), "policy: open");
+
+        const actorDisc = actorsPanel.locator('details[data-family-disclosure="actors"]');
+        await actorDisc.locator("> summary").click();
+        const actorForm = actorDisc.locator("form[data-actors-save-form]");
+        await actorForm.locator('input[name="id"]').fill("maya");
+        await actorForm.locator('input[name="userName"]').fill("maya");
+        await actorForm.locator('input[name="displayName"]').fill("Maya Lin");
+        await actorForm.locator('input[name="email"]').fill("maya@example.com");
+        await actorForm.locator('input[name="roles"]').fill("parent, reviewer");
+        await actorForm.locator('input[name="timezone"]').fill("America/Indiana/Indianapolis");
+        await actorForm.locator('input[name="title"]').fill("Homeschool Steward");
+        await actorForm.locator('button[type="submit"]').click();
+
+        const mayaRow = actorsPanel.locator('li[data-actor-id="maya"]');
+        await mayaRow.waitFor({ state: "visible" });
+        assert.equal(await actorDisc.evaluate((el) => /** @type {HTMLDetailsElement} */ (el).open), false);
+        assert.equal(await mayaRow.locator('[data-text="actor-primary"]').textContent(), "Maya Lin");
+        assert.equal(await mayaRow.locator('[data-text="actor-handle"]').textContent(), "@maya");
+        assert.match(await mayaRow.locator('[data-text="actor-details"]').textContent() ?? "", /Homeschool Steward · roles: parent, reviewer · maya@example\.com · America\/Indiana\/Indianapolis/u);
+        assert.equal(await mayaRow.locator('[data-text="actor-status"]').textContent(), "active");
+
+        await mayaRow.locator("button[data-actor-edit]").click();
+        assert.equal(await actorDisc.evaluate((el) => /** @type {HTMLDetailsElement} */ (el).open), true);
+        assert.equal(await actorForm.locator('input[name="displayName"]').inputValue(), "Maya Lin");
+        assert.equal(await actorForm.locator('input[name="roles"]').inputValue(), "parent, reviewer");
+        await actorDisc.locator("> summary").click();
+
+        await mayaRow.locator("button[data-actor-deactivate]").click();
+        await page.waitForFunction(() => document.querySelector('li[data-actor-id="maya"] [data-text="actor-status"]')?.textContent === "inactive");
+        await actorsPanel.locator("input[data-actors-show-inactive]").uncheck();
+        assert.equal(await actorsPanel.locator('li[data-actor-id="maya"]').count(), 0);
+        await actorsPanel.locator("input[data-actors-show-inactive]").check();
+        await mayaRow.waitFor({ state: "visible" });
+        await mayaRow.locator("button[data-actor-activate]").click();
+        await page.waitForFunction(() => document.querySelector('li[data-actor-id="maya"] [data-text="actor-status"]')?.textContent === "active");
+        await mayaRow.locator("button[data-actor-remove]").click();
+        await page.waitForFunction(() => document.querySelectorAll('#workspace-settings [data-settings-panel="actors"] [data-actors-rows] > li').length === 0);
 
         // 6. Locked host default provider (readyCount === 1, editable === false) auto-opens Providers & API keys and auto-enables Show unconfigured for BYOK onboarding.
         providersReadyZero = false;

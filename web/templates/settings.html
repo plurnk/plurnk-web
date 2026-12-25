@@ -50,6 +50,95 @@
             </section>
         </section>
 </template>
+<template id="settings-panel-actors" data-otm-dynamic>
+        <section id="actors" data-settings-panel="actors" aria-label="Actors" data-actors-count="0">
+            <form data-actors-policy-form hidden>
+                <fieldset data-bind="disabled:ws-settings-busy">
+                    <div data-field-row="actors-policy-apply">
+                        <div data-field>
+                            <div data-field-header>
+                                <label for="actors-policy-select" data-i18n="ws-settings-actors-policy-label">Actor admission policy</label>
+                                <small data-text="origin-actors-policy"></small>
+                            </div>
+                            <select id="actors-policy-select" name="policy" aria-label="Actor admission policy">
+                                <option value="" data-i18n="ws-settings-actors-policy-default">Default (open)</option>
+                                <option value="open" data-i18n="ws-settings-actors-policy-open">Open — admit verified external actors automatically</option>
+                                <option value="closed" data-i18n="ws-settings-actors-policy-closed">Closed — require active roster entry</option>
+                            </select>
+                        </div>
+                        <div data-actors-policy-actions>
+                            <button type="button" data-actors-policy-reset hidden data-i18n="env-reset">Reset</button>
+                            <button type="submit" data-actors-policy-apply data-i18n="apply">Apply</button>
+                        </div>
+                    </div>
+                </fieldset>
+            </form>
+            <details data-family-disclosure="actors" hidden>
+                <summary data-i18n="ws-settings-add-actor">+ Add or update actor</summary>
+                <form data-actors-save-form>
+                    <fieldset data-form-stack data-bind="disabled:ws-settings-busy">
+                        <div data-field-row="actor-identity">
+                            <div data-field>
+                                <label for="actor-id-input" data-i18n="ws-settings-actor-id">Actor ID</label>
+                                <input id="actor-id-input" type="text" name="id" aria-label="Actor ID" placeholder="e.g. maya, discord:12345" autocomplete="off" spellcheck="false" required>
+                            </div>
+                            <div data-field>
+                                <label for="actor-handle-input" data-i18n="ws-settings-actor-handle">Handle (optional)</label>
+                                <input id="actor-handle-input" type="text" name="userName" aria-label="Actor handle" placeholder="e.g. maya (used in @mentions)" autocomplete="off" spellcheck="false">
+                            </div>
+                        </div>
+                        <div data-field-row="actor-identity">
+                            <div data-field>
+                                <label for="actor-name-input" data-i18n="ws-settings-actor-name">Display name (optional)</label>
+                                <input id="actor-name-input" type="text" name="displayName" aria-label="Actor display name" placeholder="e.g. Maya Lin" autocomplete="off">
+                            </div>
+                            <div data-field>
+                                <label for="actor-email-input" data-i18n="ws-settings-actor-email">Email (optional)</label>
+                                <input id="actor-email-input" type="email" name="email" aria-label="Actor email" placeholder="maya@example.com" autocomplete="off" spellcheck="false">
+                            </div>
+                        </div>
+                        <div data-field-row="actor-identity">
+                            <div data-field>
+                                <label for="actor-roles-input" data-i18n="ws-settings-actor-roles">Roles (comma-separated, optional)</label>
+                                <input id="actor-roles-input" type="text" name="roles" aria-label="Actor roles" placeholder="e.g. parent, reviewer" autocomplete="off" spellcheck="false">
+                            </div>
+                            <div data-field>
+                                <label for="actor-tz-input" data-i18n="ws-settings-actor-tz">Timezone (IANA, optional)</label>
+                                <input id="actor-tz-input" type="text" name="timezone" aria-label="Actor timezone" placeholder="e.g. America/Indiana/Indianapolis" autocomplete="off" spellcheck="false">
+                            </div>
+                        </div>
+                        <div data-field-row="actor-identity">
+                            <div data-field>
+                                <label for="actor-title-input" data-i18n="ws-settings-actor-title">Title (optional)</label>
+                                <input id="actor-title-input" type="text" name="title" aria-label="Actor title" placeholder="e.g. Homeschool Steward" autocomplete="off">
+                            </div>
+                            <div data-field>
+                                <label for="actor-active-select" data-i18n="ws-settings-actor-status">Roster status</label>
+                                <select id="actor-active-select" name="active" aria-label="Actor roster status">
+                                    <option value="true" data-i18n="ws-settings-actor-active">Active</option>
+                                    <option value="false" data-i18n="ws-settings-actor-inactive">Inactive</option>
+                                </select>
+                            </div>
+                        </div>
+                        <footer>
+                            <button type="reset" data-i18n="clear">Clear</button>
+                            <button type="submit" data-i18n="ws-settings-save-actor">Save actor</button>
+                        </footer>
+                    </fieldset>
+                </form>
+            </details>
+            <div data-actors-controls data-toolbar>
+                <input type="search" data-actors-filter aria-label="Filter actors" placeholder="Filter actors by ID, handle, name, role, or email…" autocomplete="off" spellcheck="false">
+                <label data-actors-show-inactive-toggle hidden>
+                    <input type="checkbox" data-actors-show-inactive checked>
+                    <span data-i18n="ws-settings-actors-show-inactive">Show inactive</span>
+                </label>
+                <span data-actors-policy-pill><span data-badge="muted" data-bind="data-badge:actors-policy-badge" data-text="actors-policy-pill">policy: open</span></span>
+            </div>
+            <p data-actors-empty data-bind="hidden:!actors-empty" data-text="actors-empty-message" data-i18n="ws-settings-actors-empty">No workspace actors registered.</p>
+            <ul data-entity-list="flat" data-actors-rows data-bind="hidden:actors-empty" hidden></ul>
+        </section>
+</template>
 <template id="settings-panel-sessions" data-otm-dynamic>
         <section id="sessions" data-settings-panel="sessions" aria-label="Session">
             <section data-active-session-card aria-label="Current session">
@@ -530,6 +619,20 @@
                                 </select>
                             </div>
                         </div>
+                        <div data-field-row="persona-access">
+                            <div data-field>
+                                <label for="persona-visibility-select" data-i18n="ws-settings-persona-visibility-label">Session visibility</label>
+                                <select id="persona-visibility-select" name="visibility" aria-label="Persona session visibility">
+                                    <option value="" data-i18n="ws-settings-persona-visibility-default">Default (workspace)</option>
+                                    <option value="workspace" data-i18n="ws-settings-persona-visibility-workspace">Shared workspace (workspace)</option>
+                                    <option value="actor" data-i18n="ws-settings-persona-visibility-actor">Isolated per actor (actor)</option>
+                                </select>
+                            </div>
+                            <div data-field>
+                                <label for="persona-scopes-input" data-i18n="ws-settings-persona-scopes-label">Capability ceiling (optional)</label>
+                                <input id="persona-scopes-input" type="text" name="scopes" aria-label="Persona capability ceiling" placeholder="e.g. files:read, mcp:search, or [] for zero-I/O" autocomplete="off" spellcheck="false">
+                            </div>
+                        </div>
                         <details data-persona-output-schema-disclosure>
                             <summary data-i18n="ws-settings-persona-output-schema">Output schema (JSON Schema, optional)</summary>
                             <div data-field>
@@ -869,4 +972,25 @@
 </template>
 <template id="members-preview-path">
     <li data-members-preview-item><code data-text="preview-path"></code></li>
+</template>
+<template id="workspace-actor-row">
+    <li data-entity-item data-actor-id="" data-actor-active="true" data-actor-manageable="false">
+        <div data-entity-primary>
+            <strong data-text="actor-primary">Actor</strong>
+            <small data-actor-handle-pill><code data-text="actor-handle">@handle</code></small>
+        </div>
+        <div data-entity-secondary data-text="actor-details"></div>
+        <div data-entity-status><span data-badge="ok" data-bind="data-badge:actor-badge" data-text="actor-status">active</span></div>
+        <div data-entity-actions data-bind="hidden:!actor-manageable" hidden>
+            <form data-actor-row-form>
+                <fieldset data-bind="disabled:ws-settings-busy">
+                    <input type="hidden" name="id" data-bind="value:actor-id">
+                    <button type="submit" name="operation" value="edit" data-actor-edit data-i18n="edit">Edit</button>
+                    <button type="submit" name="operation" value="activate" data-actor-activate data-bind="hidden:actor-active" hidden data-i18n="ws-settings-actor-activate">Activate</button>
+                    <button type="submit" name="operation" value="deactivate" data-actor-deactivate data-bind="hidden:!actor-active" data-i18n="ws-settings-actor-deactivate">Deactivate</button>
+                    <button type="submit" name="operation" value="remove" data-actor-remove data-i18n="ws-settings-remove">Remove</button>
+                </fieldset>
+            </form>
+        </div>
+    </li>
 </template>

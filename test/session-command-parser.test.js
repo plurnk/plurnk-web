@@ -17,13 +17,24 @@ import {
 } from "../web/session-command-parser.js";
 import { resolveRewindCursorId } from "../web/session-commands.js";
 
-test("{§web-session-input} isLocalExec distinguishes local shell and plurnk expressions from escaped prompts", () => {
+test("{§web-session-input} isLocalExec distinguishes local shell, plurnk/workspace MCP expressions, and mcp fences from prose and escaped prompts", () => {
     assert.equal(isLocalExec("!git status"), true);
     assert.equal(isLocalExec("  !echo hello"), true);
     assert.equal(isLocalExec('plurnk.read("README.md")'), true);
     assert.equal(isLocalExec('  await plurnk.note({ body: "ok" })'), true);
+    assert.equal(isLocalExec('gitea.list_issues({ state: "open" })', { mcpServers: ["gitea", "funishments"] }), true);
+    assert.equal(isLocalExec('await funishments["assign-chore"]({ actor: "maya" })', { mcpServers: new Set(["funishments"]) }), true);
+    assert.equal(isLocalExec('gitea.list_issues({ state: "open" })', { mcpServers: [] }), false);
+    assert.equal(isLocalExec("```mcp\nplurnk.read({ path: \"ops://\" })\n```"), true);
+    assert.equal(isLocalExec("~~~mcp\ngitea.list_issues({})\n~~~"), true);
+    assert.equal(isLocalExec("```mcp\n```"), true);
+    assert.equal(isLocalExec("```ts\nconst x = 1;\n```"), false);
     assert.equal(isLocalExec(": !git status"), false);
     assert.equal(isLocalExec(': plurnk.read("README.md")'), false);
+    assert.equal(isLocalExec(": gitea.list_issues({})", { mcpServers: ["gitea"] }), false);
+    assert.equal(isLocalExec(": ```mcp\nplurnk.read({ path: \"ops://\" })\n```"), false);
+    assert.equal(isLocalExec(":"), false);
+    assert.equal(isLocalExec(":)"), false);
     assert.equal(isLocalExec("Explain plurnk.read to me"), false);
 });
 
@@ -82,10 +93,19 @@ test("{§web-session-commands} resolvePromptCommand and expandPromptCommand vali
 });
 
 test("{§web-session-input} prepareComposerPrompt handles literal escape, /learn, forced review, follow-up, and @path extraction", () => {
+    assert.deepEqual(prepareComposerPrompt(":"), { ok: false, error: "Usage: : <message>" });
     assert.deepEqual(prepareComposerPrompt(":   "), { ok: false, error: "Usage: : <message>" });
+    assert.deepEqual(
+        prepareComposerPrompt(":)", { projectRoot: "/repo" }),
+        { ok: true, prompt: ":)", forceReview: false, openPaths: [] },
+    );
     assert.deepEqual(
         prepareComposerPrompt(": /model fast @src/index.js", { projectRoot: "/repo" }),
         { ok: true, prompt: "/model fast @src/index.js", forceReview: false, openPaths: ["src/index.js"] },
+    );
+    assert.deepEqual(
+        prepareComposerPrompt(": ```mcp\nplurnk.read({ path: \"ops://\" })\n```", { projectRoot: null }),
+        { ok: true, prompt: "```mcp\nplurnk.read({ path: \"ops://\" })\n```", forceReview: false, openPaths: [] },
     );
 
     assert.deepEqual(prepareComposerPrompt("?   "), { ok: false, error: "Usage: ? <message>" });
@@ -124,6 +144,38 @@ test("{§web-session-commands} isCommand and parseCommand enforce arity, shell-s
             name: "schedule",
             rest: 'add audit "0 9 * * 1-5" \'{"prompt":"Check \\"all\\" systems"}\'',
             args: ["add", "audit", "0 9 * * 1-5", '{"prompt":"Check \\"all\\" systems"}'],
+        },
+    );
+    assert.deepEqual(
+        parseCommand('/personas add pure --scopes "" --visibility actor --description "Zero I/O" --body "Pure reasoning."'),
+        {
+            name: "personas",
+            rest: 'add pure --scopes "" --visibility actor --description "Zero I/O" --body "Pure reasoning."',
+            args: ["add", "pure", "--scopes", "", "--visibility", "actor", "--description", "Zero I/O", "--body", "Pure reasoning."],
+        },
+    );
+    assert.deepEqual(
+        parseCommand('/actors set maya --handle maya --name "Maya Lin" --role parent'),
+        {
+            name: "actors",
+            rest: 'set maya --handle maya --name "Maya Lin" --role parent',
+            args: ["set", "maya", "--handle", "maya", "--name", "Maya Lin", "--role", "parent"],
+        },
+    );
+    assert.deepEqual(
+        parseCommand('/config --scope workspace set PLURNK_ACTORS_POLICY "closed"'),
+        {
+            name: "config",
+            rest: '--scope workspace set PLURNK_ACTORS_POLICY "closed"',
+            args: ["--scope", "workspace", "set", "PLURNK_ACTORS_POLICY", "closed"],
+        },
+    );
+    assert.deepEqual(
+        parseCommand('/find file:///src --pattern "foo bar" --limit 5'),
+        {
+            name: "find",
+            rest: 'file:///src --pattern "foo bar" --limit 5',
+            args: ["file:///src", "--pattern", "foo bar", "--limit", "5"],
         },
     );
     assert.deepEqual(parseCommand("/rename Security & Compliance"), {

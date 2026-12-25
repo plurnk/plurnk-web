@@ -1,4 +1,5 @@
 import { $, $$, on, the } from "on_the_money";
+import { extractEnabledMcpCatalog } from "./client-kit-bridge.js";
 import { isImeComposing } from "./ime.js";
 import { createComposerAttachments, createPromptHistory } from "./session-attachments.js";
 import {
@@ -186,8 +187,14 @@ export function createSessionComposer({
             : [];
     };
 
+    const enabledMcpCatalog = () => {
+        const plurnk = /** @type {Record<string, unknown> | undefined} */ (getAgentState().plurnk);
+        return extractEnabledMcpCatalog(plurnk?.configOptions);
+    };
+
     /** @param {string} value */
-    const isClientDispatch = (value) => isCommand(value, availableCommands()) || isLocalExec(value);
+    const isClientDispatch = (value) =>
+        isCommand(value, availableCommands()) || isLocalExec(value, { mcpServers: enabledMcpCatalog().mcpServers });
 
     const clearComposerModelTimer = () => {
         if (composerModelTimer !== null) {
@@ -259,6 +266,7 @@ export function createSessionComposer({
             })
             : [];
         const cursors = (rewindableCursorIds.length > 0 ? rewindableCursorIds : allCursorIds).toReversed();
+        const { mcpServers, mcpToolsByServer } = extractEnabledMcpCatalog(plurnk?.configOptions);
         return {
             availableCommands: availableCommands(),
             promptSuggestions: promptSuggestions(),
@@ -276,6 +284,8 @@ export function createSessionComposer({
             ...(cursors.length > 0 ? { cursors } : {}),
             gateIds: getPendingGates().map((g) => `@${g.id}`),
             familyAliases,
+            ...(mcpServers.length > 0 ? { mcpServers } : {}),
+            ...(Object.keys(mcpToolsByServer).length > 0 ? { mcpToolsByServer } : {}),
             ...(effectiveProjectRoot !== undefined ? { projectRoot: effectiveProjectRoot } : {}),
         };
     }
@@ -284,7 +294,7 @@ export function createSessionComposer({
     function scheduleComposerModelLookup(rawInput) {
         if (isDisposed()) return;
         const trimmedStart = rawInput.trimStart();
-        if (trimmedStart.startsWith(": ") || rawInput.includes("\n")) {
+        if (trimmedStart === ":" || /^:[ \t\r\n]/u.test(trimmedStart) || rawInput.includes("\n")) {
             lastModelLookupKey = "";
             abortComposerModelLookup();
             return;

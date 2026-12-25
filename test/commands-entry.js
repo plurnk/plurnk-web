@@ -17,12 +17,14 @@ $.clone("#session-status", "#session-controls");
 const lifetime = new AbortController();
 let automatic = false;
 window.lastNavigated = null;
+window.mcpServers = [];
 const call = (kind, params = {}, signal = lifetime.signal) =>
     managementAction(kind, params, "7#session1", signal, { redirectOn401: false });
 const command = sessionCommands($("#main"), {
     call,
     toggleYolo: async () => { automatic = !automatic; return automatic; },
     stop: async () => "Stop requested.",
+    getMcpServers: () => window.mcpServers ?? [],
     navigate: (path) => { window.lastNavigated = path; },
 });
 the($("#session-status"), "lifecycle", "idle");
