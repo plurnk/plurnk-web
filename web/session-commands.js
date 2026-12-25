@@ -220,7 +220,7 @@ export default function sessionCommands(main, actions) {
                 const trimmed = text.trimStart();
                 const stmt = trimmed.startsWith("!")
                     ? (() => {
-                        const shellCmd = trimmed.replace(/^!+\s*/u, "");
+                        const shellCmd = trimmed.slice(1).trimStart();
                         if (!shellCmd) throw new Error("Usage: ! <command>.");
                         return `plurnk.sh(${JSON.stringify({ command: shellCmd })})`;
                     })()

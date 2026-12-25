@@ -1426,3 +1426,43 @@ export function parseFamilyCommandCompat(family, args) {
         },
     };
 }
+
+/**
+ * {§web-session-input} Format a `!! <command>` shell execution outcome as a model turn prompt.
+ * @param {string} command
+ * @param {{ readonly status?: number, readonly exitCode?: number, readonly stdout?: string, readonly stderr?: string, readonly content?: string }} [outcome]
+ * @returns {string}
+ */
+export function formatShellTurnPromptCompat(command, outcome) {
+    if (typeof kit.formatShellTurnPrompt === "function") {
+        return /** @type {(cmd: string, out?: unknown) => string} */ (kit.formatShellTurnPrompt)(command, outcome);
+    }
+    const cleanCommand = command.trim();
+    const exitCode = typeof outcome?.exitCode === "number" ? outcome.exitCode : undefined;
+    const status = typeof outcome?.status === "number" ? outcome.status : undefined;
+    const statusSuffix = exitCode !== undefined && exitCode !== 0
+        ? ` (exit ${String(exitCode)})`
+        : exitCode === undefined && status !== undefined && status >= 400
+            ? ` (status ${String(status)})`
+            : "";
+    const out = typeof outcome?.stdout === "string" ? outcome.stdout : "";
+    const err = typeof outcome?.stderr === "string" ? outcome.stderr : "";
+    let body = "";
+    if (out.length > 0 && err.length > 0) {
+        body = `${out.replace(/\r?\n$/u, "")}\n${err}`;
+    } else if (out.length > 0 || err.length > 0) {
+        body = out || err;
+    } else if (typeof outcome?.content === "string" && outcome.content.length > 0) {
+        body = outcome.content;
+    }
+    const normalizedBody = body.replace(/\r?\n$/u, "");
+    if (normalizedBody.length === 0) {
+        return `$ ${cleanCommand}${statusSuffix}\n(no output)`;
+    }
+    let maxTicks = 2;
+    for (const match of normalizedBody.matchAll(/`+/gu)) {
+        if (match[0].length > maxTicks) maxTicks = match[0].length;
+    }
+    const fence = "`".repeat(maxTicks + 1);
+    return `$ ${cleanCommand}${statusSuffix}\n${fence}text\n${normalizedBody}\n${fence}`;
+}

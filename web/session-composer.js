@@ -1,5 +1,5 @@
 import { $, $$, on, the } from "on_the_money";
-import { extractEnabledMcpCatalog } from "./client-kit-bridge.js";
+import { extractEnabledMcpCatalog, formatShellTurnPromptCompat } from "./client-kit-bridge.js";
 import { isImeComposing } from "./ime.js";
 import { createComposerAttachments, createPromptHistory } from "./session-attachments.js";
 import {
@@ -44,6 +44,7 @@ const COMPOSER_MODEL_DEBOUNCE_MS = 100;
  *   readonly isDisposed: () => boolean,
  *   readonly onAvailabilityChange: () => void,
  *   readonly onRunCommand: (text: string) => Promise<boolean>,
+ *   readonly onExecShellTurn?: (command: string) => Promise<string | null>,
  *   readonly onToggleYolo: () => Promise<void>,
  *   readonly onSubmitPrompt: (payload: {
  *     readonly source: string,
@@ -75,6 +76,7 @@ export function createSessionComposer({
     isDisposed,
     onAvailabilityChange,
     onRunCommand,
+    onExecShellTurn,
     onToggleYolo,
     onSubmitPrompt,
 }) {
@@ -632,11 +634,26 @@ export function createSessionComposer({
             the(feedback, { "message-status": "", "command-error": prepared.error });
             return;
         }
+        let finalPrompt = prepared.prompt;
+        if (prepared.shellCommand !== undefined) {
+            the(controls, "command-pending", "");
+            onAvailabilityChange();
+            try {
+                const shellPrompt = onExecShellTurn
+                    ? await onExecShellTurn(prepared.shellCommand)
+                    : formatShellTurnPromptCompat(prepared.shellCommand);
+                if (shellPrompt === null || isDisposed()) return;
+                finalPrompt = shellPrompt;
+            } finally {
+                the(controls, "command-pending", null);
+                onAvailabilityChange();
+            }
+        }
         const { idsKey, items: queuedAttachments, idSet } = attachmentStaging.snapshotPayload();
         onSubmitPrompt({
             source,
             sourceKey: `${source}\0${idsKey}`,
-            prompt: prepared.prompt,
+            prompt: finalPrompt,
             forceReview: prepared.forceReview,
             openPaths: prepared.openPaths,
             attachments: queuedAttachments,
