@@ -1,4 +1,5 @@
 /** @typedef {{ kind: "daemon" } | { kind: "workspace", workspace: string } | { kind: "session", workspace: string, session: string }} Directory */
+/** @typedef {{ kind: "root" } | { kind: "workspace", workspace: string }} FilesDirectory */
 
 /**
  * {§web-directory-addresses} Map canonical workspace and session identities to `/~/<workspace>` and `/~/<workspace>#<session>`.
@@ -50,6 +51,43 @@ export function parseDirectory(target) {
     }
 }
 
+/**
+ * {§web-directory-addresses} {§web-workspace-files} Map a canonical workspace identity (and optional project-relative file) to `/files/<workspace>[?file=<rel>]`.
+ * @param {string} workspace
+ * @param {{ readonly file?: string | null }} [options]
+ * @returns {string | null}
+ */
+export function filesPath(workspace, { file = null } = {}) {
+    if (!workspace || !workspace.isWellFormed() || workspace.split("/").some((part) => part === "." || part === "..")) return null;
+    const base = `/files/${workspace.split("/").map(encodeURIComponent).join("/")}`;
+    const trimmedFile = typeof file === "string" && file.isWellFormed() ? file.trim().replace(/^\/+/u, "") : "";
+    if (!trimmedFile) return base;
+    const params = new URLSearchParams({ file: trimmedFile });
+    return `${base}?${params.toString()}`;
+}
+
+/**
+ * {§web-directory-addresses} {§web-workspace-files} Decode an origin-relative `/files[/<workspace>]` target without database lookups.
+ * @param {string} target Origin-relative request target or href.
+ * @returns {FilesDirectory | null}
+ */
+export function parseFilesDirectory(target) {
+    const beforeHash = target.split("#", 1)[0] ?? "";
+    const pathname = beforeHash.split("?", 1)[0] ?? "";
+    if (pathname === "/files" || pathname === "/files/") return { kind: "root" };
+    const match = /^\/files\/(?<workspace>.*)$/u.exec(pathname);
+    if (!match) return null;
+    const rawWorkspace = match.groups?.workspace ?? "";
+    if (rawWorkspace === "") return { kind: "root" };
+    try {
+        const workspace = decodeURIComponent(rawWorkspace);
+        return filesPath(workspace) === null ? null : { kind: "workspace", workspace };
+    } catch (error) {
+        if (error instanceof URIError) return null;
+        throw error;
+    }
+}
+
 export const DEFAULT_SESSION_NAME = "session1";
 
 /**
@@ -74,7 +112,7 @@ const SETTINGS_SECTION_PATTERN = /^[a-z0-9][a-z0-9-]{0,31}$/u;
 /** @typedef {"service" | "workspace" | "session"} SettingsScope */
 
 export const SERVICE_SCOPE_SECTIONS = Object.freeze(["service", "models", "personas", "skills", "mcp", "env", "help"]);
-export const WORKSPACE_SCOPE_SECTIONS = Object.freeze(["members", "workspaces", "models", "personas", "skills", "mcp", "env", "schedule"]);
+export const WORKSPACE_SCOPE_SECTIONS = Object.freeze(["workspaces", "models", "personas", "skills", "mcp", "env", "schedule", "members"]);
 export const SESSION_SCOPE_SECTIONS = Object.freeze(["sessions", "models", "personas", "env"]);
 const SERVICE_SCOPE_SECTION_SET = new Set(SERVICE_SCOPE_SECTIONS);
 const WORKSPACE_SCOPE_SECTION_SET = new Set(WORKSPACE_SCOPE_SECTIONS);
@@ -185,24 +223,40 @@ export function searchPath({ workspace = null, session = null, extra = undefined
 }
 
 /**
- * {§web-workspace-settings} Derive the `[ ✕ ]` close link target from URL context without sessionStorage.
+ * {§web-workspace-settings} Derive the unfocused `Escape` return target from Settings URL context without `sessionStorage`.
  * @param {{
  *   readonly workspace?: string | null,
  *   readonly session?: string | null,
  *   readonly from?: string | null,
+ *   readonly chatAllowed?: boolean,
+ *   readonly filesAllowed?: boolean,
+ *   readonly searchAllowed?: boolean,
  * }} [context]
  * @returns {string}
  */
-export function settingsCloseHref({ workspace = null, session = null, from = null } = {}) {
+export function settingsReturnHref({
+    workspace = null,
+    session = null,
+    from = null,
+    chatAllowed = true,
+    filesAllowed = false,
+    searchAllowed = true,
+} = {}) {
     if (workspace !== null && workspace !== "") {
-        if (session !== null && session !== "" && session.isWellFormed()) {
-            const sessionTarget = directoryPath({ kind: "session", workspace, session });
-            if (sessionTarget !== null) return sessionTarget;
+        if (chatAllowed) {
+            if (session !== null && session !== "" && session.isWellFormed()) {
+                const sessionTarget = directoryPath({ kind: "session", workspace, session });
+                if (sessionTarget !== null) return sessionTarget;
+            }
+            const workspaceTarget = directoryPath({ kind: "workspace", workspace });
+            if (workspaceTarget !== null) return workspaceTarget;
         }
-        const workspaceTarget = directoryPath({ kind: "workspace", workspace });
-        if (workspaceTarget !== null) return workspaceTarget;
+        if (filesAllowed) {
+            const filesTarget = filesPath(workspace);
+            if (filesTarget !== null) return filesTarget;
+        }
     }
-    if (from === "search") return "/search";
+    if (from === "search" && searchAllowed) return "/search";
     return "/";
 }
 
@@ -239,11 +293,10 @@ export function subtabHref(subtabSection, activeScope, { workspace = null, sessi
  *   readonly workspace?: string | null,
  *   readonly session?: string | null,
  *   readonly extra?: Readonly<Record<string, string | null | undefined>>,
- *   readonly workspaceRooted?: boolean,
  * }} [context]
  * @returns {string | null}
  */
-export function scopeTargetHref(targetScope, currentSection, { workspace = null, session = null, extra = undefined, workspaceRooted = false } = {}) {
+export function scopeTargetHref(targetScope, currentSection, { workspace = null, session = null, extra = undefined } = {}) {
     if (targetScope === "service") {
         const keepSection = SERVICE_SCOPE_SECTION_SET.has(currentSection)
             || (!WORKSPACE_ONLY_SECTION_SET.has(currentSection) && currentSection !== "sessions");
@@ -251,7 +304,7 @@ export function scopeTargetHref(targetScope, currentSection, { workspace = null,
         return settingsPath(dest, { extra });
     }
     if (targetScope === "workspace") {
-        const dest = WORKSPACE_SCOPE_SECTION_SET.has(currentSection) ? currentSection : (workspaceRooted ? "members" : "workspaces");
+        const dest = WORKSPACE_SCOPE_SECTION_SET.has(currentSection) ? currentSection : "workspaces";
         return settingsPath(dest, { workspace, extra });
     }
     const dest = SESSION_SCOPE_SECTION_SET.has(currentSection) ? currentSection : "sessions";
@@ -268,7 +321,6 @@ export function scopeTargetHref(targetScope, currentSection, { workspace = null,
  *   readonly session?: string | null,
  *   readonly openCreate?: boolean,
  *   readonly from?: string | null,
- *   readonly workspaceRooted?: boolean,
  * }} [options]
  */
 export function projectScopeBarState(section, activeScope, {
@@ -276,7 +328,6 @@ export function projectScopeBarState(section, activeScope, {
     session = null,
     openCreate = false,
     from = null,
-    workspaceRooted = false,
 } = {}) {
     const creatingWorkspace = section === "workspaces" && openCreate;
     const creatingSession = section === "sessions" && openCreate;
@@ -301,7 +352,7 @@ export function projectScopeBarState(section, activeScope, {
 
     const serviceHref = scopeTargetHref("service", standaloneCreate ? "service" : section, { ...scopeCtx, extra: serviceExtra }) ?? "/settings/service";
     const workspaceHref = (wsParam !== null
-        ? scopeTargetHref("workspace", creatingSession ? "workspaces" : section, { ...scopeCtx, workspaceRooted })
+        ? scopeTargetHref("workspace", creatingSession ? "workspaces" : section, scopeCtx)
         : null)
         ?? "/settings/workspaces";
     const sessionHref = (wsParam !== null && sessParam !== null ? scopeTargetHref("session", section, scopeCtx) : null)

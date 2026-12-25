@@ -1,6 +1,6 @@
 // {§web-page-shell} Quiet header storage badge shown strictly when storage is in pressure or exceeded state.
 import { $, the } from "on_the_money";
-import { isFilesOnlyPolicy, onDaemonPolicy, onDaemonSurfaces } from "./endpoints.js";
+import { canAccessServiceSettings, onDaemonPolicy, onDaemonSurfaces } from "./endpoints.js";
 import { onOidcGrantChange } from "./oidc.js";
 import { formatStorageIndicator, onStorageSummary, storageSummary } from "./storage-format.js";
 
@@ -15,7 +15,7 @@ export default function initStorageIndicator(page) {
         const navList = $('header nav[aria-label="Main navigation"] > ul');
         if (!(navList instanceof HTMLUListElement)) return;
         const existing = $(navList, "[data-storage-indicator]");
-        if (page === "callback" || page === "error" || isFilesOnlyPolicy()) {
+        if (page === "callback" || page === "error" || !canAccessServiceSettings()) {
             existing?.remove();
             return;
         }
@@ -31,7 +31,7 @@ export default function initStorageIndicator(page) {
             "storage-label": projection.label,
             "storage-description": projection.description,
         });
-        const anchor = $(navList, "[data-module-surface], [data-header-settings], [data-header-close], [data-oidc-sign-out]");
+        const anchor = $(navList, "[data-module-surface], [data-role-preview-item], [data-header-chat], [data-header-files], [data-header-settings], [data-oidc-sign-out]");
         if (anchor instanceof HTMLElement && item.nextElementSibling !== anchor) {
             navList.insertBefore(item, anchor);
         }

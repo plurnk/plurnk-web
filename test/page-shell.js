@@ -35,6 +35,8 @@ export default async function verifyPageShell(page, { title, kind }) {
             assert.notEqual(style.shadow, "none", `${colorScheme}: ${kind} article receives substrate card presentation`);
             assert.notEqual(style.background, "rgba(0, 0, 0, 0)", `${colorScheme}: ${kind} article has a visible surface`);
         }
+    } else if (kind === "files") {
+        assert.equal(await page.locator("main > section#workspace-files").count(), 1, "files mounts full-bleed inside main");
     } else if (kind === "settings") {
         assert.equal(await page.locator("main > section#workspace-settings").count(), 1, "settings mounts full-bleed inside main without an artificial modal article");
     }
@@ -53,7 +55,7 @@ export default async function verifyPageShell(page, { title, kind }) {
             };
         });
         assert.equal(bounds.overflow, false, `${kind} fits ${width}px without horizontal scrolling`);
-        const expected = ["home", "search", "workspace", "session", "settings", "callback"].includes(kind) ? bounds.viewport : Math.min(bounds.readable, bounds.viewport);
+        const expected = ["home", "search", "workspace", "session", "files", "settings", "callback"].includes(kind) ? bounds.viewport : Math.min(bounds.readable, bounds.viewport);
         assert.ok(Math.abs(bounds.content - expected) < 1, `${kind} main width ${bounds.content} should be ${expected}`);
         assert.ok(Math.abs(bounds.header - bounds.viewport) < 1, `${kind} header spans the full viewport width`);
         const centers = await navigation.locator("li > a:visible, li > button:visible").evaluateAll((elements) => elements.map((element) => {

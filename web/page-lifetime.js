@@ -88,6 +88,21 @@ function isSameDocumentHashNavigation(url) {
     }
 }
 
+/** @param {string} url */
+function isExactCurrentUrlWithHash(url) {
+    if (typeof location !== "object" || location === null || typeof location.href !== "string") return false;
+    try {
+        const parsed = new URL(url, location.href);
+        return parsed.origin === location.origin
+            && parsed.pathname === location.pathname
+            && parsed.search === location.search
+            && parsed.hash !== ""
+            && parsed.hash === location.hash;
+    } catch {
+        return false;
+    }
+}
+
 /**
  * Suspend active visit streams (`/acp` pools and `/notifications` Watch SSE) before programmatic
  * document navigation so WebKit never tears down newly-started fetches mid-commit before `pagehide`.
@@ -99,6 +114,10 @@ export function navigateTo(url, { replace = false } = {}) {
     if (!isSameDocumentHashNavigation(url)) {
         if (!confirmPageLeave()) return;
         notifySuspend(true);
+        if (isExactCurrentUrlWithHash(url)) {
+            globalThis.location.reload();
+            return;
+        }
     }
     if (replace) {
         globalThis.location.replace(url);

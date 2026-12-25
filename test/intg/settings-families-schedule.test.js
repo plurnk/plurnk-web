@@ -336,7 +336,7 @@ test("{§web-workspace-settings} MCP registry, multi-key secrets, Skills Git dis
                         await mcpDisclosure.getByRole("combobox", { name: "Endpoint authentication", exact: true }).selectOption("bearer");
                         await mcpDisclosure.getByRole("textbox", { name: "Server alias", exact: true }).fill("edge-api");
                         await mcpDisclosure.getByLabel("Endpoint URL", { exact: true }).fill(mcpFixture.mcpUrl);
-                        await mcpDisclosure.getByRole("textbox", { name: "Bearer token reference", exact: true }).fill("${EDGE_TOKEN}");
+                        await mcpDisclosure.locator('input[name="bearerToken"]').fill("${EDGE_TOKEN}");
                         await mcpDisclosure.getByRole("button", { name: "Save server", exact: true }).click();
                         await page.waitForFunction(() => document.querySelector("#workspace-settings [data-settings-feedback]")?.getAttribute("data-feedback-level") === "error");
                         assert.equal(await mcpDisclosure.evaluate((el) => /** @type {HTMLDetailsElement} */ (el).open), true, "409 refusal keeps disclosure open");
@@ -353,7 +353,7 @@ test("{§web-workspace-settings} MCP registry, multi-key secrets, Skills Git dis
                         assert.equal(await mcpDisclosure.evaluate((el) => /** @type {HTMLDetailsElement} */ (el).open), false);
                         const edgeRow = mcpPanel.locator("[data-family-rows] > li", { hasText: "edge-api" });
                         await edgeRow.locator("details[data-entity-disclosure] > summary").click();
-                        await edgeRow.getByRole("button", { name: "Remove", exact: true }).click();
+                        await edgeRow.locator("button[data-family-remove]").click();
                         await page.waitForFunction(() => document.querySelectorAll('#workspace-settings [data-settings-panel="mcp"] [data-family-rows] > li').length === 2);
 
                         // Workspace-scope inline secrets atomic staging, admission diagnostics, and custom HTTP headers (#237, #238)
@@ -404,10 +404,55 @@ test("{§web-workspace-settings} MCP registry, multi-key secrets, Skills Git dis
                         assert.equal(await mcpDisclosure.locator('[data-mcp-header-row] input[name="headerName"]').nth(1).inputValue(), "X-MCP-Readonly");
                         assert.equal(await mcpDisclosure.locator('[data-mcp-header-row] input[name="headerValue"]').nth(1).inputValue(), "true");
                         await mcpDisclosure.locator("> summary").click();
-                        await copilotRow.getByRole("button", { name: "Remove", exact: true }).click();
+                        await copilotRow.locator("button[data-family-remove]").click();
                         await page.waitForFunction(() => document.querySelectorAll('#workspace-settings [data-settings-panel="mcp"] [data-family-rows] > li').length === 2);
 
-                        // Multi-key encrypted MCP secrets across Service & Workspace scopes (inline on service.mcp.replace)
+                        // Direct raw Bearer token + Edit preservation/rotation + direct API key header (X-API-Key) auto-stage encrypted secrets atomically!
+                        await mcpDisclosure.locator("> summary").click();
+                        await mcpDisclosure.locator('select[name="transport"]').selectOption("streamable-http");
+                        await mcpDisclosure.locator('input[name="alias"]').fill("direct-bearer-api");
+                        await mcpDisclosure.getByLabel("Endpoint URL", { exact: true }).fill(mcpFixture.mcpUrl);
+                        await mcpDisclosure.locator('select[name="authMode"]').selectOption("bearer");
+                        await mcpDisclosure.locator('input[name="bearerToken"]').fill("sk-direct-bearer-555");
+                        await mcpDisclosure.getByRole("button", { name: "Save server", exact: true }).click();
+                        await page.waitForFunction(() => [...document.querySelectorAll('#workspace-settings [data-settings-panel="mcp"] [data-family-rows] > li')].some((li) => li.textContent?.includes("direct-bearer-api")));
+                        assert.equal(mcpFixture.getLastMcpHeaders().authorization, "Bearer sk-direct-bearer-555");
+                        assert.doesNotMatch(await mcpPanel.textContent() ?? "", /sk-direct-bearer-555/u);
+                        const directBearerRow = mcpPanel.locator("[data-family-rows] > li", { hasText: "direct-bearer-api" });
+                        await directBearerRow.locator("details[data-entity-disclosure] > summary").click();
+                        await directBearerRow.locator("button[data-family-edit]").click();
+                        assert.equal(await mcpDisclosure.locator('select[name="authMode"]').inputValue(), "bearer");
+                        assert.equal(await mcpDisclosure.locator('input[name="bearerToken"]').inputValue(), "");
+                        assert.match(await mcpDisclosure.locator('input[name="bearerToken"]').getAttribute("placeholder") ?? "", /Stored \(\$\{MCP_BEARER_TOKEN\}\) — enter new token to rotate/u);
+                        // Saving Edit with blank bearerToken preserves the existing encrypted MCP_BEARER_TOKEN!
+                        await mcpDisclosure.getByRole("button", { name: "Save server", exact: true }).click();
+                        await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null);
+                        assert.equal(mcpFixture.getLastMcpHeaders().authorization, "Bearer sk-direct-bearer-555");
+                        await directBearerRow.locator("button[data-family-remove]").click();
+                        await page.waitForFunction(() => document.querySelectorAll('#workspace-settings [data-settings-panel="mcp"] [data-family-rows] > li').length === 2);
+
+                        await mcpDisclosure.locator("> summary").click();
+                        await mcpDisclosure.locator('select[name="transport"]').selectOption("streamable-http");
+                        await mcpDisclosure.locator('input[name="alias"]').fill("direct-apikey-api");
+                        await mcpDisclosure.getByLabel("Endpoint URL", { exact: true }).fill(mcpFixture.mcpUrl);
+                        await mcpDisclosure.locator('select[name="authMode"]').selectOption("api-key");
+                        assert.equal(await mcpDisclosure.locator('input[name="apiKeyHeader"]').inputValue(), "X-API-Key");
+                        await mcpDisclosure.locator('input[name="apiKeyValue"]').fill("sk-direct-apikey-888");
+                        await mcpDisclosure.getByRole("button", { name: "Save server", exact: true }).click();
+                        await page.waitForFunction(() => [...document.querySelectorAll('#workspace-settings [data-settings-panel="mcp"] [data-family-rows] > li')].some((li) => li.textContent?.includes("direct-apikey-api")));
+                        assert.equal(mcpFixture.getLastMcpHeaders()["x-api-key"], "sk-direct-apikey-888");
+                        assert.doesNotMatch(await mcpPanel.textContent() ?? "", /sk-direct-apikey-888/u);
+                        const directApiKeyRow = mcpPanel.locator("[data-family-rows] > li", { hasText: "direct-apikey-api" });
+                        await directApiKeyRow.locator("details[data-entity-disclosure] > summary").click();
+                        await directApiKeyRow.locator("button[data-family-edit]").click();
+                        assert.equal(await mcpDisclosure.locator('select[name="authMode"]').inputValue(), "api-key");
+                        assert.equal(await mcpDisclosure.locator('input[name="apiKeyHeader"]').inputValue(), "X-API-Key");
+                        assert.equal(await mcpDisclosure.locator('input[name="apiKeyValue"]').inputValue(), "");
+                        await mcpDisclosure.locator("> summary").click();
+                        await directApiKeyRow.locator("button[data-family-remove]").click();
+                        await page.waitForFunction(() => document.querySelectorAll('#workspace-settings [data-settings-panel="mcp"] [data-family-rows] > li').length === 2);
+
+                        // Multi-key encrypted MCP secrets inline inside each server row across Service & Workspace scopes + Workspace Override & Manage in Service
                         await page.locator('header [data-scope-link="service"]').click();
                         await page.waitForURL((url) => new URL(url).pathname === "/settings/mcp" && new URL(url).search === "");
                         await page.waitForFunction(() => document.querySelector('#workspace-settings [data-settings-panel="mcp"]')?.getAttribute("data-panel-scope") === "service" && document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null);
@@ -425,7 +470,9 @@ test("{§web-workspace-settings} MCP registry, multi-key secrets, Skills Git dis
                         assert.doesNotMatch(await mcpPanel.textContent() ?? "", /sk-nyc-secret-111|sk-nyc-backup-222/u);
                         const svcWeatherRow = mcpPanel.locator("[data-family-rows] > li", { hasText: "weather-tracker" });
                         await svcWeatherRow.locator("details[data-entity-disclosure] > summary").click();
-                        assert.equal(await svcWeatherRow.locator("[data-family-secrets]").textContent(), "Keys (2)");
+                        const svcSecretsBox = svcWeatherRow.locator("[data-mcp-inline-secrets]");
+                        await svcSecretsBox.waitFor({ state: "visible" });
+                        assert.equal(await svcSecretsBox.locator("[data-mcp-configured-keys] li").count(), 2);
 
                         await page.locator("header select[data-scope-workspace-select]").selectOption(wsName);
                         await page.waitForURL((url) => new URL(url).pathname === "/settings/mcp" && new URL(url).searchParams.get("workspace") === wsName);
@@ -435,19 +482,38 @@ test("{§web-workspace-settings} MCP registry, multi-key secrets, Skills Git dis
                         if (!(await wsWeatherRow.locator("details[data-entity-disclosure]").evaluate((el) => /** @type {HTMLDetailsElement} */ (el).open))) {
                             await wsWeatherRow.locator("details[data-entity-disclosure] > summary").click();
                         }
-                        assert.equal(await wsWeatherRow.locator("[data-family-secrets]").textContent(), "Keys (2 svc)");
-                        await wsWeatherRow.locator("[data-family-secrets]").click();
-                        const secretsBox = mcpPanel.locator("[data-mcp-secrets-box]");
-                        await secretsBox.waitFor({ state: "visible" });
-                        assert.match(await secretsBox.locator("[data-mcp-secrets-inherited]").textContent() ?? "", /Inherited from Service: WEATHER_BACKUP_KEY, WEATHER_KEY/u);
-                        await secretsBox.locator('[data-mcp-secret-row] input[name="secretName"]').first().fill("WEATHER_KEY");
-                        await secretsBox.locator('[data-mcp-secret-row] input[name="secretValue"]').first().fill("sk-elpaso-secret-999");
-                        await secretsBox.getByRole("button", { name: "Save keys", exact: true }).click();
-                        await page.waitForFunction(() => document.querySelectorAll("#workspace-settings [data-mcp-configured-keys] li").length === 1);
+                        assert.equal(await wsWeatherRow.locator("button[data-family-override]").isVisible(), true);
+                        assert.equal(await wsWeatherRow.locator("a[data-family-manage-service]").getAttribute("href"), "/settings/mcp");
+                        const wsSecretsBox = wsWeatherRow.locator("[data-mcp-inline-secrets]");
+                        await wsSecretsBox.waitFor({ state: "visible" });
+                        assert.match(await wsSecretsBox.locator("[data-mcp-secrets-inherited]").textContent() ?? "", /Inherited from Service: WEATHER_BACKUP_KEY, WEATHER_KEY/u);
+                        await wsSecretsBox.locator('[data-mcp-secret-row] input[name="secretName"]').first().fill("WEATHER_KEY");
+                        await wsSecretsBox.locator('[data-mcp-secret-row] input[name="secretValue"]').first().fill("sk-elpaso-secret-999");
+                        await wsSecretsBox.getByRole("button", { name: "Save keys", exact: true }).click();
+                        await page.waitForFunction(() => {
+                            const row = [...document.querySelectorAll('#workspace-settings [data-settings-panel="mcp"] [data-family-rows] > li')].find((li) => li.textContent?.includes("weather-tracker"));
+                            return (row?.querySelectorAll("[data-mcp-configured-keys] li").length ?? 0) === 1;
+                        });
                         assert.doesNotMatch(await mcpPanel.textContent() ?? "", /sk-elpaso-secret-999/u);
-                        assert.equal(await wsWeatherRow.locator("[data-family-secrets]").textContent(), "Keys (1)");
-                        await secretsBox.locator("[data-mcp-configured-keys] li").first().getByRole("button", { name: "Remove", exact: true }).click();
-                        await page.waitForFunction(() => document.querySelectorAll("#workspace-settings [data-mcp-configured-keys] li").length === 0);
+                        await wsSecretsBox.locator("[data-mcp-configured-keys] li").first().getByRole("button", { name: "Remove", exact: true }).click();
+                        await page.waitForFunction(() => {
+                            const row = [...document.querySelectorAll('#workspace-settings [data-settings-panel="mcp"] [data-family-rows] > li')].find((li) => li.textContent?.includes("weather-tracker"));
+                            return (row?.querySelectorAll("[data-mcp-configured-keys] li").length ?? 0) === 0;
+                        });
+
+                        // Environment (/settings/env): explicit Secret (encrypted) toggle encrypts arbitrary key names without _KEY/_TOKEN suffix!
+                        await settingsArticle.getByRole("link", { name: "Environment", exact: true }).click();
+                        await page.waitForURL((url) => new URL(url).pathname === "/settings/env");
+                        await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null);
+                        const envPanel = settingsArticle.locator('[data-settings-panel="env"]');
+                        const envDisclosure = envPanel.locator('details[data-family-disclosure="env"]');
+                        await envDisclosure.locator("> summary").click();
+                        await envDisclosure.getByRole("textbox", { name: "Variable name", exact: true }).fill("ACME_WEBHOOK_PASSCODE");
+                        assert.equal(await envDisclosure.locator("input[data-env-set-secret]").isChecked(), true);
+                        await envDisclosure.getByLabel("Variable value", { exact: true }).fill("super-secret-passcode-321");
+                        await envDisclosure.getByRole("button", { name: "Set", exact: true }).click();
+                        await page.waitForFunction(() => document.querySelector('#workspace-settings [data-settings-panel="env"] li[data-env-alias="ACME_WEBHOOK_PASSCODE"]') !== null);
+                        assert.doesNotMatch(await envPanel.textContent() ?? "", /super-secret-passcode-321/u);
 
                         // 2. Skills (/settings/skills): real local Git repo discovery with query filter + Add
                         await settingsArticle.getByRole("link", { name: "Skills", exact: true }).click();
@@ -469,13 +535,13 @@ test("{§web-workspace-settings} MCP registry, multi-key secrets, Skills Git dis
                         initialSkillCount + 1);
                         assert.equal(await skillsDisclosure.evaluate((el) => /** @type {HTMLDetailsElement} */ (el).open), false);
 
-                        // 3. Files (/settings/members): Membership rules disclosure, debounced live preview, Add rules, row Remove
-                        await settingsArticle.getByRole("link", { name: "Files", exact: true }).click();
+                        // 3. File rules (/settings/members): dedicated File membership rules panel with Open Files link, debounced live preview, Add rules, row Remove
+                        await settingsArticle.getByRole("link", { name: "File rules", exact: true }).click();
                         await page.waitForURL((url) => new URL(url).pathname === "/settings/members");
                         await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null);
                         const membersPanel = settingsArticle.locator('[data-settings-panel="members"]');
-                        assert.equal(await membersPanel.locator("[data-files-browser]").isVisible(), true);
-                        await membersPanel.locator("details[data-members-rules] > summary").click();
+                        assert.equal(await membersPanel.locator("[data-files-browser]").count(), 0, "Files tree browser lives on /files/<workspace>, not /settings/members");
+                        assert.equal(await membersPanel.locator("a[data-members-open-files]").getAttribute("href"), `/files/${encodeURIComponent(wsName)}`);
                         const initialMemberCount = await membersPanel.locator("[data-family-rows] > li").count();
                         const membersDisclosure = membersPanel.locator('details[data-family-disclosure="members"]');
                         assert.equal(await membersDisclosure.locator("[data-family-discover-form]").count(), 0);

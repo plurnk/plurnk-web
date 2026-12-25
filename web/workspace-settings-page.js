@@ -3,28 +3,39 @@
 import { $, $$, on, the } from "on_the_money";
 import {
     directoryPath,
+    filesPath,
     resolveSettingsScope,
-    settingsCloseHref,
     settingsPath,
     subtabHref,
 } from "../src/directory-addresses.js";
-import { formatPageTitle, isFilesOnlyPolicy, resolveWorkspaceFileAccess } from "./endpoints.js";
+import {
+    canAccessServiceSettings,
+    formatPageTitle,
+    hasAnyChatPolicy,
+    resolveWorkspaceAcp,
+    resolveWorkspaceChatAccess,
+    resolveWorkspaceFileAccess,
+    resolveWorkspaceSessionAccess,
+    resolveWorkspaceSettingsHref,
+} from "./endpoints.js";
 import renderInPageError from "./error-view.js";
 import describeFailure from "./failure.js";
 import managementAction from "./management-action.js";
 import { isPageDeparture, navigateTo, onPageResume, onPageSuspend } from "./page-lifetime.js";
+import { syncRolePreviewChrome } from "./role-preview.js";
 import { subscribeWorkspaceNotifications } from "./workspace-notifications.js";
 import {
     parseWorkspaceList,
     parseWorkspaceSessions,
     renderScopeBarDom,
+    syncHeaderModeNav,
 } from "./workspace-records.js";
 import {
     SERVICE_CAPABLE_SECTIONS,
+    canAuthorizeSettingsPage,
     createWorkspaceSettingsController,
     dispatchSettingsNotification,
     isSettingsSection,
-    isSettingsSectionAvailable,
 } from "./workspace-settings.js";
 
 /** @typedef {import("./workspace-records.js").WorkspaceSummary} WorkspaceSummary */
@@ -55,11 +66,14 @@ export default async function observeWorkspaceSettings(main) {
     const creatingWorkspace = activeSection === "workspaces" && openCreate;
     const from = (queryParams.get("from") ?? main.dataset.settingsFrom ?? "") === "search" ? "search" : null;
     the(article, "ws-settings-loading", "true");
+    let controllerReady = false;
+    on(article, "submit", "form", (event) => {
+        if (!controllerReady) event.preventDefault();
+    });
 
     let workspaceId = 0;
     let currentWorkspaceName = queryParams.get("workspace") ?? main.dataset.workspaceName ?? "";
     let sessionName = queryParams.get("session") || main.dataset.sessionName || null;
-    let openFilePath = (queryParams.get("file") ?? main.dataset.initialFile ?? "").trim() || null;
     /** @type {boolean | null} */
     let hasProjectRoot = main.dataset.hasProjectRoot === "false"
         ? false
@@ -68,6 +82,8 @@ export default async function observeWorkspaceSettings(main) {
             : null;
     /** @type {import("./endpoints.js").FileAccessLevel} */
     let fileAccess = "write";
+    /** @type {WorkspaceSummary | null} */
+    let currentWorkspaceRecord = null;
     /** @type {WorkspaceSummary[] | undefined} */
     let preloadedWorkspaces;
     /** @type {{ readonly sessions: readonly SessionDirectoryRow[], readonly knownNames?: Iterable<string> } | undefined} */
@@ -96,13 +112,19 @@ export default async function observeWorkspaceSettings(main) {
                 sessionName: sessName,
                 openCreate,
                 from,
-                workspaceRooted: hasProjectRoot === true,
                 workspaceGlyph,
             });
+            if (currentWorkspaceRecord !== null && !resolveWorkspaceAcp(currentWorkspaceRecord)) {
+                const wsLink = $(scopeBar, 'a[data-scope-link="workspace"]');
+                const fallbackWsHref = resolveWorkspaceSettingsHref(currentWorkspaceRecord, sessName);
+                if (wsLink instanceof HTMLAnchorElement && fallbackWsHref !== null) {
+                    the(wsLink, { "scope-workspace-href": fallbackWsHref });
+                }
+            }
 
             const subnavWrap = $(article, "[data-service-subnav-wrap]");
             if (subnavWrap instanceof HTMLElement) {
-                subnavWrap.hidden = standaloneCreate || isFilesOnlyPolicy();
+                subnavWrap.hidden = standaloneCreate;
             }
 
             for (const subLink of $$(article, "ul[data-service-subnav] a[data-settings-section]")) {
@@ -117,21 +139,40 @@ export default async function observeWorkspaceSettings(main) {
             }
         }
 
-        const closeItem = $("header [data-header-close]");
-        const closeLink = $("header a[data-settings-close]");
-        if (isFilesOnlyPolicy()) {
-            if (closeItem instanceof HTMLElement) closeItem.hidden = true;
-            return;
-        }
-        if (closeItem instanceof HTMLElement) closeItem.hidden = false;
-        if (closeLink instanceof HTMLElement) {
-            const closeHref = settingsCloseHref({
-                workspace: wsName || null,
-                session: sessName,
-                from,
-            });
-            the(closeLink, { "workspace-back-path": closeHref });
-        }
+        const chatAllowed = currentWorkspaceRecord !== null
+            ? resolveWorkspaceChatAccess(currentWorkspaceRecord)
+            : hasAnyChatPolicy();
+        const chatHref = chatAllowed
+            ? (wsName
+                ? ((sessName ? directoryPath({ kind: "session", workspace: wsName, session: sessName }) : null)
+                    ?? directoryPath({ kind: "workspace", workspace: wsName })
+                    ?? "/")
+                : (from === "search" ? "/search" : "/"))
+            : null;
+        const wsFilesHref = wsName && hasProjectRoot === true && fileAccess !== "none"
+            ? filesPath(wsName)
+            : null;
+        const selfSettingsHref = settingsPath(activeSection, {
+            workspace: wsName || null,
+            session: sessName,
+            extra: {
+                ...(openCreate ? { new: "1" } : {}),
+                ...(from === "search" ? { from: "search" } : {}),
+            },
+        }) ?? `/settings/${activeSection}`;
+
+        syncHeaderModeNav({
+            activeSurface: "settings",
+            chatHref,
+            filesHref: wsFilesHref,
+            settingsHref: selfSettingsHref,
+        });
+        syncRolePreviewChrome({
+            workspaceName: wsName,
+            workspaceId,
+            hasProjectRoot: hasProjectRoot === true,
+            sessionName: sessName,
+        });
     }
 
     if (currentWorkspaceName !== "" && directoryPath({ kind: "workspace", workspace: currentWorkspaceName }) === null) {
@@ -146,21 +187,8 @@ export default async function observeWorkspaceSettings(main) {
         if (pageLifetime.signal.aborted) return;
         preloadedWorkspaces = listedWorkspaces;
 
-        const filesOnly = isFilesOnlyPolicy();
-        if (filesOnly && !isSettingsSectionAvailable(activeSection)) {
-            renderInPageError(
-                main,
-                403,
-                "This settings section is unavailable for your current access.",
-                "Open an accessible workspace's Files view from Home.",
-            );
-            return;
-        }
-        const accessibleWorkspaces = filesOnly
-            ? listedWorkspaces.filter((ws) => ws.archivedAt === null && resolveWorkspaceFileAccess(ws) !== "none")
-            : listedWorkspaces;
-
-        const staysServiceScoped = !filesOnly && (
+        const serviceAllowed = canAccessServiceSettings();
+        const staysServiceScoped = serviceAllowed && (
             activeSection === "service"
             || activeSection === "help"
             || SERVICE_CAPABLE_SECTIONS.has(activeSection)
@@ -168,28 +196,36 @@ export default async function observeWorkspaceSettings(main) {
             || creatingWorkspace
         );
         const matchedWorkspace = currentWorkspaceName !== ""
-            ? (filesOnly ? accessibleWorkspaces : listedWorkspaces).find(({ name }) => name === currentWorkspaceName)
+            ? listedWorkspaces.find(({ name }) => name === currentWorkspaceName)
             : (staysServiceScoped
                 ? undefined
-                : ((filesOnly ? accessibleWorkspaces : listedWorkspaces).find(({ archivedAt }) => archivedAt === null)
-                    ?? (filesOnly ? accessibleWorkspaces : listedWorkspaces)[0]));
+                : (listedWorkspaces.find(({ archivedAt }) => archivedAt === null) ?? listedWorkspaces[0]));
 
-        if (!matchedWorkspace) {
-            if (filesOnly) {
-                const deniedExplicit = currentWorkspaceName !== ""
-                    && listedWorkspaces.some(({ name }) => name === currentWorkspaceName);
-                renderInPageError(
-                    main,
-                    deniedExplicit ? 403 : (currentWorkspaceName !== "" ? 404 : 403),
-                    deniedExplicit
-                        ? "You do not have permission to access files in this workspace."
-                        : (currentWorkspaceName !== ""
-                            ? "Workspace not found."
-                            : "No accessible files workspaces are available."),
-                    "Return Home to view your accessible workspaces.",
-                );
+        const resolvedScope = resolveSettingsScope(activeSection, {
+            workspace: matchedWorkspace?.name ?? (currentWorkspaceName || null),
+            session: sessionName,
+        });
+
+        if (!canAuthorizeSettingsPage(activeSection, {
+            scope: resolvedScope,
+            sessionName,
+            workspace: matchedWorkspace ?? null,
+            openCreate,
+        })) {
+            if (currentWorkspaceName !== "" && !matchedWorkspace) {
+                renderInPageError(main, 404, "Workspace not found.");
                 return;
             }
+            renderInPageError(
+                main,
+                403,
+                "This settings section is unavailable for your current access.",
+                "Return to an accessible workspace or surface.",
+            );
+            return;
+        }
+
+        if (!matchedWorkspace) {
             const allowWithoutWorkspace = staysServiceScoped || activeSection === "workspaces";
             if (currentWorkspaceName !== "" || !allowWithoutWorkspace) {
                 renderInPageError(main, 404, "Workspace not found.");
@@ -197,6 +233,7 @@ export default async function observeWorkspaceSettings(main) {
             }
             syncNavigationLinks("", null);
         } else {
+            currentWorkspaceRecord = matchedWorkspace;
             workspaceId = matchedWorkspace.id;
             currentWorkspaceName = matchedWorkspace.name;
             hasProjectRoot = matchedWorkspace.projectRoot !== null;
@@ -210,10 +247,7 @@ export default async function observeWorkspaceSettings(main) {
             if (wsArchived) article.dataset.workspaceArchived = "true";
             else delete article.dataset.workspaceArchived;
 
-            if (filesOnly) {
-                sessionName = null;
-                main.dataset.sessionName = "";
-            } else {
+            if (resolveWorkspaceSessionAccess(matchedWorkspace)) {
                 const sessionsRes = await managementAction("workspace.sessions", {
                     workspaceId,
                     includeArchived: true,
@@ -225,8 +259,15 @@ export default async function observeWorkspaceSettings(main) {
                 const activeRow = sessionName
                     ? (parsedSessions.sessions.find((r) => r.name === sessionName) ?? null)
                     : null;
-                if (!activeRow) sessionName = null;
+                if (!activeRow && !openCreate) {
+                    sessionName = resolvedScope === "session"
+                        ? (parsedSessions.sessions.find((r) => !r.archived)?.name ?? parsedSessions.sessions[0]?.name ?? null)
+                        : null;
+                }
                 main.dataset.sessionName = sessionName ?? "";
+            } else {
+                sessionName = null;
+                main.dataset.sessionName = "";
             }
 
             the("page-title", formatPageTitle(`${currentWorkspaceName} · ${sectionLabel}`));
@@ -272,30 +313,15 @@ export default async function observeWorkspaceSettings(main) {
             activeSection,
             initialQuery: queryParams.get("q") ?? "",
             initialHelpFilter: queryParams.get("cmd") ?? "",
-            initialFile: openFilePath ?? "",
             initialLoading: true,
             openCreate,
             from,
             scopeBar: scopeBar instanceof HTMLElement ? scopeBar : null,
-            onFileChange(nextFile) {
-                openFilePath = nextFile;
-                syncNavigationLinks(currentWorkspaceName, sessionName);
-                const extra = {
-                    ...(nextFile ? { file: nextFile } : {}),
-                    ...(from === "search" ? { from: "search" } : {}),
-                };
-                const nextUrl = settingsPath(activeSection, {
-                    workspace: currentWorkspaceName || null,
-                    session: sessionName,
-                    extra: Object.keys(extra).length > 0 ? extra : undefined,
-                });
-                if (nextUrl !== null && typeof history === "object") {
-                    history.replaceState(null, "", nextUrl);
-                }
-            },
+            currentWorkspace: currentWorkspaceRecord,
             preloadedWorkspaces,
             preloadedSessions,
         });
+        controllerReady = true;
     } catch (error) {
         if (pageLifetime.signal.aborted || isPageDeparture(error)) return;
         throw error;
@@ -322,6 +348,9 @@ export default async function observeWorkspaceSettings(main) {
                 onCurrentWorkspaceRenamed(name) {
                     currentWorkspaceName = name;
                     main.dataset.workspaceName = name;
+                    if (currentWorkspaceRecord !== null) {
+                        currentWorkspaceRecord = { ...currentWorkspaceRecord, name };
+                    }
                     if (preloadedWorkspaces !== undefined) {
                         preloadedWorkspaces = preloadedWorkspaces.map((ws) => (ws.id === workspaceId ? { ...ws, name } : ws));
                     }
@@ -332,21 +361,17 @@ export default async function observeWorkspaceSettings(main) {
                             input.value = name;
                         }
                     }
-                    const extra = {
-                        ...(activeSection === "members" && openFilePath ? { file: openFilePath } : {}),
-                        ...(from === "search" ? { from: "search" } : {}),
-                    };
                     const nextSettingsPath = settingsPath(activeSection, {
                         workspace: name,
                         session: sessionName,
-                        extra: Object.keys(extra).length > 0 ? extra : undefined,
+                        extra: from === "search" ? { from: "search" } : undefined,
                     });
                     if (nextSettingsPath !== null && typeof history === "object") {
                         history.replaceState(null, "", nextSettingsPath);
                     }
                 },
                 onCurrentWorkspaceDeleted() {
-                    navigateTo(isFilesOnlyPolicy() ? "/" : "/settings/service");
+                    navigateTo(canAccessServiceSettings() ? "/settings/service" : "/");
                 },
             });
         },

@@ -10,9 +10,10 @@ import {
     DEFAULT_SETTINGS_TAB_GLYPH,
 } from "./brand.js";
 import {
+    directoryPath,
+    filesPath,
     projectScopeBarState,
     resolveSettingsScope,
-    settingsCloseHref,
     settingsPath,
     subtabHref,
     subtabsForScope,
@@ -35,6 +36,7 @@ export const TEMPLATE_BANK_ORDER = Object.freeze([
     "shell.html",
     "overview.html",
     "workbench.html",
+    "files.html",
     "settings.html",
     "schedule.html",
     "session.html",
@@ -51,7 +53,7 @@ export const BUILTIN_SECTION_META = Object.freeze({
     skills: { label: "Skills", glyph: "📚", i18n: "ws-settings-tab-skills" },
     schedule: { label: "Schedule", glyph: "⏰", i18n: "ws-settings-tab-schedule" },
     personas: { label: "Personas", glyph: "🎭", i18n: "ws-settings-tab-personas" },
-    members: { label: "Files", glyph: "📎", i18n: "ws-settings-tab-files" },
+    members: { label: "File rules", glyph: "📎", i18n: "ws-settings-tab-file-rules" },
     env: { label: "Environment", glyph: "🔐", i18n: "ws-settings-tab-env" },
     help: { label: "Help", glyph: "❓", i18n: "ws-settings-tab-help" },
 });
@@ -104,8 +106,7 @@ function loadShells(shellsDir) {
         headerSearch: read("header-search.html"),
         headerSearchSelect: read("header-search-select.html"),
         headerSessionSelect: read("header-session-select.html"),
-        headerSettingsItem: read("header-settings-item.html"),
-        headerCloseItem: read("header-close-item.html"),
+        headerModeItems: read("header-mode-items.html"),
         scopeBar: read("scope-bar.html"),
         scopeOption: read("scope-option.html"),
         callback: read("callback.html"),
@@ -114,6 +115,7 @@ function loadShells(shellsDir) {
         search: read("search.html"),
         searchHiddenInput: read("search-hidden-input.html"),
         session: read("session.html"),
+        files: read("files.html"),
         workspaceTabs: read("workspace-tabs.html"),
         settings: read("settings.html"),
         settingsSubtabBuiltin: read("settings-subtab-builtin.html"),
@@ -311,9 +313,42 @@ export default class Documents {
     }
 
     /**
+     * @param {{
+     *   readonly chatHref: string,
+     *   readonly filesHref: string,
+     *   readonly settingsHref: string,
+     *   readonly current?: "chat" | "files" | "settings" | null,
+     *   readonly chatHidden?: boolean,
+     *   readonly filesHidden?: boolean,
+     *   readonly settingsHidden?: boolean,
+     * }} options
+     */
+    #headerModeItems({
+        chatHref,
+        filesHref,
+        settingsHref,
+        current = null,
+        chatHidden = false,
+        filesHidden = false,
+        settingsHidden = false,
+    }) {
+        return fill(this.#shells.headerModeItems, {
+            chatHref: escapeHtml(chatHref),
+            filesHref: escapeHtml(filesHref),
+            settingsHref: escapeHtml(settingsHref),
+            chatCurrentAttr: current === "chat" ? ' aria-current="page"' : "",
+            filesCurrentAttr: current === "files" ? ' aria-current="page"' : "",
+            settingsCurrentAttr: current === "settings" ? ' aria-current="page"' : "",
+            chatHiddenAttr: chatHidden ? " hidden" : "",
+            filesHiddenAttr: filesHidden ? " hidden" : "",
+            settingsHiddenAttr: settingsHidden ? " hidden" : "",
+        });
+    }
+
+    /**
      * @param {string} title
      * @param {string} body
-     * @param {"home" | "search" | "session" | "settings" | "callback" | "error"} kind
+     * @param {"home" | "search" | "session" | "files" | "settings" | "callback" | "error"} kind
      * @param {{ headerLead?: string, headerNavTail?: string, footer?: string, mainAttributes?: string, pageScriptHrefs?: readonly string[], styleNonce?: string | null }} [slots]
      */
     #render(title, body, kind, {
@@ -389,8 +424,16 @@ export default class Documents {
         const kindFilter = ["all", "root", "work"].includes(query.kind ?? "") ? (query.kind ?? "all") : "all";
 
         const headerLead = `${this.#regularSearchLink({ current: true })}${this.#shells.headerSearchSelect}`;
-        const headerNavTail = fill(this.#shells.headerSettingsItem, {
-            href: "/settings/service?from=search",
+        const chatHref = (workspace
+            ? ((session ? directoryPath({ kind: "session", workspace, session }) : null)
+                ?? directoryPath({ kind: "workspace", workspace }))
+            : null) ?? "/";
+        const filesHref = (workspace ? filesPath(workspace) : null) ?? "/";
+        const headerNavTail = this.#headerModeItems({
+            chatHref,
+            filesHref,
+            settingsHref: "/settings/service?from=search",
+            filesHidden: true,
         });
 
         const contextInputs = [];
@@ -453,13 +496,19 @@ export default class Documents {
      * @param {{ readonly styleNonce?: string | null }} [options]
      */
     session(workspaceName, { styleNonce = null } = {}) {
+        const chatHref = directoryPath({ kind: "workspace", workspace: workspaceName }) ?? "/";
+        const wsFilesHref = filesPath(workspaceName) ?? "/";
         const workspacesHref = settingsPath("workspaces", { workspace: workspaceName }) ?? "/settings/workspaces";
         const newSessionHref = settingsPath("sessions", { workspace: workspaceName, extra: { new: "1" } }) ?? "/settings/sessions?new=1";
         const escapedWorkspace = escapeHtml(workspaceName);
 
         const headerLead = `${this.#regularSearchLink()}${fill(this.#shells.headerSessionSelect, { workspaceName: escapedWorkspace })}`;
-        const headerNavTail = fill(this.#shells.headerSettingsItem, {
-            href: escapeHtml(workspacesHref),
+        const headerNavTail = this.#headerModeItems({
+            chatHref,
+            filesHref: wsFilesHref,
+            settingsHref: workspacesHref,
+            current: "chat",
+            filesHidden: true,
         });
         const tabs = fill(this.#shells.workspaceTabs, {
             workspaceName: escapedWorkspace,
@@ -470,6 +519,38 @@ export default class Documents {
             headerNavTail,
             footer: tabs,
             mainAttributes: ` data-requested-workspace="${escapedWorkspace}"`,
+            styleNonce,
+        });
+    }
+
+    /**
+     * {§web-directory-documents} {§web-workspace-files} {§web-page-shell} Static collaborative workspace Files shell (`GET /files/<workspace>`).
+     * @param {string} workspaceName
+     * @param {{ readonly file?: string, readonly styleNonce?: string | null }} [options]
+     */
+    files(workspaceName, { file = "", styleNonce = null } = {}) {
+        const chatHref = directoryPath({ kind: "workspace", workspace: workspaceName }) ?? "/";
+        const wsFilesHref = filesPath(workspaceName) ?? "/";
+        const workspacesHref = settingsPath("workspaces", { workspace: workspaceName }) ?? "/settings/workspaces";
+        const escapedWorkspace = escapeHtml(workspaceName);
+        const initialFile = typeof file === "string" && file.isWellFormed() ? file.trim().replace(/^\/+/u, "") : "";
+
+        const headerLead = `${this.#regularSearchLink()}${fill(this.#shells.headerSessionSelect, { workspaceName: escapedWorkspace })}`;
+        const headerNavTail = this.#headerModeItems({
+            chatHref,
+            filesHref: wsFilesHref,
+            settingsHref: workspacesHref,
+            current: "files",
+        });
+        const body = fill(this.#shells.files, {
+            workspaceName: escapedWorkspace,
+        });
+        const mainAttributes = ` data-requested-workspace="${escapedWorkspace}"`
+            + (initialFile ? ` data-initial-file="${escapeHtml(initialFile)}"` : "");
+        return this.#render(`${workspaceName} · Files`, body, "files", {
+            headerLead,
+            headerNavTail,
+            mainAttributes,
             styleNonce,
         });
     }
@@ -599,12 +680,11 @@ export default class Documents {
     }
 
     /**
-     * {§web-workspace-settings} {§web-settings-extensions} {§web-workspace-files} Static single-row-header Settings shell (`GET /settings/<section>`).
+     * {§web-workspace-settings} {§web-settings-extensions} Static single-row-header Settings shell (`GET /settings/<section>`).
      * @param {string} section
      * @param {{
      *   readonly workspace?: string,
      *   readonly session?: string | null,
-     *   readonly file?: string,
      *   readonly openCreate?: boolean,
      *   readonly from?: string | null,
      *   readonly styleNonce?: string | null,
@@ -616,7 +696,6 @@ export default class Documents {
         }
         const workspaceName = query.workspace ?? "";
         const sessionName = query.session ?? "";
-        const initialFile = typeof query.file === "string" && query.file.isWellFormed() ? query.file.trim() : "";
         const openCreate = query.openCreate === true;
         const from = query.from === "search" ? "search" : null;
 
@@ -632,13 +711,22 @@ export default class Documents {
         });
 
         const headerLead = this.#settingsScopeHeader(section, effectiveScope, workspaceName, sessionName, openCreate, from);
-        const closeHref = settingsCloseHref({
+        const chatHref = (workspaceName
+            ? ((sessionName ? directoryPath({ kind: "session", workspace: workspaceName, session: sessionName }) : null)
+                ?? directoryPath({ kind: "workspace", workspace: workspaceName }))
+            : null) ?? "/";
+        const wsFilesHref = (workspaceName ? filesPath(workspaceName) : null) ?? "/";
+        const selfSettingsHref = settingsPath(section, {
             workspace: workspaceName || null,
             session: sessionName || null,
-            from,
-        });
-        const headerNavTail = fill(this.#shells.headerCloseItem, {
-            href: escapeHtml(closeHref),
+            extra: from === "search" ? { from: "search" } : undefined,
+        }) ?? `/settings/${section}`;
+        const headerNavTail = this.#headerModeItems({
+            chatHref,
+            filesHref: wsFilesHref,
+            settingsHref: selfSettingsHref,
+            current: "settings",
+            filesHidden: true,
         });
 
         const extensionById = new Map(this.#settingsTabs.map((tab) => [tab.id, tab]));
@@ -721,7 +809,6 @@ export default class Documents {
         const mainAttributes = ` data-settings-section="${escapeHtml(section)}"`
             + (workspaceName ? ` data-workspace-name="${escapeHtml(workspaceName)}"` : "")
             + (sessionName ? ` data-session-name="${escapeHtml(sessionName)}"` : "")
-            + (section === "members" && initialFile ? ` data-initial-file="${escapeHtml(initialFile)}"` : "")
             + (openCreate ? ' data-open-create="true"' : "")
             + (from !== null ? ` data-settings-from="${from}"` : "");
         const title = workspaceName ? `${workspaceName} · ${sectionLabel}` : sectionLabel;

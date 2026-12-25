@@ -159,7 +159,12 @@ export default async function verifyStatus(t) {
                     assert.equal(await page.locator("#session-status > [data-status-line] [aria-live], #session-status > [data-status-line] [role=status]").count(), 0, "ticking gauges do not announce every second");
                     assert.equal(
                         await page.locator('header a[data-nav="settings"]').getAttribute("href"),
-                        "/settings/members?workspace=review+%3Cscript%3E%26%40%25&session=session1",
+                        "/settings/workspaces?workspace=review+%3Cscript%3E%26%40%25&session=session1",
+                    );
+                    assert.equal(await page.locator('header a[data-nav="files"]').isVisible(), true);
+                    assert.equal(
+                        await page.locator('header a[data-nav="files"]').getAttribute("href"),
+                        "/files/review%20%3Cscript%3E%26%40%25",
                     );
                     assert.equal(await page.locator('#session-directory').count(), 0);
                     assert.equal(await page.locator('#workspace-tabs a[aria-current="true"]').getAttribute("data-tab-session"), "session1");

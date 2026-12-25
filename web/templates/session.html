@@ -124,6 +124,10 @@
                     <span data-i18n="env-value-label">Value</span>
                     <input type="password" name="value" placeholder="Value" aria-label="Variable value" autocomplete="off" spellcheck="false">
                 </label>
+                <label data-env-secret-toggle>
+                    <input type="checkbox" name="secret" value="1" data-env-set-secret checked>
+                    <span data-i18n="env-secret-label">Secret (encrypted)</span>
+                </label>
                 <button type="submit" data-i18n="env-set">Set</button>
             </fieldset>
         </form>

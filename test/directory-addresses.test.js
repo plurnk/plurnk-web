@@ -8,16 +8,18 @@ import { createDevServer, createPreviewServer } from "../scripts/dev-server.mjs"
 import {
     DEFAULT_SESSION_NAME,
     directoryPath,
+    filesPath,
     nextSequentialName,
     parseDirectory,
+    parseFilesDirectory,
     parseSessionHash,
     parseSettingsSection,
     projectScopeBarState,
     resolveSettingsScope,
     scopeTargetHref,
     searchPath,
-    settingsCloseHref,
     settingsPath,
+    settingsReturnHref,
     subtabHref,
     subtabsForScope,
 } from "../src/directory-addresses.js";
@@ -76,7 +78,20 @@ test("{§web-directory-addresses} generated paths preserve exact identities thro
             assert.equal(url.origin, "https://example.test");
             assert.deepEqual(parseDirectory(url.pathname + url.search + url.hash), directory, url.href);
         }
+        if (directory.kind === "workspace") {
+            const expectedFiles = expected.replace(/^\/~\//u, "/files/");
+            assert.equal(filesPath(directory.workspace), expectedFiles);
+            assert.deepEqual(parseFilesDirectory(expectedFiles), { kind: "workspace", workspace: directory.workspace });
+            const withFile = filesPath(directory.workspace, { file: "docs/bylaws.md" });
+            assert.equal(withFile, `${expectedFiles}?file=docs%2Fbylaws.md`);
+            assert.deepEqual(parseFilesDirectory(withFile ?? ""), { kind: "workspace", workspace: directory.workspace });
+        }
     }
+    assert.deepEqual(parseFilesDirectory("/files"), { kind: "root" });
+    assert.deepEqual(parseFilesDirectory("/files/"), { kind: "root" });
+    assert.equal(filesPath("../bad"), null);
+    assert.equal(parseFilesDirectory("/files/a/.."), null);
+    assert.equal(parseFilesDirectory("/~/work"), null);
 });
 
 test("{§web-directory-addresses} delimiters precede one decoding pass and parseSessionHash ignores footnote fragments", () => {
@@ -133,10 +148,13 @@ test("{§web-workspace-creation} {§web-session-creation} {§web-workspace-setti
     assert.equal(settingsPath("workspaces", { workspace: "../legacy" }), null);
     assert.equal(settingsPath("BadSlug"), null);
 
-    assert.equal(settingsCloseHref({ workspace: "work", session: "s1" }), "/~/work#s1");
-    assert.equal(settingsCloseHref({ workspace: "work" }), "/~/work");
-    assert.equal(settingsCloseHref({ from: "search" }), "/search");
-    assert.equal(settingsCloseHref({}), "/");
+    assert.equal(settingsReturnHref({ workspace: "work", session: "s1" }), "/~/work#s1");
+    assert.equal(settingsReturnHref({ workspace: "work" }), "/~/work");
+    assert.equal(settingsReturnHref({ workspace: "work", chatAllowed: false, filesAllowed: true }), "/files/work");
+    assert.equal(settingsReturnHref({ workspace: "work", chatAllowed: false, filesAllowed: false }), "/");
+    assert.equal(settingsReturnHref({ from: "search" }), "/search");
+    assert.equal(settingsReturnHref({ from: "search", searchAllowed: false }), "/");
+    assert.equal(settingsReturnHref({}), "/");
 
     const allowed = new Set(["service", "workspaces", "sessions", "help", "account"]);
     assert.equal(parseSettingsSection("/settings/service", allowed), "service");
@@ -170,7 +188,7 @@ test("{§web-workspace-creation} {§web-session-creation} {§web-workspace-setti
 
     assert.deepEqual(subtabsForScope("service"), ["service", "models", "personas", "skills", "mcp", "env", "help"]);
     assert.deepEqual(subtabsForScope("service", ["account", "billing"]), ["service", "models", "personas", "skills", "mcp", "env", "account", "billing", "help"]);
-    assert.deepEqual(subtabsForScope("workspace"), ["members", "workspaces", "models", "personas", "skills", "mcp", "env", "schedule"]);
+    assert.deepEqual(subtabsForScope("workspace"), ["workspaces", "models", "personas", "skills", "mcp", "env", "schedule", "members"]);
     assert.deepEqual(subtabsForScope("session"), ["sessions", "models", "personas", "env"]);
 
     assert.equal(subtabHref("models", "service", { workspace: "work", session: "s1" }), "/settings/models");
@@ -191,31 +209,22 @@ test("{§web-workspace-creation} {§web-session-creation} {§web-workspace-setti
     assert.equal(scopeTargetHref("workspace", "models", { workspace: "work", session: "s1" }), "/settings/models?workspace=work");
     assert.equal(scopeTargetHref("workspace", "personas", { workspace: "work", session: "s1" }), "/settings/personas?workspace=work");
     assert.equal(scopeTargetHref("workspace", "sessions", { workspace: "work", session: "s1" }), "/settings/workspaces?workspace=work");
-    // {§web-workspace-settings} Downward workspace travel: rooted workspaces default to Files, folderless to Workspace; a section with a workspace contract always wins.
+    // {§web-workspace-settings} Downward workspace travel lands on Workspace (`workspaces`) when the current section has no workspace contract, and preserves workspace-capable sections.
     for (const unconstrained of ["service", "sessions", "help"]) {
-        assert.equal(scopeTargetHref("workspace", unconstrained, { workspace: "work", workspaceRooted: true }), `/settings/members?workspace=work`, unconstrained);
         assert.equal(scopeTargetHref("workspace", unconstrained, { workspace: "work" }), `/settings/workspaces?workspace=work`, unconstrained);
-        assert.equal(scopeTargetHref("workspace", unconstrained, { workspace: "work", workspaceRooted: false }), `/settings/workspaces?workspace=work`, unconstrained);
     }
-    assert.equal(scopeTargetHref("workspace", "models", { workspace: "work", session: "s1", workspaceRooted: true }), "/settings/models?workspace=work");
-    assert.equal(scopeTargetHref("workspace", "members", { workspace: "work", workspaceRooted: false }), "/settings/members?workspace=work");
+    assert.equal(scopeTargetHref("workspace", "models", { workspace: "work", session: "s1" }), "/settings/models?workspace=work");
+    assert.equal(scopeTargetHref("workspace", "members", { workspace: "work" }), "/settings/members?workspace=work");
     assert.equal(scopeTargetHref("session", "mcp", { workspace: "work", session: "s1" }), "/settings/sessions?workspace=work&session=s1");
     assert.equal(scopeTargetHref("session", "models", { workspace: "work", session: "s1" }), "/settings/models?workspace=work&session=s1");
     assert.equal(scopeTargetHref("session", "personas", { workspace: "work", session: "s1" }), "/settings/personas?workspace=work&session=s1");
     assert.equal(scopeTargetHref("session", "env", { workspace: "work", session: "s1" }), "/settings/env?workspace=work&session=s1");
 
-    const rootedFromSession = projectScopeBarState("sessions", "session", {
+    const fromSession = projectScopeBarState("sessions", "session", {
         workspace: "work",
         session: "s1",
-        workspaceRooted: true,
     });
-    assert.equal(rootedFromSession.workspaceHref, "/settings/members?workspace=work");
-    const folderlessFromSession = projectScopeBarState("sessions", "session", {
-        workspace: "work",
-        session: "s1",
-        workspaceRooted: false,
-    });
-    assert.equal(folderlessFromSession.workspaceHref, "/settings/workspaces?workspace=work");
+    assert.equal(fromSession.workspaceHref, "/settings/workspaces?workspace=work");
 });
 
 test("{§web-directory-addresses} native links round-trip through production, loopback dev and preview fixtures", { timeout: 90_000 }, async (t) => {

@@ -134,12 +134,16 @@ export function formatModelPriceDetail(cost) {
 /**
  * @param {Action} call
  * @param {AbortSignal} [signal]
+ * @param {{ readonly workspaceId?: number }} [options]
  * @returns {Promise<ModelAliasEntry[]>}
  */
-export async function listAliases(call, signal) {
+export async function listAliases(call, signal, options) {
     const { Validator } = await import("@plurnk/plurnk-contracts");
+    const params = typeof options?.workspaceId === "number" && options.workspaceId > 0
+        ? { _meta: { plurnk: { workspaceId: options.workspaceId } } }
+        : {};
     const result = /** @type {{providers?: Array<{_meta?: {plurnk?: ModelRoute & {active: boolean}}}>}} */ (
-        await call("providers/list", {}, signal)
+        await call("providers/list", params, signal)
     );
     if (!Array.isArray(result?.providers)) throw new Error("Alias listing is invalid.");
     return result.providers.map((entry) => {
@@ -197,7 +201,9 @@ export async function listModels(call, search = "", options = {}) {
         : undefined;
     const sort = options.sort && options.sort !== "selector" ? options.sort : undefined;
     const [rawAliases, rawCatalog] = await Promise.all([
-        includeAliases ? listAliases(call, options.signal) : Promise.resolve(/** @type {ModelAliasEntry[]} */ ([])),
+        includeAliases
+            ? listAliases(call, options.signal, workspaceId !== undefined ? { workspaceId } : undefined)
+            : Promise.resolve(/** @type {ModelAliasEntry[]} */ ([])),
         call("models.list", {
             ...(workspaceId !== undefined ? { workspaceId } : {}),
             ...(needle ? { search: needle } : {}),

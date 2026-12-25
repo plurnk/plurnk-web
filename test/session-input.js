@@ -218,7 +218,7 @@ export default async function verifySessionInput({ t, withDaemon }) {
         await page.waitForURL((url) => new URL(url).pathname === "/settings/help");
         await page.locator('#workspace-settings [data-settings-panel="help"] ul[aria-label="Supported commands"]').waitFor({ state: "visible" });
         assert.equal(inputs.length, 1, "Meta+Enter routes commands through the same non-model path");
-        await page.locator("header a[data-settings-close]").click();
+        await page.locator('header a[data-nav="chat"]').click();
         await page.waitForFunction(() => document.querySelector("#session-status")?.dataset.connection === "connected");
         await routeAcpWebSocket(page, (ws) => ws.close({ code: 3001, reason: "Unavailable" }));
         await page.reload();

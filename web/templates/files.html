@@ -1,0 +1,140 @@
+<!-- {§web-workspace-files} Collaborative workspace files browser, tree rows, and live editor templates mounted inside /files/<workspace>. -->
+<template id="workspace-files-panel">
+    <div data-workspace-files-panel data-files-view="browser" data-project-root-kind="loading">
+        <p data-files-headless hidden data-i18n="ws-files-headless">This workspace has no project folder.</p>
+        <div data-files-browser data-files-dropzone hidden>
+            <div data-files-toolbar data-toolbar>
+                <input type="search" data-files-filter aria-label="Filter files" placeholder="Filter files…" autocomplete="off" spellcheck="false">
+                <input type="file" multiple data-files-upload-input hidden>
+                <button type="button" data-files-upload-trigger aria-label="Upload files" title="Upload files">↑</button>
+                <button type="button" data-files-new-trigger aria-label="New file" title="New file">+</button>
+                <button type="button" data-files-new-folder-trigger aria-label="New folder" title="New folder">📁+</button>
+                <button type="button" data-files-refresh aria-label="Refresh files" title="Refresh files">↻</button>
+                <a href="/settings/members" role="button" data-files-rules-link hidden data-i18n="ws-files-rules-link">File rules</a>
+            </div>
+            <form data-files-new-form hidden>
+                <fieldset data-form-stack data-bind="disabled:ws-settings-busy">
+                    <div data-field>
+                        <label for="files-new-path-input" data-i18n="ws-files-new-path">New file path</label>
+                        <input id="files-new-path-input" type="text" name="path" aria-label="New file path" placeholder="docs/notes.md" autocomplete="off" spellcheck="false" required>
+                    </div>
+                    <footer>
+                        <button type="button" data-files-new-cancel data-i18n="cancel">Cancel</button>
+                        <button type="submit" data-i18n="create">Create</button>
+                    </footer>
+                </fieldset>
+            </form>
+            <form data-files-new-folder-form hidden>
+                <fieldset data-form-stack data-bind="disabled:ws-settings-busy">
+                    <div data-field>
+                        <label for="files-new-folder-path-input" data-i18n="ws-files-new-folder-path">New folder path</label>
+                        <input id="files-new-folder-path-input" type="text" name="path" aria-label="New folder path" placeholder="docs/archive" autocomplete="off" spellcheck="false" required>
+                    </div>
+                    <footer>
+                        <button type="button" data-files-new-folder-cancel data-i18n="cancel">Cancel</button>
+                        <button type="submit" data-i18n="create">Create</button>
+                    </footer>
+                </fieldset>
+            </form>
+            <form data-files-move-form hidden>
+                <fieldset data-form-stack data-bind="disabled:ws-settings-busy">
+                    <div data-field>
+                        <label for="files-move-to-input">Move <code data-text="move-from-path"></code> to</label>
+                        <input id="files-move-to-input" type="text" name="to" aria-label="Destination path" placeholder="docs/renamed.md" autocomplete="off" spellcheck="false" required>
+                    </div>
+                    <footer>
+                        <button type="button" data-files-move-cancel data-i18n="cancel">Cancel</button>
+                        <button type="submit" data-i18n="move">Move</button>
+                    </footer>
+                </fieldset>
+            </form>
+            <aside data-files-delete-confirm role="alert" hidden>
+                <p>Delete <code data-text="delete-target-path"></code> from disk permanently? This cannot be undone.</p>
+                <footer>
+                    <button type="button" data-files-delete-cancel data-i18n="cancel">Cancel</button>
+                    <button type="button" data-files-delete-confirm-btn data-i18n="delete">Delete</button>
+                </footer>
+            </aside>
+            <p data-files-empty data-text="files-empty-label" hidden>No files in this workspace yet.</p>
+            <div data-files-tree></div>
+        </div>
+        <div data-files-editor-view hidden>
+            <header data-file-editor-header>
+                <button type="button" data-file-back aria-label="Back to files" title="Back to files">←</button>
+                <code data-file-editor-path data-text="editor-path"></code>
+                <span data-badge="muted" data-file-readonly-badge hidden data-i18n="read-only">Read-only</span>
+                <span data-badge="ok" data-file-live-badge hidden data-text="editor-live-badge">Live</span>
+                <span data-badge="muted" data-file-dirty-badge hidden data-text="editor-dirty">Unsaved changes</span>
+                <small role="status" data-file-sync-status data-text="editor-sync-status"></small>
+                <ul data-file-collaborators aria-label="Active collaborators" hidden></ul>
+                <div data-file-editor-actions>
+                    <span data-editor-mode-controls hidden>
+                        <button type="button" data-editor-mode-btn="read" aria-label="Read" title="Read" hidden><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M1.75 8s2.25-4.25 6.25-4.25S14.25 8 14.25 8s-2.25 4.25-6.25 4.25S1.75 8 1.75 8Z"/><circle cx="8" cy="8" r="2"/></svg></button>
+                        <button type="button" data-editor-mode-btn="edit" aria-label="Edit" title="Edit" hidden><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M11.25 2.25a1.5 1.5 0 0 1 2.12 2.12L5.5 12.25l-3 .75.75-3 8-7.75Z"/></svg></button>
+                        <button type="button" data-editor-mode-btn="split" aria-label="Split" title="Split" hidden><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2.75" width="12" height="10.5" rx="1.25"/><path d="M8 2.75v10.5"/></svg></button>
+                    </span>
+                    <button type="button" data-file-revert hidden disabled aria-label="Revert unsaved changes" title="Revert">↶</button>
+                    <a href="#" download data-file-editor-download aria-label="Download file" title="Download">↓</a>
+                    <button type="button" data-file-save hidden disabled aria-label="Save" title="Save (Ctrl+S)"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.75 2.75h8.2l2.3 2.3v8.2a1 1 0 0 1-1 1h-9.5a1 1 0 0 1-1-1v-9.5a1 1 0 0 1 1-1Z"/><path d="M5.25 2.75v3.5h5v-3.5M4.75 14.25v-4.5h6.5v4.5"/></svg></button>
+                </div>
+            </header>
+            <aside data-file-conflict-banner role="alert" hidden>
+                <p data-text="editor-conflict-message"></p>
+                <div data-conflict-actions>
+                    <button type="button" data-conflict-action="markers">Insert conflict markers</button>
+                    <button type="button" data-conflict-action="diff">Show diff</button>
+                    <button type="button" data-conflict-action="keep-mine">Keep mine &amp; save</button>
+                    <button type="button" data-conflict-action="load-latest">Discard mine &amp; load latest</button>
+                </div>
+                <pre data-file-conflict-diff hidden></pre>
+            </aside>
+            <div data-file-editor-surface data-editor-mode="read" data-editor-kind="prose">
+                <div data-file-editor></div>
+                <article data-file-preview aria-label="Markdown preview"></article>
+            </div>
+        </div>
+    </div>
+</template>
+<template id="file-dir-node">
+    <details data-files-dir data-otm-scope>
+        <summary data-dir-dropzone>
+            <span aria-hidden="true">📁</span>
+            <span data-dir-title data-text="dir-name"></span>
+            <span data-badge="muted" data-text="dir-count">0</span>
+            <span data-dir-actions>
+                <button type="button" data-dir-upload="" aria-label="Upload into folder" title="Upload into folder">↑</button>
+                <button type="button" data-dir-new="" aria-label="New file in folder" title="New file in folder">+</button>
+                <button type="button" data-dir-new-folder="" aria-label="New folder in folder" title="New folder in folder">📁+</button>
+            </span>
+        </summary>
+        <div data-dir-children></div>
+    </details>
+</template>
+<template id="file-row-list">
+    <ul data-file-rows></ul>
+</template>
+<template id="file-tree-row">
+    <li data-file-row data-otm-scope>
+        <div data-file-row-main>
+            <button type="button" data-file-open="" data-text="file-name"></button>
+            <span data-file-static-name data-text="file-name" hidden></span>
+            <span data-file-meta data-mono data-text="file-size"></span>
+            <button type="button" data-file-rule="" data-badge="muted" data-mono data-bind="title:file-rule-title" data-text="file-rule"></button>
+            <span data-file-readonly-pill data-badge="muted" hidden data-i18n="read-only">read-only</span>
+        </div>
+        <div data-file-row-actions>
+            <a href="#" download data-file-download aria-label="Download file" title="Download">↓</a>
+            <button type="button" data-file-move="" aria-label="Move or rename file" title="Move / rename">✎</button>
+            <button type="button" data-file-delete="" aria-label="Delete file permanently" title="Delete">🗑</button>
+        </div>
+    </li>
+</template>
+<template id="file-code-preview">
+    <pre data-file-code-preview><code></code></pre>
+</template>
+<template id="file-image-preview">
+    <figure data-file-image-preview><img alt=""></figure>
+</template>
+<template id="file-collaborator-pill">
+    <li data-otm-scope data-collab-pill data-collab-slot="0"><span data-collab-dot aria-hidden="true"></span><span data-text="collab-label"></span></li>
+</template>

@@ -356,14 +356,21 @@ test("{§web-workspace-files} {§web-arrival} {§web-configuration} {§web-diagr
             },
         });
         await page.goto(`${singleFx.base}/`);
-        await page.waitForURL((u) => new URL(u).pathname === "/~/solo-docs");
+        await page.waitForURL((u) => new URL(u).pathname === "/files/solo-docs");
         await page.locator('li[data-file-row][data-file-path="notes.md"]').waitFor({ state: "visible" });
         assert.equal(await page.locator("#workspace-tabs").isVisible(), false, "No session tab strip");
         assert.equal(await page.locator('header a[data-nav="search"]').isVisible(), false, "Search hidden in files-only mode");
+        assert.equal(await page.locator("header [data-header-chat]").isVisible(), false, "Chat hidden in files-only mode");
+        assert.equal(await page.locator("header [data-header-files] a[data-nav='files']").getAttribute("aria-current"), "page");
         assert.equal(await page.locator("header [data-header-settings]").isVisible(), false, "Settings gear hidden in files-only mode");
         assert.equal(await page.locator("header select[data-header-workspace-select]").isVisible(), false, "No workspace switcher for single workspace");
-        assert.equal(await page.locator("details[data-members-rules]").isVisible(), false, "Rules disclosure withheld in files-only mode");
+        assert.equal(await page.locator("a[data-files-rules-link]").isVisible(), false, "File rules link withheld in files-only mode");
         assert.equal(singleFx.seenMethods.some((m) => m.startsWith("session/") || m.includes("workspace.members")), false);
+
+        // Navigating to /~/solo-docs without chat access redirects cleanly to /files/solo-docs.
+        await page.goto(`${singleFx.base}/~/solo-docs`);
+        await page.waitForURL((u) => new URL(u).pathname === "/files/solo-docs");
+        await page.locator('li[data-file-row][data-file-path="notes.md"]').waitFor({ state: "visible" });
         checkBrowser();
     });
 
@@ -434,9 +441,9 @@ test("{§web-workspace-files} {§web-arrival} {§web-configuration} {§web-diagr
         await page.keyboard.press("Control+k");
         assert.equal(new URL(page.url()).pathname, "/");
 
-        // 2. Click docs-rw -> full-width primary Files surface with RW mutations + workspace switcher (no + New workspace).
+        // 2. Click docs-rw -> full-width primary Files surface (/files/docs-rw) with RW mutations + workspace switcher (no + New workspace).
         await page.locator('li[data-workspace-name="docs-rw"] a[data-files-workspace-link]').click();
-        await page.waitForURL((u) => new URL(u).pathname === "/~/docs-rw");
+        await page.waitForURL((u) => new URL(u).pathname === "/files/docs-rw");
         await page.locator('li[data-file-row][data-file-path="notes.md"]').waitFor({ state: "visible" });
         assert.equal(await page.locator("button[data-files-upload-trigger]").isVisible(), true);
         assert.equal(await page.locator("button[data-files-new-trigger]").isVisible(), true);
@@ -460,7 +467,7 @@ test("{§web-workspace-files} {§web-arrival} {§web-configuration} {§web-diagr
         assert.equal(await page.locator('li[data-file-path="notes.md"] button[data-file-rule]').isVisible(), false);
         assert.equal(await page.locator('li[data-file-path="notes.md"] button[data-file-delete]').isVisible(), true);
         assert.equal(await page.locator('li[data-file-path="notes.md"] [data-file-row-actions] > *').count(), 3);
-        assert.equal(await page.locator("details[data-members-rules]").isVisible(), false);
+        assert.equal(await page.locator("a[data-files-rules-link]").isVisible(), false);
         const switcherValues = await page.locator("header select[data-header-workspace-select] option").evaluateAll(
             (opts) => opts.map((o) => /** @type {HTMLOptionElement} */ (o).value),
         );
@@ -579,14 +586,14 @@ test("{§web-workspace-files} {§web-arrival} {§web-configuration} {§web-diagr
 
         // 4. Switch to RO workspace docs-ro via workspace switcher.
         await page.locator("header select[data-header-workspace-select]").selectOption("docs-ro");
-        await page.waitForURL((u) => new URL(u).pathname === "/~/docs-ro");
+        await page.waitForURL((u) => new URL(u).pathname === "/files/docs-ro");
         await page.locator('li[data-file-row][data-file-path="README.md"]').waitFor({ state: "visible" });
 
         // All mutating controls withheld on RO workspace.
         assert.equal(await page.locator("button[data-files-upload-trigger]").isVisible(), false);
         assert.equal(await page.locator("button[data-files-new-trigger]").isVisible(), false);
         assert.equal(await page.locator("button[data-files-new-folder-trigger]").isVisible(), false);
-        assert.equal(await page.locator("details[data-members-rules]").isVisible(), false);
+        assert.equal(await page.locator("a[data-files-rules-link]").isVisible(), false);
         assert.equal(await page.locator('li[data-file-path="README.md"] button[data-file-move]').isVisible(), false);
         assert.equal(await page.locator('li[data-file-path="README.md"] button[data-file-rule]').isVisible(), false);
         assert.equal(await page.locator('li[data-file-path="README.md"] button[data-file-delete]').isVisible(), false);
@@ -630,7 +637,7 @@ test("{§web-workspace-files} {§web-arrival} {§web-configuration} {§web-diagr
         assert.equal(await page.locator("[data-file-editor]").isVisible(), false);
         assert.equal(await page.locator("a[data-file-editor-download]").isVisible(), true);
 
-        // 8. Fresh read-only context loads 0 KB of CodeMirror/Yjs across direct `/settings/members?workspace=docs-ro` browsing and previews.
+        // 8. Fresh read-only context loads 0 KB of CodeMirror/Yjs across direct `/files/docs-ro` browsing and previews.
         const roOnlyCtx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
         try {
             const checkRoBrowser = browserDiagnostics(roOnlyCtx);
@@ -647,7 +654,7 @@ test("{§web-workspace-files} {§web-arrival} {§web-configuration} {§web-diagr
                     accessToken: "files-ro-token",
                 }));
             }, fx.base);
-            await roPage.goto(`${fx.base}/settings/members?workspace=docs-ro&file=README.md`);
+            await roPage.goto(`${fx.base}/files/docs-ro?file=README.md`);
             await roPage.locator("article[data-file-preview] h1").waitFor({ state: "visible" });
             assert.equal(roRequests.some((u) => u.includes("live-collab-editor")), false, "files:read loads 0 KB of CodeMirror/Yjs");
             checkRoBrowser();
@@ -655,17 +662,16 @@ test("{§web-workspace-files} {§web-arrival} {§web-configuration} {§web-diagr
             await roOnlyCtx.close();
         }
 
-        // Direct `/settings/members?workspace=docs-ro` presents Files directly as full-width primary surface without unreachable settings chrome.
-        await page.goto(`${fx.base}/settings/members?workspace=docs-ro`);
+        // Direct `/files/docs-ro` presents Files directly as full-width primary surface without unreachable settings or chat chrome.
+        await page.goto(`${fx.base}/files/docs-ro`);
         await page.locator('li[data-file-row][data-file-path="README.md"]').waitFor({ state: "visible" });
-        assert.equal(await page.locator('header [data-scope-link="service"]').isVisible(), false);
-        assert.equal(await page.locator('header [data-scope-segment="session"]').isVisible(), false);
-        assert.equal(await page.locator("[data-service-subnav-wrap]").isVisible(), false);
-        assert.equal(await page.locator("[data-settings-close]").isVisible(), false);
+        assert.equal(await page.locator("header [data-header-chat]").isVisible(), false);
+        assert.equal(await page.locator("header [data-header-settings]").isVisible(), false);
+        assert.equal(await page.locator("header [data-header-files] a[data-nav='files']").getAttribute("aria-current"), "page");
         assert.equal(await page.locator("button[data-files-upload-trigger]").isVisible(), false);
 
-        // 9. Navigating to unreachable `/settings/service` and `/settings/models` renders terminal 403 Forbidden.
-        for (const unreachable of ["/settings/service", "/settings/models?workspace=docs-rw"]) {
+        // 9. Navigating to unreachable `/settings/service`, `/settings/members`, and `/settings/models` renders terminal 403 Forbidden.
+        for (const unreachable of ["/settings/service", "/settings/members?workspace=docs-ro", "/settings/models?workspace=docs-rw"]) {
             await page.goto(`${fx.base}${unreachable}`);
             await page.locator("#error-title").waitFor({ state: "visible" });
             assert.match(await page.locator("#error-title").textContent() ?? "", /403 Forbidden/u, unreachable);
@@ -734,7 +740,7 @@ test("{§web-workspace-files} {§web-arrival} {§web-configuration} {§web-diagr
                 return undefined;
             },
         });
-        await page.goto(`${writeRefusedFx.base}/~/docs-rw`);
+        await page.goto(`${writeRefusedFx.base}/files/docs-rw`);
         await page.locator('button[data-file-open="notes.md"]').click();
         await page.locator('button[data-editor-mode-btn="edit"]').click();
         await replaceFileEditorText(page, "updated\n");
@@ -764,12 +770,13 @@ test("{§web-workspace-files} {§web-arrival} {§web-configuration} {§web-diagr
         const checkBrowser = browserDiagnostics(context);
         const page = await context.newPage();
 
-        await page.goto(`${fx.base}/settings/members?workspace=full-ws`);
+        await page.goto(`${fx.base}/files/full-ws`);
         await page.locator('li[data-file-row][data-file-path="notes.md"]').waitFor({ state: "visible" });
         assert.equal(await page.evaluate(() => document.body.dataset.policyMode ?? null), null);
-        assert.equal(await page.locator('header [data-scope-link="service"]').isVisible(), true);
-        assert.equal(await page.locator("header a[data-settings-close]").isVisible(), true);
-        assert.equal(await page.locator("details[data-members-rules]").isVisible(), true);
+        assert.equal(await page.locator('header a[data-nav="chat"]').isVisible(), true);
+        assert.equal(await page.locator('header a[data-nav="files"]').getAttribute("aria-current"), "page");
+        assert.equal(await page.locator('header a[data-nav="settings"]').isVisible(), true);
+        assert.equal(await page.locator("a[data-files-rules-link]").getAttribute("href"), "/settings/members?workspace=full-ws");
         assert.equal(await page.locator("button[data-files-upload-trigger]").isVisible(), true);
         await page.locator('details[data-files-dir][data-dir-path="assets"] > summary').click();
         const logoRow = page.locator('li[data-file-row][data-file-path="assets/logo.png"]');
@@ -882,7 +889,7 @@ test("{§web-workspace-files} {§web-arrival} {§web-configuration} {§web-diagr
         const page = await context.newPage();
 
         // 1. HTTP PUT upload ProblemDetails surfaces both `detail — diagnostic` and `recovery`.
-        await page.goto(`${fx.base}/settings/members?workspace=diag-ws`);
+        await page.goto(`${fx.base}/files/diag-ws`);
         await page.locator('li[data-file-row][data-file-path="notes.md"]').waitFor({ state: "visible" });
         await page.locator("input[data-files-upload-input]").setInputFiles({
             name: "denied.txt",
@@ -1283,7 +1290,7 @@ test("{§web-workspace-files} {§web-arrival} {§web-configuration} {§web-diagr
         assert.equal(await providersDisc.evaluate((el) => /** @type {HTMLDetailsElement} */ (el).open), true, "Providers disclosure auto-opens when 0 providers are ready");
         assert.equal(await providersDisc.locator("[data-provider-key-override], [data-provider-key-edit], [data-provider-key-reset]").count(), 0);
 
-        await providersDisc.locator("input[data-providers-show-unconfigured]").check();
+        assert.equal(await providersDisc.locator("input[data-providers-show-unconfigured]").isChecked(), true, "Show unconfigured defaults to checked");
         const openrouterRow = providersDisc.locator('li[data-provider-id="openrouter"]');
         await openrouterRow.waitFor({ state: "visible" });
         await openrouterRow.locator("details[data-entity-disclosure] > summary").click();
@@ -1331,24 +1338,36 @@ test("{§web-workspace-files} {§web-arrival} {§web-configuration} {§web-diagr
         await envDisc.locator("> summary").click();
         assert.equal(await envDisc.locator("form[data-env-set-form]").isVisible(), true);
 
-        // 4. Skills panel shows Edit ONLY on scope-owned rows (origin === scope), withholding Edit on built-in plurnk and inherited rows.
+        // 4. Skills panel shows Edit ONLY on scope-owned rows (origin === scope), while inherited service rows surface Override and Manage in Service.
         await page.goto(`${fx.base}/settings/skills?workspace=ux-ws`);
         await page.locator('#workspace-settings [data-settings-panel="skills"] li[data-family-alias="plurnk"]').waitFor({ state: "visible" });
-        for (const [alias, expectedEditable] of /** @type {const} */ ([["plurnk", false], ["svc-skill", false], ["ws-skill", true]])) {
+        for (const [alias, expectedEditable, expectedOverride, expectedManageSvc] of /** @type {const} */ ([
+            ["plurnk", false, false, false],
+            ["svc-skill", false, true, true],
+            ["ws-skill", true, false, false],
+        ])) {
             const skillRow = page.locator(`#workspace-settings [data-settings-panel="skills"] li[data-family-alias="${alias}"]`);
             await skillRow.locator("details[data-entity-disclosure] > summary").click();
             assert.equal(await skillRow.locator("button[data-family-edit]").isVisible(), expectedEditable, `skill ${alias} edit visibility`);
+            assert.equal(await skillRow.locator("button[data-family-override]").isVisible(), expectedOverride, `skill ${alias} override visibility`);
+            assert.equal(await skillRow.locator("a[data-family-manage-service]").isVisible(), expectedManageSvc, `skill ${alias} manage-in-service visibility`);
         }
 
-        // 5. Personas panel validates optional Output schema JSON Schema object, saves it, renders it in details, and pre-fills formatted JSON on Edit.
+        // 5. Personas panel validates optional Output schema JSON Schema object, saves it, renders it in details, pre-fills formatted JSON on Edit, and supports Override on inherited service persona.
         await page.goto(`${fx.base}/settings/personas?workspace=ux-ws`);
         const personasPanel = page.locator('#workspace-settings [data-settings-panel="personas"]');
         await personasPanel.locator('li[data-family-alias="inherited-persona"]').waitFor({ state: "visible" });
         await personasPanel.locator('li[data-family-alias="inherited-persona"] details[data-entity-disclosure] > summary').click();
         assert.equal(await personasPanel.locator('li[data-family-alias="inherited-persona"] button[data-family-edit]').isVisible(), false, "Inherited service persona withholds Edit at workspace scope");
+        assert.equal(await personasPanel.locator('li[data-family-alias="inherited-persona"] button[data-family-override]').isVisible(), true);
+        assert.equal(await personasPanel.locator('li[data-family-alias="inherited-persona"] a[data-family-manage-service]').getAttribute("href"), "/settings/personas");
 
         const personaDisc = personasPanel.locator('details[data-family-disclosure="personas"]');
-        await personaDisc.locator("> summary").click();
+        await personasPanel.locator('li[data-family-alias="inherited-persona"] button[data-family-override]').click();
+        assert.equal(await personaDisc.evaluate((el) => /** @type {HTMLDetailsElement} */ (el).open), true);
+        assert.equal(await personaDisc.locator('input[name="alias"]').inputValue(), "inherited-persona");
+        assert.equal(await personaDisc.locator('input[name="description"]').inputValue(), "Service persona");
+        assert.equal(await personaDisc.locator('textarea[name="body"]').inputValue(), "Service instructions.");
         await personaDisc.locator('input[name="alias"]').fill("structured-bot");
         await personaDisc.locator('input[name="description"]').fill("Returns structured JSON");
         await personaDisc.locator('textarea[name="body"]').fill("Reply strictly conforming to schema.");

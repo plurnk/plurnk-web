@@ -1,19 +1,28 @@
 import { $, $$, on, the } from "on_the_money";
-import { directoryPath, parseDirectory, parseSessionHash, searchPath, settingsPath } from "../src/directory-addresses.js";
+import { directoryPath, filesPath, parseDirectory, parseSessionHash, searchPath, settingsPath } from "../src/directory-addresses.js";
 import card, { nameCard } from "./card.js";
-import { daemonPolicy, formatPageTitle, isFilesOnlyPolicy, resolveWorkspaceFileAccess } from "./endpoints.js";
+import {
+    canAccessServiceSettings,
+    formatPageTitle,
+    hasAnySearchPolicy,
+    resolveWorkspaceChatAccess,
+    resolveWorkspaceFileAccess,
+    resolveWorkspaceSessionAccess,
+    resolveWorkspaceSettingsHref,
+} from "./endpoints.js";
 import renderInPageError from "./error-view.js";
 import describeFailure from "./failure.js";
 import managementAction from "./management-action.js";
 import { hasActiveOidcGrant, onOidcGrantChange } from "./oidc.js";
 import { isPageDeparture, navigateTo, onPageSuspend } from "./page-lifetime.js";
+import { syncRolePreviewChrome } from "./role-preview.js";
 import { subscribeWorkspaceNotifications } from "./workspace-notifications.js";
 import {
     parseWorkspaceList,
     populateHeaderWorkspaceSelect,
+    syncHeaderModeNav,
     wireHeaderWorkspaceSelect,
 } from "./workspace-records.js";
-import { createWorkspaceSettingsController, dispatchSettingsNotification } from "./workspace-settings.js";
 import {
     applyWorkbenchNotification,
     computeOrderedUnarchived,
@@ -79,8 +88,9 @@ export default async function observeWorkspaceWorkbench(tabs) {
     const suggestionWorkspaces = new Set(currentWorkspaceName ? [currentWorkspaceName] : []);
     /** @type {WorkspaceSummary[]} */
     let cachedWorkspaces = [];
-    /** @type {() => boolean} */
-    let confirmWorkspaceSwitch = () => true;
+    /** @type {WorkspaceSummary | null} */
+    let currentWorkspaceRecord = null;
+    let canManageSessions = true;
 
     /** @type {boolean | null} */
     let hasProjectRoot = null;
@@ -104,7 +114,7 @@ export default async function observeWorkspaceWorkbench(tabs) {
     if (header instanceof HTMLElement && headerWsSelect instanceof HTMLSelectElement) {
         const offWsSelect = wireHeaderWorkspaceSelect(header, {
             getCurrentWorkspaceName: () => currentWorkspaceName,
-            confirmDiscard: () => confirmWorkspaceSwitch(),
+            getWorkspaces: () => cachedWorkspaces,
             navigate: navigateTo,
         });
         on.target(pageLifetime.signal, "abort", offWsSelect);
@@ -112,29 +122,52 @@ export default async function observeWorkspaceWorkbench(tabs) {
 
     function syncHeaderControls() {
         const searchHref = searchPath({ workspace: currentWorkspaceName, session: selectedSessionName });
-        const policy = daemonPolicy();
-        const membersAllowed = policy?.projectRoot !== "none"
-            && (!Array.isArray(policy?.families) || policy.families.includes("members"));
-        const defaultWorkspaceSection = hasProjectRoot === true && membersAllowed ? "members" : "workspaces";
-        const settingsHref = settingsPath(defaultWorkspaceSection, {
-            workspace: currentWorkspaceName,
-            session: selectedSessionName,
-        }) ?? `/settings/${defaultWorkspaceSection}`;
+        const chatHref = (selectedSessionName
+            ? directoryPath({ kind: "session", workspace: currentWorkspaceName, session: selectedSessionName })
+            : null)
+            ?? directoryPath({ kind: "workspace", workspace: currentWorkspaceName });
+        const wsFilesHref = hasProjectRoot === true && workspaceFileAccess !== "none"
+            ? filesPath(currentWorkspaceName)
+            : null;
+        const settingsHref = currentWorkspaceRecord !== null
+            ? resolveWorkspaceSettingsHref(currentWorkspaceRecord, selectedSessionName)
+            : (settingsPath("workspaces", { workspace: currentWorkspaceName, session: selectedSessionName }) ?? "/settings/workspaces");
         const newSessionHref = settingsPath("sessions", {
             workspace: currentWorkspaceName,
             extra: { new: "1" },
         }) ?? "/settings/sessions?new=1";
 
         const searchNav = $('header a[data-nav="search"]');
-        if (searchNav) {
-            the(searchNav, { "search-path": searchHref });
+        if (searchNav instanceof HTMLElement) {
+            searchNav.hidden = !hasAnySearchPolicy();
+            if (!searchNav.hidden) {
+                the(searchNav, { "search-path": searchHref });
+            }
         }
-        const settingsNav = $('header a[data-nav="settings"]');
-        if (settingsNav) {
-            the(settingsNav, { "settings-path": settingsHref });
+        syncHeaderModeNav({
+            activeSurface: "chat",
+            chatHref,
+            filesHref: wsFilesHref,
+            settingsHref,
+        });
+        if (workspaceId > 0) {
+            syncRolePreviewChrome({
+                workspaceName: currentWorkspaceName,
+                workspaceId,
+                hasProjectRoot: hasProjectRoot === true,
+                sessionName: selectedSessionName,
+            });
         }
-        if (headerWsSelect instanceof HTMLSelectElement && cachedWorkspaces.length > 0 && !isFilesOnlyPolicy()) {
-            populateHeaderWorkspaceSelect(headerWsSelect, cachedWorkspaces, { currentWorkspaceName });
+        if (headerWsSelect instanceof HTMLSelectElement && cachedWorkspaces.length > 0) {
+            const chatWorkspaces = cachedWorkspaces.filter((ws) => resolveWorkspaceChatAccess(ws) || ws.name === currentWorkspaceName);
+            headerWsSelect.hidden = !hasAnySearchPolicy() && chatWorkspaces.length <= 1;
+            if (!headerWsSelect.hidden) {
+                populateHeaderWorkspaceSelect(headerWsSelect, cachedWorkspaces, { currentWorkspaceName });
+            }
+        }
+        const tabNewLink = $(tabs, "a[data-tab-new]");
+        if (tabNewLink instanceof HTMLElement) {
+            tabNewLink.hidden = !canManageSessions || tabs.dataset.workspaceArchived === "true";
         }
         the(tabs, "new-session-path", newSessionHref);
         const emptyCard = $("#workspace-empty");
@@ -216,14 +249,14 @@ export default async function observeWorkspaceWorkbench(tabs) {
     }
 
     on(document.body, "click", "#session-conversation a[href]", (event, link) => {
-        if (isFilesOnlyPolicy()) return;
+        if (workspaceFileAccess === "none") return;
         if (!(link instanceof HTMLAnchorElement)) return;
         if (event instanceof MouseEvent && (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)) return;
         const rawHref = link.getAttribute("href") ?? "";
         if (!rawHref.startsWith("file:///")) return;
         const rel = decodeURIComponent(rawHref.replace(/^file:\/\/\//u, "").split(/[?#]/u, 1)[0]).replace(/^\/+/u, "");
         if (!rel) return;
-        const target = settingsPath("members", { workspace: currentWorkspaceName, extra: { file: rel } });
+        const target = filesPath(currentWorkspaceName, { file: rel });
         if (target === null) return;
         event.preventDefault();
         navigateHref(target);
@@ -282,7 +315,7 @@ export default async function observeWorkspaceWorkbench(tabs) {
             the(emptyCard, "new-session-path", workbenchUi.newSessionHref());
         }
         const startBtn = $(emptyCard, "[data-workspace-empty-new]");
-        if (startBtn instanceof HTMLElement && tabs.dataset.workspaceArchived === "true") {
+        if (startBtn instanceof HTMLElement && (!canManageSessions || tabs.dataset.workspaceArchived === "true")) {
             startBtn.remove();
         }
     }
@@ -352,6 +385,7 @@ export default async function observeWorkspaceWorkbench(tabs) {
         getWorkspaceId: () => workspaceId,
         getWorkspaceName: () => currentWorkspaceName,
         getSelectedSessionName: () => selectedSessionName,
+        canManageSessions: () => canManageSessions,
         onSyncHeaderControls: syncHeaderControls,
         onSelectSession: (target, options) => selectSession(target, options),
         onArchiveSession: (target, button) => archiveSessionTab(target, button),
@@ -411,6 +445,9 @@ export default async function observeWorkspaceWorkbench(tabs) {
         knownWorkspaceNames.add(name);
         if (tabs.dataset.workspaceArchived !== "true") {
             suggestionWorkspaces.add(name);
+        }
+        if (currentWorkspaceRecord !== null) {
+            currentWorkspaceRecord = { ...currentWorkspaceRecord, name };
         }
         cachedWorkspaces = cachedWorkspaces.map((ws) => (ws.id === workspaceId ? { ...ws, name } : ws));
         for (const pane of panesBySession.values()) {
@@ -547,7 +584,7 @@ export default async function observeWorkspaceWorkbench(tabs) {
     }
 
     on.target(window, "hashchange", () => {
-        if (isFilesOnlyPolicy()) return;
+        if (currentWorkspaceRecord !== null && !resolveWorkspaceChatAccess(currentWorkspaceRecord)) return;
         const hashSession = parseSessionHash(location.hash);
         if (hashSession !== null && hashSession !== selectedSessionName) {
             if (!Array.from(sessionsById.values()).some(({ name }) => name === hashSession)) {
@@ -582,6 +619,8 @@ export default async function observeWorkspaceWorkbench(tabs) {
 
         workspaceId = matchedWorkspace.id;
         currentWorkspaceName = matchedWorkspace.name;
+        currentWorkspaceRecord = matchedWorkspace;
+        canManageSessions = resolveWorkspaceSessionAccess(matchedWorkspace);
         knownWorkspaceNames.add(currentWorkspaceName);
         cachedWorkspaces = listedWorkspaces;
         hasProjectRoot = (matchedWorkspace.projectLabel ?? matchedWorkspace.projectRoot) !== null;
@@ -591,106 +630,37 @@ export default async function observeWorkspaceWorkbench(tabs) {
         tabs.dataset.workspaceId = String(workspaceId);
         tabs.dataset.workspaceName = currentWorkspaceName;
         tabs.dataset.live = "true";
+        if (Array.isArray(matchedWorkspace.capabilities)) {
+            tabs.dataset.workspaceCapabilities = matchedWorkspace.capabilities.join(",");
+        } else {
+            delete tabs.dataset.workspaceCapabilities;
+        }
         if (matchedWorkspace.archivedAt !== null) {
             tabs.dataset.workspaceArchived = "true";
         } else {
             delete tabs.dataset.workspaceArchived;
         }
 
-        // {§web-workspace-files} {§web-directory-documents} Files-only principals present Files directly on `/~/<workspace>` without Search, Settings gear, session tabs, or composer.
-        if (isFilesOnlyPolicy()) {
-            if (workspaceFileAccess === "none" || daemonPolicy()?.projectRoot === "none") {
-                renderInPageError(
-                    initialMain,
-                    403,
-                    "You do not have permission to access files in this workspace.",
-                    "Return Home to view your accessible workspaces.",
-                );
-                return;
-            }
-            let accessibleWorkspaces = listedWorkspaces.filter(
-                (ws) => ws.archivedAt === null
-                    && directoryPath({ kind: "workspace", workspace: ws.name }) !== null
-                    && resolveWorkspaceFileAccess(ws) !== "none",
-            );
-            tabs.hidden = true;
-            tabs.dataset.tabCount = "0";
-            const searchNav = $('header a[data-nav="search"]');
-            if (searchNav instanceof HTMLElement) searchNav.hidden = true;
-            const settingsItem = $("header [data-header-settings]");
-            if (settingsItem instanceof HTMLElement) settingsItem.hidden = true;
-
-            const syncFilesOnlyHeaderSelect = () => {
-                if (!(headerWsSelect instanceof HTMLSelectElement)) return;
-                if (accessibleWorkspaces.length <= 1) {
-                    headerWsSelect.hidden = true;
+        if (!resolveWorkspaceChatAccess(matchedWorkspace)) {
+            if (hasProjectRoot && workspaceFileAccess !== "none") {
+                const requestedFile = (new URLSearchParams(location.search).get("file") ?? "").trim();
+                const filesTarget = filesPath(currentWorkspaceName, { file: requestedFile || null });
+                if (filesTarget !== null) {
+                    location.replace(filesTarget);
                     return;
                 }
-                headerWsSelect.hidden = false;
-                populateHeaderWorkspaceSelect(headerWsSelect, accessibleWorkspaces, {
-                    currentWorkspaceName,
-                    filesOnly: true,
-                });
-            };
-            syncFilesOnlyHeaderSelect();
-
-            the("page-title", formatPageTitle(`${currentWorkspaceName} · Files`));
-            initialMain.replaceChildren();
-            const hostEl = $.clone(initialMain, "#files-only-workspace-host");
-            if (!(hostEl instanceof HTMLElement)) {
-                throw new Error("Files-only workspace host template is missing.");
             }
-            the(hostEl, "ws-settings-loading", "true");
-
-            const queryParams = new URLSearchParams(location.search);
-            const initialFile = (queryParams.get("file") ?? "").trim();
-            const controller = await createWorkspaceSettingsController(hostEl, () => ({
-                workspaceId,
-                workspaceName: currentWorkspaceName,
-                sessionName: null,
-                hasProjectRoot,
-                fileAccess: workspaceFileAccess,
-                signal: pageLifetime.signal,
-            }), {
-                activeSection: "members",
-                initialFile,
-                initialLoading: true,
-                preloadedWorkspaces: accessibleWorkspaces,
-                onFileChange(nextFile) {
-                    const basePath = directoryPath({ kind: "workspace", workspace: currentWorkspaceName });
-                    if (basePath === null || typeof history !== "object") return;
-                    const nextUrl = nextFile ? `${basePath}?file=${encodeURIComponent(nextFile)}` : basePath;
-                    history.replaceState(null, "", nextUrl);
-                },
-            });
-            confirmWorkspaceSwitch = () => controller.canDiscardUnsavedChanges();
-            if (pageLifetime.signal.aborted) return;
-            controller.open();
-
-            const filesNotifications = subscribeWorkspaceNotifications({
-                workspaceId,
-                onNotification(raw) {
-                    dispatchSettingsNotification(raw, {
-                        workspaceId,
-                        controller,
-                        onCurrentWorkspaceRenamed(name) {
-                            currentWorkspaceName = name;
-                            knownWorkspaceNames.add(name);
-                            accessibleWorkspaces = accessibleWorkspaces.map((ws) => (ws.id === workspaceId ? { ...ws, name } : ws));
-                            the("page-title", formatPageTitle(`${name} · Files`));
-                            syncFilesOnlyHeaderSelect();
-                            const nextPath = directoryPath({ kind: "workspace", workspace: name });
-                            if (nextPath !== null && typeof history === "object") {
-                                history.replaceState(null, "", `${nextPath}${location.search}`);
-                            }
-                        },
-                        onCurrentWorkspaceDeleted() {
-                            navigateHref("/");
-                        },
-                    });
-                },
-            });
-            on.target(pageLifetime.signal, "abort", () => { filesNotifications.unsubscribe(); });
+            const settingsFallback = resolveWorkspaceSettingsHref(matchedWorkspace);
+            if (settingsFallback !== null) {
+                location.replace(settingsFallback);
+                return;
+            }
+            renderInPageError(
+                initialMain,
+                403,
+                "You do not have permission to access chat in this workspace.",
+                "Return Home to view your accessible workspaces.",
+            );
             return;
         }
 
@@ -751,7 +721,7 @@ export default async function observeWorkspaceWorkbench(tabs) {
                     workbenchUi.reconcileTabs();
                 },
                 onWorkspaceDeleted() {
-                    navigateHref("/settings/service");
+                    navigateHref(canAccessServiceSettings() ? "/settings/service" : "/");
                 },
                 onWorkspaceMetaFromSession(meta) {
                     let metaChanged = false;

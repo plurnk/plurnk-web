@@ -131,7 +131,16 @@ test("{§web-workspace-settings} {§web-session-commands} Models catalog, aliase
                         const wsFastRow = settingsArticle.locator('[data-models-alias-rows] > li[data-alias-name="wsfast"]');
                         await wsFastRow.waitFor({ state: "visible" });
                         assert.equal(await wsFastRow.locator("[data-model-remove-alias]").isVisible(), true);
-                        assert.equal(await settingsArticle.locator('[data-models-alias-rows] > li[data-alias-name="fast"] [data-model-remove-alias]').isVisible(), false);
+                        const inheritedFastRow = settingsArticle.locator('[data-models-alias-rows] > li[data-alias-name="fast"]');
+                        assert.equal(await inheritedFastRow.locator("[data-model-remove-alias]").isVisible(), false);
+                        assert.equal(await inheritedFastRow.locator("[data-model-override-alias]").isVisible(), true);
+                        assert.equal(await inheritedFastRow.locator("a[data-model-manage-service]").getAttribute("href"), "/settings/models");
+                        await inheritedFastRow.locator("[data-model-override-alias]").click();
+                        const wsAliasDisclosure = settingsArticle.locator('details[data-family-disclosure="model-alias"]');
+                        assert.equal(await wsAliasDisclosure.evaluate((el) => /** @type {HTMLDetailsElement} */ (el).open), true);
+                        assert.equal(await wsAliasDisclosure.locator('input[name="alias"]').inputValue(), "fast");
+                        assert.equal(await wsAliasDisclosure.locator('input[name="route"]').inputValue(), "anthropic/claude-sonnet-4-6");
+                        await wsAliasDisclosure.locator("> summary").click();
                         await wsFastRow.locator("[data-model-remove-alias]").click();
                         await page.waitForFunction(() => (document.querySelector('#workspace-settings [data-text="ws-settings-message"]')?.textContent ?? "").includes("Removed alias wsfast"));
                         await wsProvidersDisc.locator("> summary").click();
@@ -463,13 +472,15 @@ test("{§web-workspace-settings} {§web-session-commands} Models catalog, aliase
                         await openaiRow.locator("details[data-entity-disclosure] > summary").click();
                         assert.ok((await openaiRow.locator('[data-text="provider-key-name"]').allTextContents()).includes("OPENAI_BASE_URL"));
 
-                        await providersDisc.locator("input[data-providers-show-unconfigured]").check();
+                        assert.equal(await providersDisc.locator("input[data-providers-show-unconfigured]").isChecked(), true, "Show unconfigured defaults to checked");
                         const row302 = providersDisc.locator('li[data-provider-id="302ai"]');
                         if (await row302.count() > 0) {
                             await row302.locator("details[data-entity-disclosure] > summary").click();
                             assert.equal(await row302.locator("input[data-provider-key-input]").isVisible(), false, "non-editable key renders no dead disabled input");
                         }
                         await providersDisc.locator("input[data-providers-show-unconfigured]").uncheck();
+                        assert.equal(await providersDisc.locator('li[data-provider-id="openrouter"]').count(), 0, "unchecking Show unconfigured hides unconfigured providers");
+                        await providersDisc.locator("input[data-providers-show-unconfigured]").check();
 
                         await providersDisc.locator("input[data-providers-filter]").fill("openrouter");
                         const openrouterRow = providersDisc.locator('li[data-provider-id="openrouter"]');

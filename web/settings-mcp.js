@@ -6,6 +6,9 @@ import { isRecord } from "./session-translator.js";
 
 const SHELL_VAR_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/u;
 const HTTP_HEADER_NAME = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/u;
+export const MCP_ENV_REF_RE = /^\$\{([A-Za-z_][A-Za-z0-9_]*)\}$/u;
+export const DEFAULT_BEARER_PLACEHOLDER = "Paste token or ${ENV_VAR}";
+export const DEFAULT_APIKEY_PLACEHOLDER = "Paste API key or ${ENV_VAR}";
 
 /**
  * Parse repeatable `(secretName, secretValue)` rows from a form.
@@ -71,7 +74,7 @@ export function parseMcpHeaderRows(form, authMode) {
         if (!HTTP_HEADER_NAME.test(name)) {
             throw new Error(`'${name}' is not a valid HTTP header name.`);
         }
-        if (name.toLowerCase() === "authorization" && authMode !== "none") {
+        if (name.toLowerCase() === "authorization" && authMode !== "none" && authMode !== "api-key") {
             throw new Error("Do not set an Authorization header when Bearer or OAuth authentication is selected.");
         }
         headers[name] = value;
@@ -116,6 +119,46 @@ export function populateMcpHeaderRows(root, rawHeaders) {
 }
 
 /**
+ * Clear inline edit state and reset `[data-mcp-save-form]` auth/header/secret controls to defaults.
+ * @param {HTMLFormElement} form
+ * @param {{ readonly clearInputs?: boolean }} [options]
+ */
+export function resetMcpSaveFormState(form, { clearInputs = true } = {}) {
+    delete form.dataset.editingAlias;
+    delete form.dataset.editingBearerRef;
+    delete form.dataset.editingBearerVar;
+    delete form.dataset.editingApiKeyRef;
+    delete form.dataset.editingApiKeyVar;
+    delete form.dataset.editingApiKeyHeader;
+    if (clearInputs) {
+        for (const input of $$(form, "input")) {
+            if (input instanceof HTMLInputElement) input.value = "";
+        }
+    }
+    const authSelect = $(form, 'select[name="authMode"]');
+    if (authSelect instanceof HTMLSelectElement) authSelect.value = "none";
+    form.dataset.mcpAuth = "none";
+    const transportSelect = $(form, 'select[name="transport"]');
+    if (transportSelect instanceof HTMLSelectElement) {
+        form.dataset.mcpTransport = transportSelect.value || "stdio";
+    }
+    const bearerInput = $(form, 'input[name="bearerToken"]');
+    if (bearerInput instanceof HTMLInputElement) {
+        bearerInput.placeholder = DEFAULT_BEARER_PLACEHOLDER;
+    }
+    const apiKeyHeaderInput = $(form, 'input[name="apiKeyHeader"]');
+    if (apiKeyHeaderInput instanceof HTMLInputElement) {
+        apiKeyHeaderInput.value = "X-API-Key";
+    }
+    const apiKeyValueInput = $(form, 'input[name="apiKeyValue"]');
+    if (apiKeyValueInput instanceof HTMLInputElement) {
+        apiKeyValueInput.placeholder = DEFAULT_APIKEY_PLACEHOLDER;
+    }
+    resetMcpSecretRows(form);
+    resetMcpHeaderRows(form);
+}
+
+/**
  * Build the `[data-mcp-save-form]` save spec entry.
  */
 export const MCP_SAVE_SPEC = /** @type {const} */ ({
@@ -128,28 +171,75 @@ export const MCP_SAVE_SPEC = /** @type {const} */ ({
         const transport = String(data.get("transport") ?? "stdio");
         const alias = String(data.get("alias") ?? "").trim();
         if (!alias) throw new Error("Enter a server alias.");
-        const { secretNames, secrets } = parseMcpSecretRows(form);
-        const hasSecrets = Object.keys(secrets).length > 0 ? secrets : undefined;
+        const isEditingSameAlias = form.dataset.editingAlias === alias;
+        const { secretNames, secrets: rowSecrets } = parseMcpSecretRows(form);
+        /** @type {Record<string, string>} */
+        const mergedSecrets = { ...rowSecrets };
         if (transport === "streamable-http") {
             const url = String(data.get("url") ?? "").trim();
             if (!url) throw new Error("Enter an HTTP(S) endpoint URL.");
             const authMode = String(data.get("authMode") ?? "none");
-            const rawBearerToken = String(data.get("bearerToken") ?? "").trim();
-            const autoToken = secretNames.length === 1 ? `\${${secretNames[0]}}` : "";
-            const bearerToken = rawBearerToken || autoToken;
-            if (authMode === "bearer" && !bearerToken) {
-                throw new Error("Enter a bearer token reference such as ${TOKEN_NAME}.");
+            const extraHeaders = parseMcpHeaderRows(form, authMode);
+            /** @type {Record<string, string>} */
+            const headers = extraHeaders ? { ...extraHeaders } : {};
+            let bearerTokenRef = "";
+
+            if (authMode === "bearer") {
+                const rawBearer = String(data.get("bearerToken") ?? "").trim();
+                if (MCP_ENV_REF_RE.test(rawBearer)) {
+                    bearerTokenRef = rawBearer;
+                } else if (rawBearer !== "") {
+                    const targetVar = isEditingSameAlias && form.dataset.editingBearerVar && SHELL_VAR_NAME.test(form.dataset.editingBearerVar)
+                        ? form.dataset.editingBearerVar
+                        : "MCP_BEARER_TOKEN";
+                    mergedSecrets[targetVar] = rawBearer;
+                    bearerTokenRef = `\${${targetVar}}`;
+                } else if (isEditingSameAlias && form.dataset.editingBearerRef) {
+                    bearerTokenRef = form.dataset.editingBearerRef;
+                } else if (secretNames.length === 1) {
+                    bearerTokenRef = `\${${secretNames[0]}}`;
+                } else {
+                    throw new Error("Enter a bearer token or ${ENV_VAR} reference.");
+                }
+            } else if (authMode === "api-key") {
+                const headerName = String(data.get("apiKeyHeader") ?? "").trim() || "X-API-Key";
+                if (!HTTP_HEADER_NAME.test(headerName)) {
+                    throw new Error(`'${headerName}' is not a valid HTTP header name.`);
+                }
+                if (headerName.toLowerCase() === "authorization") {
+                    throw new Error("Use Bearer token authentication for the Authorization header.");
+                }
+                const rawApiKey = String(data.get("apiKeyValue") ?? "").trim();
+                let apiKeyRef;
+                if (MCP_ENV_REF_RE.test(rawApiKey)) {
+                    apiKeyRef = rawApiKey;
+                } else if (rawApiKey !== "") {
+                    const targetVar = isEditingSameAlias && form.dataset.editingApiKeyVar && SHELL_VAR_NAME.test(form.dataset.editingApiKeyVar)
+                        ? form.dataset.editingApiKeyVar
+                        : "MCP_API_KEY";
+                    mergedSecrets[targetVar] = rawApiKey;
+                    apiKeyRef = `\${${targetVar}}`;
+                } else if (isEditingSameAlias && form.dataset.editingApiKeyRef) {
+                    apiKeyRef = form.dataset.editingApiKeyRef;
+                } else if (secretNames.length === 1) {
+                    apiKeyRef = `\${${secretNames[0]}}`;
+                } else {
+                    throw new Error("Enter an API key or ${ENV_VAR} reference.");
+                }
+                headers[headerName] = apiKeyRef;
             }
-            const headers = parseMcpHeaderRows(form, authMode);
+
+            const hasHeaders = Object.keys(headers).length > 0 ? headers : undefined;
+            const hasSecrets = Object.keys(mergedSecrets).length > 0 ? mergedSecrets : undefined;
             return {
                 label: alias,
                 payload: {
                     alias,
                     type: "streamable-http",
                     url,
-                    ...(headers ? { headers } : {}),
+                    ...(hasHeaders ? { headers: hasHeaders } : {}),
                     ...(authMode === "bearer"
-                        ? { authorization: { type: "bearer", token: bearerToken } }
+                        ? { authorization: { type: "bearer", token: bearerTokenRef } }
                         : authMode === "oauth"
                             ? { authorization: { type: "oauth" } }
                             : {}),
@@ -162,6 +252,7 @@ export const MCP_SAVE_SPEC = /** @type {const} */ ({
         const rawArgs = String(data.get("args") ?? "").trim();
         const args = rawArgs ? tokenizeSlashArgs(rawArgs) : [];
         const cwd = String(data.get("cwd") ?? "").trim();
+        const hasSecrets = Object.keys(mergedSecrets).length > 0 ? mergedSecrets : undefined;
         return {
             label: alias,
             payload: {
@@ -176,16 +267,12 @@ export const MCP_SAVE_SPEC = /** @type {const} */ ({
     },
     /** @param {HTMLFormElement} form */
     clear(form) {
-        for (const input of $$(form, "input")) {
-            if (input instanceof HTMLInputElement) input.value = "";
-        }
-        resetMcpSecretRows(form);
-        resetMcpHeaderRows(form);
+        resetMcpSaveFormState(form, { clearInputs: true });
     },
 });
 
 /**
- * Mount MCP secret-drawer and OAuth continuation controls inside `#workspace-settings`.
+ * Mount inline per-server MCP secret controls and OAuth continuation inside `#workspace-settings`.
  *
  * @param {HTMLElement} article
  * @param {{
@@ -207,35 +294,28 @@ export function mountMcpSettingsController(article, {
 }) {
     /** @type {"service" | "workspace"} */
     let mcpOAuthScope = "workspace";
-    /** @type {{ alias: string, scope: "service" | "workspace" } | null} */
-    let openMcpSecretsTarget = null;
     /** @type {Map<string, { keys: readonly string[], inheritedKeys: readonly string[] }>} */
     let mcpSecretsByServer = new Map();
 
     const mcpSaveForm = $(article, "form[data-mcp-save-form]");
-    if (mcpSaveForm) {
-        resetMcpSecretRows(mcpSaveForm);
-        resetMcpHeaderRows(mcpSaveForm);
+    if (mcpSaveForm instanceof HTMLFormElement) {
+        resetMcpSaveFormState(mcpSaveForm, { clearInputs: false });
     }
-    const mcpSecretsSetForm = $(article, "form[data-mcp-secrets-set-form]");
-    if (mcpSecretsSetForm) resetMcpSecretRows(mcpSecretsSetForm);
 
-    function renderOpenSecretsBox() {
-        const box = $(article, "[data-mcp-secrets-box]");
+    /**
+     * Populate the inline `[data-mcp-inline-secrets]` disclosure section inside one `#workspace-family-row`.
+     * @param {Element} rowEl
+     * @param {string} alias
+     * @param {"service" | "workspace"} scope
+     */
+    function populateInlineSecretsRow(rowEl, alias, scope) {
+        const box = $(rowEl, "[data-mcp-inline-secrets]");
         if (!(box instanceof HTMLElement)) return;
-        const currentMcpScope = getMcpScope();
-        if (openMcpSecretsTarget === null || openMcpSecretsTarget.scope !== currentMcpScope) {
-            openMcpSecretsTarget = null;
-            box.hidden = true;
-            return;
-        }
-        const { alias, scope } = openMcpSecretsTarget;
         const info = mcpSecretsByServer.get(alias) ?? { keys: [], inheritedKeys: [] };
         box.hidden = false;
         the(box, {
             "mcp-secrets-empty": info.keys.length === 0,
             "mcp-secrets-alias": alias,
-            "mcp-secrets-scope": scope === "service" ? "🐹 Service" : "🗂️ Workspace",
         });
         const inheritedNote = $(box, "[data-mcp-secrets-inherited]");
         if (inheritedNote instanceof HTMLElement) {
@@ -256,6 +336,7 @@ export function mountMcpSettingsController(article, {
                 });
             });
         }
+        resetMcpSecretRows(box);
     }
 
     /**
@@ -286,32 +367,6 @@ export function mountMcpSettingsController(article, {
             }
         }
         mcpSecretsByServer = next;
-    }
-
-    /** @param {string} alias */
-    function toggleSecretsDrawer(alias) {
-        const mcpScope = getMcpScope();
-        if (openMcpSecretsTarget?.alias === alias && openMcpSecretsTarget.scope === mcpScope) {
-            openMcpSecretsTarget = null;
-        } else {
-            openMcpSecretsTarget = { alias, scope: mcpScope };
-            const setForm = $(article, "form[data-mcp-secrets-set-form]");
-            if (setForm) resetMcpSecretRows(setForm);
-        }
-        renderOpenSecretsBox();
-        if (openMcpSecretsTarget !== null) {
-            const box = $(article, "[data-mcp-secrets-box]");
-            if (box instanceof HTMLElement && !box.hidden) {
-                box.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
-            }
-        }
-    }
-
-    /** @param {string} alias */
-    function clearSecretsTargetIfMatching(alias) {
-        if (openMcpSecretsTarget?.alias === alias) {
-            openMcpSecretsTarget = null;
-        }
     }
 
     /** @param {string} alias @param {"service" | "workspace"} oauthScope */
@@ -355,6 +410,12 @@ export function mountMcpSettingsController(article, {
                 form.dataset.mcpAuth = select.value;
             }
         }),
+        on(article, "reset", "[data-mcp-save-form]", (_event, form) => {
+            if (!(form instanceof HTMLFormElement)) return;
+            queueMicrotask(() => {
+                resetMcpSaveFormState(form, { clearInputs: false });
+            });
+        }),
         on(article, "click", "[data-mcp-add-secret-row]", (_event, btn) => {
             const form = btn.closest("form");
             const rowsBox = form ? $(form, "[data-mcp-secret-rows]") : null;
@@ -395,14 +456,12 @@ export function mountMcpSettingsController(article, {
                 if (input instanceof HTMLInputElement) input.value = "";
             }
         }),
-        on(article, "click", "[data-mcp-secrets-close]", () => {
-            openMcpSecretsTarget = null;
-            renderOpenSecretsBox();
-        }),
         on(article, "submit", "[data-mcp-secrets-set-form]", (event, form) => {
             event.preventDefault();
-            if (!(form instanceof HTMLFormElement) || isBusy() || openMcpSecretsTarget === null) return;
-            const { alias, scope } = openMcpSecretsTarget;
+            if (!(form instanceof HTMLFormElement) || isBusy()) return;
+            const alias = String(new FormData(form).get("alias") ?? "").trim();
+            if (!alias) return;
+            const scope = getMcpScope();
             let parsed;
             try {
                 parsed = parseMcpSecretRows(form);
@@ -424,11 +483,11 @@ export function mountMcpSettingsController(article, {
         }),
         on(article, "submit", "[data-mcp-secret-unset-form]", (event, form) => {
             event.preventDefault();
-            if (!(form instanceof HTMLFormElement) || isBusy() || openMcpSecretsTarget === null) return;
+            if (!(form instanceof HTMLFormElement) || isBusy()) return;
             const data = new FormData(form);
             const alias = String(data.get("alias") ?? "").trim();
             const key = String(data.get("key") ?? "").trim();
-            const { scope } = openMcpSecretsTarget;
+            const scope = getMcpScope();
             if (!alias || !key) return;
             void runMutation(async () => {
                 await invoke(`${scope}.mcp.secrets.unset`, { alias, keys: [key] });
@@ -457,11 +516,8 @@ export function mountMcpSettingsController(article, {
 
     return {
         getServerSecretInfo: (/** @type {string} */ alias) => mcpSecretsByServer.get(alias),
-        hasOpenSecretsTarget: () => openMcpSecretsTarget !== null,
         loadSecretsMap,
-        renderOpenSecretsBox,
-        toggleSecretsDrawer,
-        clearSecretsTargetIfMatching,
+        populateInlineSecretsRow,
         beginOAuth,
         dispose() {
             for (const off of offs) off();

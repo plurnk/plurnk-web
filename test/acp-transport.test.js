@@ -635,3 +635,124 @@ test("{§web-workspace-tabs} {§web-session-archive} MonitoredWebSocket defers c
     assert.equal(closedCalls.length, 2);
     assert.deepEqual(closedCalls[1], { code: undefined, reason: undefined, stateAtClose: 1 });
 });
+
+test("{§web-workspace-settings} {§web-session-observer} aborting pooled managementAction or SessionAgent mid-chunk on an >8 KiB SSE frame never flushes truncated JSON as clean EOF (#259)", { timeout: 10_000 }, async (t) => {
+    withDaemonOrigin(t, "http://127.0.0.1:44991");
+    /** @type {string[]} */
+    const warnings = [];
+    const origWarn = console.warn;
+    console.warn = (...args) => {
+        warnings.push(args.map((a) => String(a)).join(" "));
+    };
+    t.after(() => {
+        console.warn = origWarn;
+    });
+
+    const encoder = new TextEncoder();
+    const truncated8308Frame = `: heartbeat\n\ndata: {"jsonrpc":"2.0","method":"_plurnk_telemetry","params":{"blob":"${"x".repeat(8244)}`;
+    assert.equal(truncated8308Frame.length - ": heartbeat\n\ndata: ".length, 8308);
+
+    // 1. Pooled managementAction closes when inFlight hits 0 while an 8308-char partial SSE chunk sits in GET /acp.
+    /** @type {ReadableStreamDefaultController<Uint8Array> | null} */
+    let ssePushCtrl = null;
+    /** @type {string | number | null} */
+    let pendingRpcId = null;
+    /** @type {typeof globalThis.fetch} */
+    const mockFetch = async (_input, init) => {
+        if (init?.method === "DELETE") {
+            return new Response(null, { status: 204 });
+        }
+        if (init?.method === "GET") {
+            return new Response(new ReadableStream({
+                start(ctrl) {
+                    ssePushCtrl = ctrl;
+                    ctrl.enqueue(encoder.encode(": heartbeat\n\n"));
+                },
+            }), {
+                status: 200,
+                headers: { "content-type": "text/event-stream" },
+            });
+        }
+        const body = JSON.parse(String(init?.body ?? "{}"));
+        if (body.method === "initialize") {
+            return new Response(JSON.stringify({
+                jsonrpc: "2.0",
+                id: body.id,
+                result: {
+                    protocolVersion: 2,
+                    capabilities: {},
+                    info: { name: "test", version: "1.0.0" },
+                },
+            }), {
+                status: 200,
+                headers: {
+                    "content-type": "application/json",
+                    "acp-connection-id": "conn-259",
+                },
+            });
+        }
+        pendingRpcId = body.id;
+        queueMicrotask(() => {
+            if (!ssePushCtrl) return;
+            const rpcRes = `data: ${JSON.stringify({ jsonrpc: "2.0", id: pendingRpcId, result: { workspaces: [] } })}\n\n`;
+            ssePushCtrl.enqueue(encoder.encode(rpcRes + truncated8308Frame));
+        });
+        return new Response(null, { status: 202 });
+    };
+
+    const res = await managementAction("workspace.list", {}, "", new AbortController().signal, {
+        fetchImpl: mockFetch,
+        crossTabLocks: false,
+    });
+    assert.deepEqual(res, { workspaces: [] });
+    await new Promise((r) => setTimeout(r, 30));
+
+    // 2. SessionAgent HTTP SSE close() while an 8308-char partial SSE chunk sits in GET /acp.
+    const agent = new SessionAgent({
+        url: "http://127.0.0.1:44991/acp",
+        sessionId: "1#session1",
+        transport: "http",
+        fetch: async (_input, init) => {
+            if (init?.method === "DELETE") return new Response(null, { status: 204 });
+            if (init?.method === "GET") {
+                return new Response(new ReadableStream({
+                    start(ctrl) {
+                        ctrl.enqueue(encoder.encode(truncated8308Frame));
+                    },
+                }), {
+                    status: 200,
+                    headers: { "content-type": "text/event-stream" },
+                });
+            }
+            const body = JSON.parse(String(init?.body ?? "{}"));
+            if (body.method === "initialize") {
+                return new Response(JSON.stringify({
+                    jsonrpc: "2.0",
+                    id: body.id,
+                    result: {
+                        protocolVersion: 2,
+                        capabilities: {},
+                        info: { name: "test", version: "1.0.0" },
+                    },
+                }), {
+                    status: 200,
+                    headers: {
+                        "content-type": "application/json",
+                        "acp-connection-id": "conn-agent-259",
+                    },
+                });
+            }
+            setTimeout(() => agent.close(), 15);
+            return new Response(null, { status: 202 });
+        },
+    });
+    await agent.resume().catch(() => {});
+    agent.close();
+    await new Promise((r) => setTimeout(r, 30));
+
+    assert.deepEqual(
+        warnings.filter((w) => w.includes("Failed to parse SSE JSON payload")),
+        [],
+        `Expected zero truncated SSE JSON warnings, got: ${JSON.stringify(warnings)}`,
+    );
+});

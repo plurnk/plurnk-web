@@ -9,6 +9,7 @@ import {
     unsetWorkspaceConfig,
 } from "./config-actions.js";
 import { createDeadline } from "./deadline.js";
+import { canAccessServiceSettings, resolveWorkspaceAcp } from "./endpoints.js";
 import describeFailure from "./failure.js";
 import managementAction from "./management-action.js";
 import {
@@ -29,6 +30,7 @@ import {
 } from "./workspace-settings-models-forms.js";
 
 /** @typedef {import("./workspace-records.js").WorkspaceSettingsContext} WorkspaceSettingsContext */
+/** @typedef {import("./workspace-records.js").WorkspaceSummary} WorkspaceSummary */
 /** @typedef {import("../src/directory-addresses.js").SettingsScope} SettingsScope */
 /** @typedef {import("./session-models.js").ModelCatalogSort} ModelCatalogSort */
 
@@ -40,6 +42,7 @@ const CATALOG_SEARCH_DEBOUNCE_MS = 180;
  * @param {{
  *   readonly getContext: () => WorkspaceSettingsContext,
  *   readonly getScope?: () => SettingsScope,
+ *   readonly getWorkspace?: () => WorkspaceSummary | null,
  *   readonly invoke: (kind: string, params?: Record<string, unknown>, opts?: { requireSession?: boolean }) => Promise<unknown>,
  *   readonly runMutation: (work: (signal: AbortSignal) => Promise<string>) => Promise<void>,
  *   readonly setFeedback: (busy: boolean, message?: string, recovery?: string, level?: "idle" | "info" | "success" | "warning" | "error") => void,
@@ -52,6 +55,7 @@ const CATALOG_SEARCH_DEBOUNCE_MS = 180;
 export function mountModelsSection(article, {
     getContext,
     getScope = () => "service",
+    getWorkspace = () => null,
     invoke,
     runMutation,
     setFeedback,
@@ -207,14 +211,21 @@ export function mountModelsSection(article, {
                 pagerEl.dataset.emptyUnfiltered = catalog.total === 0 && !hasFilter ? "true" : "false";
             }
             const canManageModels = activeScope === "service" || (activeScope === "workspace" && ctx.workspaceId > 0);
+            const activeWs = getWorkspace();
+            const canReachService = canAccessServiceSettings();
+            const canReachWorkspace = Boolean(ctx.workspaceName) && (activeWs ? resolveWorkspaceAcp(activeWs) : canReachService);
             const workspaceModelsHref = ctx.workspaceName
                 ? `/settings/models?workspace=${encodeURIComponent(ctx.workspaceName)}`
                 : "/settings/models";
             const emptyMessage = hasFilter
                 ? "No matching configured models."
-                : canManageModels
+                : canManageModels || (!canReachWorkspace && !canReachService)
                     ? "No models from ready providers."
-                    : "No models from ready providers (configure keys in Workspace › Models or Service › Models).";
+                    : canReachWorkspace && canReachService
+                        ? "No models from ready providers (configure keys in Workspace › Models or Service › Models)."
+                        : canReachWorkspace
+                            ? "No models from ready providers (configure keys in Workspace › Models)."
+                            : "No models from ready providers (configure keys in Service › Models).";
             const rangeStart = catalog.items.length === 0 ? 0 : catalog.offset + 1;
             const rangeEnd = catalog.offset + catalog.items.length;
             const rangeText = catalog.items.length === 0
@@ -222,6 +233,10 @@ export function mountModelsSection(article, {
                 : `Showing ${rangeStart}–${rangeEnd} of ${catalog.total}`;
             the(modelsPanel, {
                 "models-can-manage": canManageModels,
+                "models-note-visible": !canManageModels && (canReachWorkspace || canReachService),
+                "models-can-reach-workspace": canReachWorkspace,
+                "models-can-reach-service": canReachService,
+                "models-note-both-scopes": canReachWorkspace && canReachService,
                 "models-workspace-href": workspaceModelsHref,
                 "catalog-count": catalog.items.length,
                 "models-catalog-empty": catalog.items.length === 0,
@@ -303,7 +318,7 @@ export function mountModelsSection(article, {
                 });
             const canManageModels = activeScope === "service" || (activeScope === "workspace" && ctx.workspaceId > 0);
             const [aliases, { catalog, providers }, providerStatuses, sessionRes, configEntries] = await Promise.all([
-                listAliases(callModels, deadline.signal),
+                listAliases(callModels, deadline.signal, ctx.workspaceId > 0 ? { workspaceId: ctx.workspaceId } : undefined),
                 listModels(callModels, modelsSearchQuery, {
                     ...(ctx.workspaceId > 0 ? { workspaceId: ctx.workspaceId } : {}),
                     offset: modelsOffset,
@@ -372,23 +387,37 @@ export function mountModelsSection(article, {
                 const workspaceModelsHref = ctx.workspaceName
                     ? `/settings/models?workspace=${encodeURIComponent(ctx.workspaceName)}`
                     : "/settings/models";
+                const activeWs = getWorkspace();
+                const canReachService = canAccessServiceSettings();
+                const canReachWorkspace = Boolean(ctx.workspaceName) && (activeWs ? resolveWorkspaceAcp(activeWs) : canReachService);
                 $.cloneEach(aliasBody, "#workspace-model-alias-row", aliases, (itemEl, item) => {
                     const aliasEntry = configEntries?.get(`PLURNK_MODEL_${item.alias}`);
-                    const aliasEditable = canManageModels && (configEntries === null || aliasEntry?.editable !== false);
+                    const entryOrigin = aliasEntry?.origin ?? "service";
+                    const canWriteAlias = canManageModels && (configEntries === null || aliasEntry?.editable !== false);
+                    const aliasEditable = activeScope === "service"
+                        ? canWriteAlias
+                        : (activeScope === "workspace" && canWriteAlias && entryOrigin === "workspace");
+                    const aliasOverridable = activeScope === "workspace" && canWriteAlias && entryOrigin !== "workspace";
                     const aliasRemovable = activeScope === "service"
                         ? (configEntries === null || (aliasEntry?.editable !== false && (aliasEntry === undefined || aliasEntry.origin === "service")))
                         : (activeScope === "workspace" && ctx.workspaceId > 0 && aliasEntry?.origin === "workspace" && aliasEntry.editable !== false);
+                    const aliasManageService = activeScope === "workspace" && entryOrigin === "service" && canReachService;
+                    const aliasOriginVisible = activeScope === "workspace" || (activeScope === "service" && Boolean(aliasEntry && aliasEntry.origin !== "service"));
                     const isScopedActive = activeScope === "service"
                         ? item.active
                         : effectiveModelKey === item.alias;
                     the(itemEl, {
                         "alias-name": item.alias,
+                        "alias-origin": entryOrigin,
+                        "alias-origin-visible": aliasOriginVisible,
                         "alias-route": `${item.provider}/${item.model}`,
                         "alias-effort": item.effort ?? "Unspecified",
                         "alias-active": isScopedActive ? "Default" : "Configured",
                         "alias-badge": isScopedActive ? "accent" : "muted",
                         "alias-default": isScopedActive,
                         "alias-editable": aliasEditable,
+                        "alias-overridable": aliasOverridable,
+                        "alias-manage-service": aliasManageService,
                         "alias-removable": aliasRemovable,
                         "alias-primary-label": labels.primary,
                         "alias-child-label": labels.child,
@@ -398,6 +427,10 @@ export function mountModelsSection(article, {
                 });
                 the(modelsPanel, {
                     "models-can-manage": canManageModels,
+                    "models-note-visible": !canManageModels && (canReachWorkspace || canReachService),
+                    "models-can-reach-workspace": canReachWorkspace,
+                    "models-can-reach-service": canReachService,
+                    "models-note-both-scopes": canReachWorkspace && canReachService,
                     "models-workspace-href": workspaceModelsHref,
                     "alias-count": aliases.length,
                     "models-aliases-empty": aliases.length === 0,
@@ -512,7 +545,7 @@ export function mountModelsSection(article, {
         const alias = String(new FormData(form).get("alias") ?? "").trim();
         if (!alias) return;
         const scope = getScope();
-        if (operation === "edit") {
+        if (operation === "edit" || operation === "override") {
             const disclosure = $(article, 'details[data-family-disclosure="model-alias"]');
             const saveForm = $(article, "form[data-model-alias-save-form]");
             if (disclosure instanceof HTMLDetailsElement) disclosure.open = true;

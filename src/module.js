@@ -11,7 +11,7 @@ import {
     statThemeSignature,
 } from "./brand.js";
 import indexDocument from "./index-document.js";
-import { parseDirectory, parseSettingsSection } from "./directory-addresses.js";
+import { parseDirectory, parseFilesDirectory, parseSettingsSection } from "./directory-addresses.js";
 import Documents from "./documents.js";
 import {
     parseAcpEndpoint,
@@ -276,6 +276,7 @@ export default function createModule(assets = productionAssets()) {
                         return;
                     }
                     const directory = parseDirectory(pathname);
+                    const filesDir = parseFilesDirectory(pathname);
                     const home = indexDocument(pathname) === "/index.html";
                     const searchPage = pathname === "/search" || pathname === "/search/";
                     const settingsIndex = indexDocument(pathname) === "/settings/index.html";
@@ -283,13 +284,26 @@ export default function createModule(assets = productionAssets()) {
                     const settingsSection = parseSettingsSection(pathname, documents.settingsSections);
                     const callback = pathname === "/auth/callback";
 
-                    if (directory !== null || home || searchPage || settingsIndex || settingsAbout || settingsSection !== null || callback) {
+                    if (
+                        directory !== null
+                        || filesDir !== null
+                        || home
+                        || searchPage
+                        || settingsIndex
+                        || settingsAbout
+                        || settingsSection !== null
+                        || callback
+                    ) {
                         if (req.method !== "GET" && req.method !== "HEAD") {
                             res.setHeader("allow", "GET, HEAD");
                             throw new RequestError(405, "Method not allowed.");
                         }
                         if (directory?.kind === "daemon") {
                             redirect(res, "/search", headers);
+                            return;
+                        }
+                        if (filesDir?.kind === "root") {
+                            redirect(res, "/", headers);
                             return;
                         }
                         if (settingsIndex) {
@@ -331,9 +345,14 @@ export default function createModule(assets = productionAssets()) {
                             body = documents.settings(settingsSection, {
                                 workspace: params.get("workspace") ?? undefined,
                                 session: params.get("session"),
-                                file: params.get("file") ?? undefined,
                                 openCreate: params.get("new") === "1",
                                 from: params.get("from"),
+                                styleNonce,
+                            });
+                        } else if (filesDir !== null) {
+                            const params = new URL(rawUrl, "http://files.local").searchParams;
+                            body = documents.files(filesDir.workspace, {
+                                file: params.get("file") ?? undefined,
                                 styleNonce,
                             });
                         } else if (directory !== null) {

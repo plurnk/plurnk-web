@@ -192,7 +192,7 @@ export default async function verifyWorkspaceTabs({ t, withDaemon }) {
             await sessionPanel.locator('#session-title input[name="title"]').fill("Main chat");
             await sessionPanel.getByRole("button", { name: "Save title", exact: true }).click();
             await page.waitForFunction(() => document.querySelector("#workspace-settings [data-text='ws-settings-message']")?.textContent === "Title: Main chat.");
-            await page.locator("header a[data-settings-close]").click();
+            await page.locator('header a[data-nav="chat"]').click();
             await waitConnectedSession(page, "user");
             await page.waitForFunction(() => document.querySelector('#workspace-tabs a[data-tab-session="user"] [data-tab-label]')?.textContent === "Main chat");
 

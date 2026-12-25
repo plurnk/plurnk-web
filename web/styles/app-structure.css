@@ -336,8 +336,9 @@
         text-overflow: ellipsis;
     }
 
-    /* {§web-workspace-settings} Full-bleed settings hub layout. */
-    #workspace-settings {
+    /* {§web-workspace-settings} {§web-workspace-files} Full-bleed settings and files surface layout. */
+    #workspace-settings,
+    #workspace-files {
         --otm-table-cell-spacing-block: calc(var(--otm-spacing) * 0.45);
         --otm-table-cell-spacing-inline: calc(var(--otm-spacing) * 0.55);
 
@@ -374,7 +375,7 @@
         padding: 0.45rem 0.65rem;
     }
 
-    #workspace-settings :where(form footer) {
+    :is(#workspace-settings, #workspace-files) :where(form footer) {
         display: flex;
         flex-wrap: wrap;
         align-items: center;
@@ -382,7 +383,7 @@
         gap: calc(var(--otm-spacing) * 0.5);
     }
 
-    #workspace-settings :where(form footer > button) {
+    :is(#workspace-settings, #workspace-files) :where(form footer > button) {
         inline-size: auto;
         margin: 0;
     }
@@ -673,7 +674,7 @@
 
     #session-conversation pre,
     #dialog-command-output pre,
-    #workspace-settings pre,
+    :is(#workspace-settings, #workspace-files) pre,
     #main [aria-label="Review requests"] pre {
         max-inline-size: 100%;
         overflow-x: auto;

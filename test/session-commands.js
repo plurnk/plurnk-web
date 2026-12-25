@@ -65,7 +65,7 @@ export default async function verifySessionCommands({ t, withDaemon }) {
             await page.waitForFunction(() => document.querySelectorAll('#workspace-settings [data-settings-panel="models"] [data-models-alias-rows] > li').length >= 1);
             assert.equal(model.requests.length, 0);
 
-            await page.locator("header a[data-settings-close]").click();
+            await page.locator('header a[data-nav="chat"]').click();
             await page.waitForFunction(() => document.querySelector("#session-effort [data-text=effort]")?.textContent === "low");
             // Progressive multi-token autocomplete menu in the composer: `/model ` -> click `browser` -> click `high` -> Enter!
             await draft.focus();
@@ -202,7 +202,7 @@ export default async function verifySessionCommands({ t, withDaemon }) {
                 names,
                 INTERACTIVE_COMMANDS.filter((command) => command.clientOnly !== "term").map((command) => command.name),
             );
-            await page.locator("header a[data-settings-close]").click();
+            await page.locator('header a[data-nav="chat"]').click();
             await page.waitForFunction(() => document.querySelector("#session-status")?.dataset.connection === "connected");
             sent.length = 0;
 
@@ -236,7 +236,7 @@ export default async function verifySessionCommands({ t, withDaemon }) {
             await page.waitForFunction(() => document.querySelector("#workspace-settings li[data-env-alias='MY_VAR'] [data-text='env-status']")?.textContent === "disabled");
             await myVarRow.getByRole("button", { name: "Enable", exact: true }).click();
             await page.waitForFunction(() => document.querySelector("#workspace-settings li[data-env-alias='MY_VAR'] [data-text='env-status']")?.textContent === "active");
-            await page.locator("header a[data-settings-close]").click();
+            await page.locator('header a[data-nav="chat"]').click();
             await page.waitForFunction(() => document.querySelector("#session-status")?.dataset.connection === "connected");
 
             await submit("/env unset MY_VAR");

@@ -1,9 +1,10 @@
 // {§web-workspace-files} Collaborative project-file (`file:///`) tree browser, HTTP upload/download, and file lifecycle controller.
 
 import { $, $$, on, the } from "on_the_money";
+import { settingsPath } from "../src/directory-addresses.js";
 import accessHeaders from "./access-headers.js";
 import { boundedFetch, readBodyBounded } from "./deadline.js";
-import { isFilesOnlyPolicy, workspaceFileUrl } from "./endpoints.js";
+import { canManageWorkspaceMembers, workspaceFileUrl } from "./endpoints.js";
 import describeFailure, { formatProblemRecord } from "./failure.js";
 import { buildFileTree, formatFileSize } from "./file-merge.js";
 import {
@@ -12,6 +13,7 @@ import {
     recoverFromUnauthorized,
     withAccessTokenQuery,
 } from "./oidc.js";
+import { navigateTo } from "./page-lifetime.js";
 import problemFromResponse from "./problem-response.js";
 import { isRasterImageFile, mountWorkspaceFileEditor, parseRevision } from "./workspace-file-editor.js";
 import { isRecord } from "./workspace-records.js";
@@ -45,16 +47,15 @@ function parseFileSummary(raw) {
 }
 
 /**
- * {§web-workspace-files} Mount the collaborative Files browser and editor inside `[data-settings-panel="members"]`.
+ * {§web-workspace-files} Mount the collaborative Files browser and editor inside `/files/<workspace>`.
  * @param {HTMLElement} panel
  * @param {{
- *   readonly getContext: () => WorkspaceSettingsContext,
+ *   readonly getContext: () => WorkspaceSettingsContext & { readonly canManageRules?: boolean },
  *   readonly invoke: (kind: string, params?: Record<string, unknown>, opts?: { requireSession?: boolean, signal?: AbortSignal }) => Promise<unknown>,
  *   readonly runMutation: (work: (signal: AbortSignal) => Promise<string>) => Promise<void>,
  *   readonly setFeedback: (busy: boolean, message?: string, recovery?: string, level?: "idle" | "info" | "success" | "warning" | "error") => void,
  *   readonly initialFile?: string,
  *   readonly onFileChange?: (path: string | null) => void,
- *   readonly onRefreshRules?: () => Promise<void>,
  * }} deps
  */
 export function mountWorkspaceFilesPanel(panel, {
@@ -64,7 +65,6 @@ export function mountWorkspaceFilesPanel(panel, {
     setFeedback,
     initialFile = "",
     onFileChange,
-    onRefreshRules,
 }) {
     /** @type {"loading" | "headless" | "project"} */
     let projectRootKind = "loading";
@@ -104,10 +104,15 @@ export function mountWorkspaceFilesPanel(panel, {
     const newFolderForm = $(panel, "form[data-files-new-folder-form]");
     const moveForm = $(panel, "form[data-files-move-form]");
     const deleteConfirm = $(panel, "[data-files-delete-confirm]");
-    const rulesDetails = $(panel, "details[data-members-rules]");
+    const rulesLink = $(panel, "a[data-files-rules-link]");
 
     const isReadOnly = () => getContext().fileAccess === "read";
-    const hidesRulesDisclosure = () => isReadOnly() || isFilesOnlyPolicy();
+    const canManageRules = () => {
+        const ctx = getContext();
+        if (typeof ctx.canManageRules === "boolean") return ctx.canManageRules;
+        return !isReadOnly() && canManageWorkspaceMembers({ projectRoot: ctx.hasProjectRoot ? "." : null });
+    };
+    const hidesRulesLink = () => !canManageRules();
 
     /** @param {string} path @param {string | null} [token] @returns {string} */
     function buildDownloadHref(path, token) {
@@ -165,8 +170,13 @@ export function mountWorkspaceFilesPanel(panel, {
         if (uploadTrigger instanceof HTMLButtonElement) uploadTrigger.hidden = readOnly;
         if (newTrigger instanceof HTMLButtonElement) newTrigger.hidden = readOnly;
         if (newFolderTrigger instanceof HTMLButtonElement) newFolderTrigger.hidden = readOnly;
-        if (rulesDetails instanceof HTMLElement) {
-            rulesDetails.hidden = isHeadless || hasOpenEditor || hidesRulesDisclosure();
+        if (rulesLink instanceof HTMLAnchorElement) {
+            const hideRules = isHeadless || hasOpenEditor || hidesRulesLink();
+            rulesLink.hidden = hideRules;
+            if (!hideRules) {
+                const ctx = getContext();
+                rulesLink.href = settingsPath("members", { workspace: ctx.workspaceName || null }) ?? "/settings/members";
+            }
         }
     }
 
@@ -245,7 +255,7 @@ export function mountWorkspaceFilesPanel(panel, {
             deleteBtn.dataset.fileDelete = file.path;
             deleteBtn.hidden = !effectiveWritable;
         }
-        const hideRules = hidesRulesDisclosure();
+        const hideRules = hidesRulesLink();
         const ruleBtn = $(row, "button[data-file-rule]");
         if (ruleBtn instanceof HTMLButtonElement) {
             ruleBtn.hidden = hideRules;
@@ -259,7 +269,7 @@ export function mountWorkspaceFilesPanel(panel, {
             "file-name": displayName,
             "file-size": formatFileSize(file.sizeBytes),
             "file-rule": file.rule,
-            "file-rule-title": `Included by rule ${file.rule} — inspect in Membership rules`,
+            "file-rule-title": `Included by rule ${file.rule} — manage in File rules`,
         });
     }
 
@@ -466,7 +476,7 @@ export function mountWorkspaceFilesPanel(panel, {
             );
             settledFeedback = true;
             uploading = false;
-            await Promise.all([refreshList(false), onRefreshRules?.()]);
+            await refreshList(false);
         } catch (error) {
             const { message, recovery } = await describeFailure(error);
             setFeedback(false, signal.aborted ? "Upload cancelled." : message, recovery, "error");
@@ -599,10 +609,14 @@ export function mountWorkspaceFilesPanel(panel, {
     function refreshDownloadAnchorToken(anchor) {
         if (!(anchor instanceof HTMLAnchorElement)) return;
         const dlPath = anchor.dataset.downloadPath ?? editor.getOpenPath() ?? "";
-        if (!dlPath || !hasActiveOidcGrant()) return;
+        if (!dlPath) return;
+        if (!hasActiveOidcGrant()) {
+            anchor.href = buildDownloadHref(dlPath, null);
+            return;
+        }
         void ensureValidAccessToken()
             .then((token) => {
-                if (token !== null) anchor.href = buildDownloadHref(dlPath, token);
+                anchor.href = buildDownloadHref(dlPath, token);
             })
             .catch(() => {});
     }
@@ -748,7 +762,7 @@ export function mountWorkspaceFilesPanel(panel, {
                 hideInlineDialogs();
                 const finalPath = isRecord(created) && typeof created.path === "string" ? created.path : rawPath;
                 expandAncestors(finalPath);
-                await Promise.all([refreshList(false), onRefreshRules?.()]);
+                await refreshList(false);
                 await editor.openFile(finalPath, { force: true });
                 return `Created ${finalPath}.`;
             });
@@ -799,31 +813,15 @@ export function mountWorkspaceFilesPanel(panel, {
                 });
                 hideInlineDialogs();
                 expandAncestors(to);
-                await Promise.all([refreshList(false), onRefreshRules?.()]);
+                await refreshList(false);
                 return `Moved ${from} to ${to}.`;
             });
         }),
         on(panel, "click", "[data-file-rule]", (_event, btn) => {
-            if (!(btn instanceof HTMLButtonElement) || hidesRulesDisclosure()) return;
-            const rule = btn.dataset.fileRule ?? "";
-            if (!rule || !(rulesDetails instanceof HTMLDetailsElement)) return;
-            rulesDetails.open = true;
-            for (const prev of $$(rulesDetails, "li[data-family-alias][data-rule-highlighted]")) {
-                if (prev instanceof HTMLElement) delete prev.dataset.ruleHighlighted;
-            }
-            const targetRow = $$(rulesDetails, "li[data-family-alias]").find(
-                (el) => el instanceof HTMLElement && el.dataset.familyAlias === rule,
-            );
-            if (targetRow instanceof HTMLElement) {
-                targetRow.dataset.ruleHighlighted = "true";
-                const disclosure = $(targetRow, "details[data-entity-disclosure]");
-                if (disclosure instanceof HTMLDetailsElement) disclosure.open = true;
-                const summary = $(targetRow, "summary") ?? targetRow;
-                summary.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
-                if (summary instanceof HTMLElement) summary.focus({ preventScroll: true });
-            } else {
-                rulesDetails.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
-            }
+            if (!(btn instanceof HTMLButtonElement) || hidesRulesLink()) return;
+            const ctx = getContext();
+            const dest = settingsPath("members", { workspace: ctx.workspaceName || null });
+            if (dest !== null) navigateTo(dest);
         }),
         on(panel, "click", "[data-file-delete]", (_event, btn) => {
             if (isReadOnly() || !(btn instanceof HTMLButtonElement)) return;
@@ -856,7 +854,7 @@ export function mountWorkspaceFilesPanel(panel, {
                 const reclaimed = isRecord(res) && typeof res.reclaimedBytes === "number"
                     ? ` (${formatFileSize(res.reclaimedBytes)} freed)`
                     : "";
-                await Promise.all([refreshList(false), onRefreshRules?.()]);
+                await refreshList(false);
                 return `Deleted ${path}${reclaimed}.`;
             });
         }),

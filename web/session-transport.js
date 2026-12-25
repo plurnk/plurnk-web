@@ -182,10 +182,17 @@ export function createAcpFetch(hooks) {
                     try { ctrl.close(); } catch { /* stream already settled */ }
                 }
             };
+            const abortCtrl = () => {
+                if (streamCtrl !== null) {
+                    const ctrl = streamCtrl;
+                    streamCtrl = null;
+                    try { ctrl.error(new DOMException("ACP SSE stream aborted.", "AbortError")); } catch { /* stream already settled */ }
+                }
+            };
             const offAbortReader = on.target(streamSignal, "abort", () => {
                 releaseAll();
                 void reader.cancel().catch(() => {});
-                closeCtrl();
+                abortCtrl();
             }, { once: true });
             const releaseStream = () => {
                 offAbortReader();
@@ -212,7 +219,7 @@ export function createAcpFetch(hooks) {
                     if (streamSignal.aborted) {
                         releaseStream();
                         void reader.cancel().catch(() => {});
-                        closeCtrl();
+                        abortCtrl();
                     }
                 },
                 pull: async (controller) => {
@@ -235,7 +242,7 @@ export function createAcpFetch(hooks) {
                                 try { controller.error(err); } catch { /* stream already settled */ }
                             }
                         } else {
-                            closeCtrl();
+                            abortCtrl();
                         }
                     }
                 },

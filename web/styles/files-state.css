@@ -1,27 +1,21 @@
 @layer state {
     /* {§web-workspace-files} Collaborative project-file browser, upload dropzone, and adaptive editor/preview layout. */
-    body > main:has([data-settings-panel="members"][data-files-view="editor"]) {
+    body > main:has([data-workspace-files-panel][data-files-view="editor"]) {
         display: flex;
         flex-direction: column;
     }
 
-    body > main:has([data-settings-panel="members"][data-files-view="editor"]) > #workspace-settings,
-    body > main:has([data-settings-panel="members"][data-files-view="editor"]) > #workspace-settings > [data-settings-subsystems] {
+    body > main:has([data-workspace-files-panel][data-files-view="editor"]) > #workspace-files,
+    body > main:has([data-workspace-files-panel][data-files-view="editor"]) [data-files-panel-outlet],
+    [data-workspace-files-panel][data-files-view="editor"] {
         display: flex;
         flex: 1 1 auto;
         flex-direction: column;
         min-block-size: 0;
     }
 
-    [data-settings-panel="members"] {
+    [data-workspace-files-panel] {
         container: settings / inline-size;
-    }
-
-    [data-settings-panel="members"][data-files-view="editor"] {
-        display: flex;
-        flex: 1 1 auto;
-        flex-direction: column;
-        min-block-size: 0;
     }
 
     [data-files-headless] {
@@ -70,8 +64,8 @@
         line-height: 1;
     }
 
-    /* Uniform secondary-button appearance on native <a download> anchors. */
-    a:is([data-file-download], [data-file-editor-download]) {
+    /* Uniform secondary-button appearance on native <a download> and toolbar File rules anchors. */
+    a:is([data-file-download], [data-file-editor-download], [data-files-rules-link]:not([hidden])) {
         display: inline-flex;
         align-items: center;
         justify-content: center;
@@ -83,23 +77,19 @@
         text-decoration: none;
     }
 
-    a:is([data-file-download], [data-file-editor-download]):is(:hover, :focus-visible) {
+    a[data-files-rules-link]:not([hidden]) {
+        min-block-size: 2.25rem;
+        padding: 0.25rem 0.65rem;
+        font-size: 0.85rem;
+        line-height: 1.25;
+        white-space: nowrap;
+    }
+
+    a:is([data-file-download], [data-file-editor-download], [data-files-rules-link]:not([hidden])):is(:hover, :focus-visible) {
         border-color: var(--otm-secondary-hover-border);
         background-color: var(--otm-secondary-hover-background);
         color: var(--otm-secondary-hover);
         text-decoration: none;
-    }
-
-    /* Collapsible workspace.members.* rules disclosure beneath the file browser */
-    details[data-members-rules] {
-        margin-block-start: calc(var(--otm-spacing) * 1.25);
-        padding-block-start: calc(var(--otm-spacing) * 0.5);
-        border-block-start: var(--otm-border-width) solid var(--otm-muted-border-color);
-    }
-
-    details[data-members-rules] > summary {
-        font-weight: 600;
-        cursor: pointer;
     }
 
     [data-dir-actions]:where(:not([hidden])) {
@@ -298,11 +288,6 @@
     button[data-file-rule]:where(:not([hidden])):is(:hover, :focus-visible) {
         border-color: var(--otm-primary);
         color: var(--otm-primary);
-    }
-
-    details[data-members-rules] li[data-family-alias][data-rule-highlighted="true"] {
-        border-color: var(--otm-primary);
-        background-color: var(--plurnk-user-surface);
     }
 
     [data-file-row-actions] {

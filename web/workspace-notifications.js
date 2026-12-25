@@ -7,6 +7,7 @@ import { recordStorageSummary } from "./storage-format.js";
 import { hasActiveOidcGrant, onOidcGrantChange, recoverFromUnauthorized } from "./oidc.js";
 import { onPageResume, onPageSuspend, visitSignal } from "./page-lifetime.js";
 import { createPassiveReconnect, isRetryableObservationFailure } from "./passive-reconnect.js";
+import { readAssumedScope } from "./role-preview.js";
 import { createWatchState, isRecord, projectWatchOverview, reduceWatchNotification } from "./watch-store.js";
 
 const NOTIFICATION_EVENT_SET = new Set([
@@ -214,7 +215,9 @@ const activeHubs = new Map();
  */
 export function subscribeWorkspaceNotifications({ workspaceId, onNotification, onStateChange }) {
     const origin = acpOrigin();
-    let hub = activeHubs.get(origin);
+    const assumedScope = readAssumedScope()?.scope ?? "";
+    const hubKey = assumedScope ? `${origin}\n${assumedScope}` : origin;
+    let hub = activeHubs.get(hubKey);
     if (!hub) {
         const listeners = /** @type {Set<NotificationListener>} */ (new Set());
         /** @type {NotificationState} */
@@ -235,7 +238,7 @@ export function subscribeWorkspaceNotifications({ workspaceId, onNotification, o
         const channelName = `plurnk:notifications:v1:${origin}`;
         const leaseKey = `plurnk_notif_lease:${origin}`;
         const tabId = createTabId();
-        const hasBroadcastChannel = typeof BroadcastChannel === "function";
+        const hasBroadcastChannel = assumedScope === "" && typeof BroadcastChannel === "function";
         const hasWebLocks = hasBroadcastChannel && typeof navigator === "object" && typeof navigator.locks?.request === "function";
         /** @type {BroadcastChannel | null} */
         let channel = null;
@@ -777,11 +780,11 @@ export function subscribeWorkspaceNotifications({ workspaceId, onNotification, o
                 stepDown();
                 reconnect.dispose();
                 closeChannel();
-                activeHubs.delete(origin);
+                activeHubs.delete(hubKey);
                 resolveInitialAuth();
             },
         };
-        activeHubs.set(origin, hub);
+        activeHubs.set(hubKey, hub);
         startCoordination();
     }
 

@@ -1,5 +1,5 @@
-import { directoryPath, searchPath, settingsPath } from "../src/directory-addresses.js";
-import { daemonPolicy, formatPageTitle } from "./endpoints.js";
+import { directoryPath, filesPath, searchPath, settingsPath } from "../src/directory-addresses.js";
+import { formatPageTitle, resolveWorkspaceFileAccess, resolveWorkspaceSettingsHref } from "./endpoints.js";
 
 /** @typedef {Omit<import("@plurnk/plurnk-acp/client").AcpDescendantState, "gates"> & {gates: import("@plurnk/plurnk-acp/client").AcpDescendantState["gates"] | number}} DescendantItem */
 /** @typedef {{session: DescendantItem, children: DescendantNode[]}} DescendantNode */
@@ -222,24 +222,26 @@ export function gauges(status, budget, defaults) {
 }
 
 /** {§web-session-identity} {§web-workspace-folder} One directory codec and folder-label projection for session navigation.
- * @param {Pick<import("@plurnk/plurnk-acp/client").AcpWorkspaceState, "name" | "projectLabel">} workspace
+ * @param {Pick<import("@plurnk/plurnk-acp/client").AcpWorkspaceState, "name" | "projectLabel"> & { readonly capabilities?: readonly import("./endpoints.js").GrantedWorkspaceCapability[] }} workspace
  * @param {string} session
  */
-export function workspaceIdentity({ name, projectLabel }, session) {
+export function workspaceIdentity(workspace, session) {
+    const { name, projectLabel } = workspace;
     const workspacePath = directoryPath({ kind: "workspace", workspace: name });
     const sessionPath = directoryPath({ kind: "session", workspace: name, session });
     if (workspacePath === null || sessionPath === null) throw new Error("Workspace has no directory address.");
     const namedFolder = projectLabel !== null && projectLabel !== name;
-    const policy = daemonPolicy();
-    const membersAllowed = policy?.projectRoot !== "none"
-        && (!Array.isArray(policy?.families) || policy.families.includes("members"));
-    const defaultWorkspaceSection = projectLabel !== null && membersAllowed ? "members" : "workspaces";
+    const resolvedFilesPath = projectLabel !== null && resolveWorkspaceFileAccess(workspace) !== "none"
+        ? filesPath(name)
+        : null;
+    const resolvedSettingsPath = resolveWorkspaceSettingsHref(workspace, session);
     return {
         workspaceName: name,
         workspacePath,
         sessionPath,
+        filesPath: resolvedFilesPath,
         searchPath: searchPath({ workspace: name, session }),
-        workspaceSettingsPath: settingsPath(defaultWorkspaceSection, { workspace: name, session }) ?? `/settings/${defaultWorkspaceSection}`,
+        workspaceSettingsPath: resolvedSettingsPath ?? "",
         sessionSettingsPath: settingsPath("sessions", { workspace: name, session }) ?? "/settings/sessions",
         modelsSettingsPath: settingsPath("models", { workspace: name, session }) ?? "/settings/models",
         projectLabel: namedFolder ? projectLabel : "",

@@ -113,7 +113,7 @@ export function mountModelProvidersPanel(article, {
     /** @type {readonly ModelProviderSummary[] | null} */
     let lastProviders = null;
     let providersFilterQuery = "";
-    let providersShowUnconfigured = false;
+    let providersShowUnconfigured = true;
     let userToggledUnconfigured = false;
     /** @type {{ provider: string, key: string } | null} */
     let editingProviderKey = null;

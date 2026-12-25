@@ -1,6 +1,6 @@
 @layer state {
     /* {§web-workspace-settings} {§web-session-history} Busy regions show the progress glyph OTM reserves for buttons. */
-    :is(#workspace-settings, form, [data-body-reference])[aria-busy="true"]::before {
+    :is(#workspace-settings, #workspace-files, form, [data-body-reference])[aria-busy="true"]::before {
         content: "";
         display: inline-block;
         inline-size: 1em;
