@@ -466,13 +466,13 @@ export async function createWorkspaceSettingsController(article, getContext, {
             const host = $(article, "[data-settings-subsystems]") ?? article;
             if (!$(article, '[data-settings-panel="schedule"]')) {
                 const schedulePanel = $.clone(host, "#workspace-settings-schedule");
-                if (schedulePanel instanceof HTMLElement) schedulePanel.hidden = false;
+                if (schedulePanel instanceof HTMLElement) schedulePanel.hidden = true;
             }
         } else if (SUBSYSTEM_TEMPLATE_SECTIONS.has(activeSection)) {
             const host = $(article, "[data-settings-subsystems]") ?? article;
             if (!$(article, `[data-settings-panel="${activeSection}"]`)) {
                 const panel = $.clone(host, `#settings-panel-${activeSection}`);
-                if (panel instanceof HTMLElement) panel.hidden = false;
+                if (panel instanceof HTMLElement) panel.hidden = true;
             }
             if (activeSection === "help" && !$(article, "[data-about-section]")) {
                 $.clone(article, "#workspace-settings-about");
