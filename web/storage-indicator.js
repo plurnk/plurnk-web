@@ -31,7 +31,7 @@ export default function initStorageIndicator(page) {
             "storage-label": projection.label,
             "storage-description": projection.description,
         });
-        const anchor = $(navList, "[data-module-surface], [data-role-preview-item], [data-header-chat], [data-header-files], [data-header-settings], [data-oidc-sign-out]");
+        const anchor = $(navList, "[data-module-surface], [data-header-chat], [data-header-files], [data-header-settings], [data-oidc-sign-out]");
         if (anchor instanceof HTMLElement && item.nextElementSibling !== anchor) {
             navList.insertBefore(item, anchor);
         }

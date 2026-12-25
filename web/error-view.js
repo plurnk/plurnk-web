@@ -27,7 +27,6 @@ export default function renderInPageError(main, status, message, recovery = "") 
     for (const staleSelector of [
         "header [data-header-workspace-select]",
         "header [data-service-scope-bar]",
-        "header [data-role-preview-item]",
         "header [data-header-chat]",
         "header [data-header-files]",
         "header [data-header-settings]",
