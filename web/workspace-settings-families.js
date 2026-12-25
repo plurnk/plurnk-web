@@ -372,13 +372,16 @@ export function mountFamilyAndEnvSections(article, {
             const rowState = state === "disabled" ? "disabled"
                 : (state === "unavailable" || state === "authorization-required") ? "retryable"
                 : "active";
+            const disabledBy = state === "disabled" && typeof item.disabledBy === "string" ? item.disabledBy : "";
+            const lockedByOuter = disabledBy === "host" || disabledBy === "service" || disabledBy === "workspace";
             const sessionUsable = family === "personas"
                 && scope === "session"
                 && hasSession
                 && state !== "disabled"
                 && !isSelectedSessionPersona;
-            const editableRow = scope !== "session" && origin === scope && (family === "personas" || family === "mcp" || family === "skills");
-            const overridableRow = scope === "workspace"
+            const editableRow = !lockedByOuter && scope !== "session" && origin === scope && (family === "personas" || family === "mcp" || family === "skills");
+            const overridableRow = !lockedByOuter
+                && scope === "workspace"
                 && origin !== "workspace"
                 && (family === "personas" || family === "mcp" || family === "skills")
                 && canOverrideInheritedAtWorkspace(family, item);
@@ -391,6 +394,12 @@ export function mountFamilyAndEnvSections(article, {
             const bodyFull = extractFamilyBody(family, item);
             const schemaFull = extractFamilyOutputSchema(family, item);
             const canToggleState = !(family === "personas" && scope === "session");
+            const visibleStatus = lockedByOuter ? `${statusText} (${disabledBy})` : statusText;
+            const statusTitle = lockedByOuter
+                ? visibleStatus
+                : problemDetail
+                    ? `${statusText}: ${problemDetail}`
+                    : statusText;
             the(rowEl, {
                 "family-alias": alias,
                 "family-origin": origin,
@@ -403,23 +412,28 @@ export function mountFamilyAndEnvSections(article, {
                 "family-schema-full": schemaFull,
                 "family-has-problem": Boolean(problemDetail),
                 "family-problem-detail": problemDetail,
-                "family-status": statusText,
-                "family-status-title": problemDetail ? `${statusText}: ${problemDetail}` : statusText,
+                "family-status": visibleStatus,
+                "family-status-title": statusTitle,
                 "family-badge": badgeTone,
                 "family-editable": editableRow,
                 "family-overridable": overridableRow,
                 "family-manage-service": manageInService,
                 "family-manage-service-href": `/settings/${family}`,
-                "family-removable": scope !== "session" && origin === scope,
+                "family-removable": !lockedByOuter && scope !== "session" && origin === scope,
                 "family-state": rowState,
-                "family-can-enable": canToggleState && rowState === "disabled",
+                "family-can-enable": !lockedByOuter && canToggleState && rowState === "disabled",
                 "family-can-retry": canToggleState && rowState === "retryable",
                 "family-can-disable": canToggleState && rowState !== "disabled",
-                "family-auth": supportsOAuth,
+                "family-auth": !lockedByOuter && supportsOAuth,
                 "family-session-usable": sessionUsable,
             });
             if (family === "mcp" && scope !== "session") {
-                mcpController.populateInlineSecretsRow(rowEl, alias, scope);
+                if (lockedByOuter) {
+                    const secretsBox = $(rowEl, "[data-mcp-inline-secrets]");
+                    if (secretsBox instanceof HTMLElement) secretsBox.hidden = true;
+                } else {
+                    mcpController.populateInlineSecretsRow(rowEl, alias, scope);
+                }
             }
             const detailsEl = $(rowEl, "details[data-entity-disclosure]");
             if (detailsEl instanceof HTMLDetailsElement && openAliases.has(alias)) {

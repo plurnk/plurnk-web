@@ -63,10 +63,11 @@ function extractEnvEntries(res, fallbackOrigin) {
             ? item.origin
             : fallbackOrigin;
         const state = typeof item.state === "string" ? item.state : "active";
+        const disabledBy = state === "disabled" && typeof item.disabledBy === "string" ? item.disabledBy : "";
         const source = isRecord(item.provenance) && typeof item.provenance.source === "string" && item.provenance.source.length > 0
             ? item.provenance.source
             : "";
-        return [{ alias, origin, state, source }];
+        return [{ alias, origin, state, disabledBy, source }];
     });
 }
 
@@ -190,6 +191,12 @@ export function populateEnvPanel(panel, res, listScope, {
             continue;
         }
         const atCurrentScope = entry.origin === listScope;
+        const lockedByOuter = entry.disabledBy === "host" || entry.disabledBy === "service" || entry.disabledBy === "workspace";
+        const statusText = lockedByOuter
+            ? `disabled (${entry.disabledBy})`
+            : entry.source
+                ? `${entry.state} (${entry.source})`
+                : entry.state;
         combined.push({
             alias: entry.alias,
             kind: "subprocess",
@@ -197,12 +204,12 @@ export function populateEnvPanel(panel, res, listScope, {
             displayValue: "••••••••",
             rawValue: "",
             secret: true,
-            statusText: entry.source ? `${entry.state} (${entry.source})` : entry.state,
-            readOnly: false,
-            overridable: !atCurrentScope,
-            editableHere: atCurrentScope,
+            statusText,
+            readOnly: lockedByOuter,
+            overridable: !lockedByOuter && !atCurrentScope,
+            editableHere: !lockedByOuter && atCurrentScope,
             resettable: false,
-            removable: atCurrentScope,
+            removable: !lockedByOuter && atCurrentScope,
             enabled: entry.state !== "disabled",
         });
     }
@@ -258,7 +265,7 @@ export function populateEnvPanel(panel, res, listScope, {
                 "env-resettable": row.resettable,
                 "env-removable": row.removable,
                 "env-enabled": row.enabled,
-                "env-can-enable": row.kind === "subprocess" && !row.enabled,
+                "env-can-enable": row.kind === "subprocess" && !row.enabled && !row.readOnly,
                 "env-can-disable": row.kind === "subprocess" && row.enabled,
                 "env-editing": isEditing,
                 "env-input-mode": inputMode,
