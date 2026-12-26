@@ -10,7 +10,7 @@ import createModule from "../src/module.js";
 import { resolveIssuerOrigin } from "../src/http.js";
 import { readAsset } from "../src/static-assets.js";
 import { createAcpServerFixture } from "./acp-server-fixture.js";
-import browserDiagnostics from "./browser-diagnostics.js";
+import browserDiagnostics, { httpFailure, networkFailure } from "./browser-diagnostics.js";
 import verifyDirectories from "./directories.js";
 import { closeSharedBrowsers, launchBrowser } from "./engines.js";
 import verifyStaticAssets from "./static-assets.js";
@@ -1086,6 +1086,97 @@ test("{§web-brand} {§web-document} default XDG theme.css discovery, live reloa
         assert.equal((await fetch(`${base}/brand/theme.css`)).status, 404);
         assert.equal(await draftInput.inputValue(), "unsent draft across live theme reload");
         checkBrowser();
+    } finally {
+        await context.close();
+    }
+});
+
+test("{§web-page-shell} {§web-directory-documents} statusless transport errors render Connection error while real HTTP 502 responses preserve 502 Bad Gateway (#267)", async (t) => {
+    /** @type {"reset" | "502"} */
+    let acpFailureMode = "reset";
+    const mod = createModule();
+    /** @type {import("node:http").RequestListener | undefined} */
+    let webHandler;
+    await mod.start({ registerHttpRoute(_prefix, serve) { webHandler = serve; } });
+
+    const server = createServer((req, res) => {
+        const url = req.url ?? "/";
+        if (url === "/acp" || url.startsWith("/acp?")) {
+            if (acpFailureMode === "reset") {
+                req.socket.destroy();
+                return;
+            }
+            res.writeHead(502, { "content-type": "application/problem+json; charset=utf-8" });
+            res.end(JSON.stringify({
+                type: "https://problems.plurnk.xyz/http/bad-gateway",
+                title: "Bad Gateway",
+                status: 502,
+                detail: "Upstream proxy returned 502.",
+            }));
+            return;
+        }
+        if (url === "/notifications" || url.startsWith("/notifications?")) {
+            res.writeHead(200, { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-cache" });
+            res.write(":\n\n");
+            return;
+        }
+        webHandler?.(req, res);
+    });
+    t.after(async () => {
+        await mod.close();
+        server.closeAllConnections();
+        await new Promise((resolve, reject) => server.close((err) => err ? reject(err) : resolve(undefined)));
+    });
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    const base = `http://127.0.0.1:${server.address().port}`;
+
+    const routes = [
+        "/",
+        "/~/alpha",
+        "/files/alpha",
+        "/settings/workspaces?workspace=alpha",
+    ];
+
+    const browser = await launchBrowser(chromium);
+    const context = await browser.newContext();
+    const checkBrowser = browserDiagnostics(context);
+    try {
+        const page = await context.newPage();
+
+        acpFailureMode = "reset";
+        for (const route of routes) {
+            await page.goto(`${base}${route}`);
+            await page.locator('main#main[data-page="error"] #error-title').waitFor();
+            assert.equal(await page.title(), "Connection error — Plurnk", `statusless title on ${route}`);
+            assert.equal(
+                (await page.locator("#error-title").innerText()).trim(),
+                "⚠️ Connection error",
+                `statusless heading on ${route}`,
+            );
+            const message = (await page.locator('[data-text="error-message"]').innerText()).trim();
+            assert.ok(message.length > 0, `non-empty transport diagnostic on ${route}`);
+            assert.doesNotMatch(message, /502|Bad Gateway/iu, `no fabricated 502 on ${route}`);
+            checkBrowser([networkFailure("/acp")]);
+        }
+
+        acpFailureMode = "502";
+        for (const route of routes) {
+            await page.goto(`${base}${route}`);
+            await page.locator('main#main[data-page="error"] #error-title').waitFor();
+            assert.equal(await page.title(), "502 Bad Gateway — Plurnk", `real 502 title on ${route}`);
+            assert.equal(
+                (await page.locator("#error-title").innerText()).trim(),
+                "⚠️ 502 Bad Gateway",
+                `real 502 heading on ${route}`,
+            );
+            assert.equal(
+                (await page.locator('[data-text="error-message"]').innerText()).trim(),
+                "Upstream proxy returned 502.",
+                `real 502 detail on ${route}`,
+            );
+            checkBrowser([Object.assign(httpFailure("/acp", 502), { optional: true })]);
+        }
     } finally {
         await context.close();
     }

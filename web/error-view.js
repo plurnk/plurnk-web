@@ -13,14 +13,16 @@ const STATUS_TITLES = {
 };
 
 /**
- * {§web-page-shell} {§web-directory-documents} Render an in-page semantic error state inside `#main` (e.g. `404 Not Found` when a workspace or session does not exist on `/acp`).
+ * {§web-page-shell} {§web-directory-documents} Render an in-page semantic error state inside `#main` (e.g. `404 Not Found` when a workspace or session does not exist on `/acp`, or `Connection error` when a transport/client failure carries no HTTP status).
  * @param {HTMLElement} main
- * @param {number} status
+ * @param {number | null} status
  * @param {string} message
  * @param {string} [recovery]
  */
 export default function renderInPageError(main, status, message, recovery = "") {
-    const title = STATUS_TITLES[status] ?? `${status} Error`;
+    const title = status === null
+        ? "Connection error"
+        : (STATUS_TITLES[status] ?? `${status} Error`);
     the("page-title", formatPageTitle(title));
     main.dataset.page = "error";
     delete main.dataset.connection;

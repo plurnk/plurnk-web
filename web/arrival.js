@@ -274,7 +274,7 @@ export default async function resolveArrival(main) {
         const { message, recovery, status: problemStatus } = await describeFailure(error);
         const status = problemStatus ?? (typeof Reflect.get(Object(error), "status") === "number"
             ? /** @type {number} */ (Reflect.get(Object(error), "status"))
-            : 502);
+            : null);
         renderInPageError(main, status, message, recovery);
     }
 }
