@@ -1,5 +1,11 @@
 # @plurnk/plurnk-web
 
+## 14.2.1
+
+### Patch Changes
+
+- Render `"Connection error"` instead of `"HTTP null"` when `renderInPageError` handles a statusless transport or network failure (`#267`).
+
 ## 14.2.0
 
 ### Minor Changes
