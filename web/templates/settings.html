@@ -583,9 +583,15 @@
                                 <option value="source" data-i18n="ws-settings-persona-source">Markdown file path</option>
                             </select>
                         </div>
-                        <div data-field>
-                            <label for="persona-alias-input" data-i18n="ws-settings-persona-alias">Persona name</label>
-                            <input id="persona-alias-input" type="text" name="alias" aria-label="Persona name" placeholder="e.g. reviewer, support-bot" autocomplete="off" spellcheck="false" required>
+                        <div data-field-row="persona-identity">
+                            <div data-field>
+                                <label for="persona-alias-input" data-i18n="ws-settings-persona-alias">Persona name</label>
+                                <input id="persona-alias-input" type="text" name="alias" aria-label="Persona name" placeholder="e.g. reviewer, support-bot" autocomplete="off" spellcheck="false" required>
+                            </div>
+                            <div data-field>
+                                <label for="persona-title-input" data-i18n="ws-settings-persona-title">Display title (optional)</label>
+                                <input id="persona-title-input" type="text" name="title" aria-label="Persona display title" placeholder="e.g. Gookie Hamster, Code Reviewer" maxlength="128" autocomplete="off">
+                            </div>
                         </div>
                         <div data-persona-inline-fields data-form-stack>
                             <div data-field>
@@ -638,6 +644,13 @@
                             <div data-field>
                                 <label for="persona-output-schema-input" data-i18n="ws-settings-persona-output-schema-label">JSON Schema object</label>
                                 <textarea id="persona-output-schema-input" name="outputSchema" aria-label="Output schema (JSON Schema)" placeholder='{"type": "object", "properties": {"summary": {"type": "string"}}, "required": ["summary"]}' rows="5" spellcheck="false"></textarea>
+                            </div>
+                        </details>
+                        <details data-persona-metadata-disclosure>
+                            <summary data-i18n="ws-settings-persona-metadata">Extension metadata (JSON, optional)</summary>
+                            <div data-field>
+                                <label for="persona-metadata-input" data-i18n="ws-settings-persona-metadata-label">JSON metadata object</label>
+                                <textarea id="persona-metadata-input" name="metadata" aria-label="Extension metadata (JSON)" placeholder='{"emoji": "🐹", "avatar": "/assets/gookie.png"}' rows="4" spellcheck="false"></textarea>
                             </div>
                         </details>
                         <footer>
@@ -796,7 +809,7 @@
     </li>
 </template>
 <template id="workspace-family-row">
-    <li data-entity-item data-family-alias="" data-family-editable="false" data-family-overridable="false" data-family-has-body="false" data-family-has-schema="false" data-family-removable="true" data-family-state="active" data-family-auth="false" data-family-session-usable="false" data-family-has-problem="false">
+    <li data-entity-item data-family-alias="" data-family-editable="false" data-family-overridable="false" data-family-has-body="false" data-family-has-schema="false" data-family-has-metadata="false" data-family-removable="true" data-family-state="active" data-family-auth="false" data-family-session-usable="false" data-family-has-problem="false">
         <details data-entity-disclosure>
             <summary>
                 <span data-entity-primary>
@@ -823,6 +836,10 @@
                     <div data-family-schema-fact data-bind="hidden:!family-has-schema" hidden>
                         <dt data-i18n="ws-settings-col-output-schema">Output schema</dt>
                         <dd><pre data-family-schema-preview data-text="family-schema-full"></pre></dd>
+                    </div>
+                    <div data-family-metadata-fact data-bind="hidden:!family-has-metadata" hidden>
+                        <dt data-i18n="ws-settings-col-metadata">Metadata</dt>
+                        <dd><pre data-family-metadata-preview data-text="family-metadata-full"></pre></dd>
                     </div>
                     <div data-family-problem-fact data-bind="hidden:!family-has-problem" hidden>
                         <dt data-i18n="ws-settings-col-problem">Problem</dt>

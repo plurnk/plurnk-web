@@ -40,6 +40,7 @@ import {
     applyFamilyDaemonPolicy,
     collapseEnclosingDisclosure,
     extractFamilyBody,
+    extractFamilyMetadata,
     extractFamilyOutputSchema,
     formatFamilyDetails,
     formatFamilyDetailsFull,
@@ -393,6 +394,7 @@ export function mountFamilyAndEnvSections(article, {
             const detailsFull = formatFamilyDetailsFull(family, item);
             const bodyFull = extractFamilyBody(family, item);
             const schemaFull = extractFamilyOutputSchema(family, item);
+            const metadataFull = extractFamilyMetadata(family, item);
             const canToggleState = !(family === "personas" && scope === "session");
             const visibleStatus = lockedByOuter ? `${statusText} (${disabledBy})` : statusText;
             const statusTitle = lockedByOuter
@@ -410,6 +412,8 @@ export function mountFamilyAndEnvSections(article, {
                 "family-body-full": bodyFull,
                 "family-has-schema": Boolean(schemaFull),
                 "family-schema-full": schemaFull,
+                "family-has-metadata": Boolean(metadataFull),
+                "family-metadata-full": metadataFull,
                 "family-has-problem": Boolean(problemDetail),
                 "family-problem-detail": problemDetail,
                 "family-status": visibleStatus,
@@ -517,12 +521,18 @@ export function mountFamilyAndEnvSections(article, {
                     const alias = String(item.alias);
                     const def = isRecord(item.definition) ? item.definition : null;
                     const detail = isRecord(item.detail) ? item.detail : null;
+                    const title = typeof def?.title === "string" && def.title
+                        ? def.title
+                        : typeof detail?.title === "string" && detail.title
+                            ? detail.title
+                            : "";
                     const desc = typeof def?.description === "string" && def.description
                         ? def.description
                         : typeof detail?.description === "string" && detail.description
                             ? detail.description
                             : "";
-                    return { value: alias, label: desc ? `${alias} — ${desc}` : alias };
+                    const head = title ? `${alias} (${title})` : alias;
+                    return { value: alias, label: desc ? `${head} — ${desc}` : head };
                 }),
         ];
         if (currentDefaultPersona && !choices.some((c) => c.value === currentDefaultPersona)) {
@@ -569,6 +579,7 @@ export function mountFamilyAndEnvSections(article, {
             const form = $(article, "form[data-personas-save-form]");
             if (!(form instanceof HTMLFormElement)) return;
             const aliasInput = $(form, 'input[name="alias"]');
+            const titleInput = $(form, 'input[name="title"]');
             const modeSelect = $(form, 'select[name="personaMode"]');
             const descInput = $(form, 'input[name="description"]');
             const bodyInput = $(form, 'textarea[name="body"]');
@@ -581,6 +592,9 @@ export function mountFamilyAndEnvSections(article, {
             form.dataset.personaMode = mode;
             if (modeSelect instanceof HTMLSelectElement) modeSelect.value = mode;
             if (aliasInput instanceof HTMLInputElement) aliasInput.value = alias;
+            const title = typeof def.title === "string" ? def.title
+                : typeof detail.title === "string" ? detail.title : "";
+            if (titleInput instanceof HTMLInputElement) titleInput.value = title;
             if (mode === "source") {
                 if (sourceInput instanceof HTMLInputElement) sourceInput.value = String(def.source ?? "");
             } else {
@@ -618,6 +632,16 @@ export function mountFamilyAndEnvSections(article, {
             const formattedSchema = rawSchema !== null ? JSON.stringify(rawSchema, null, 2) : "";
             if (schemaInput instanceof HTMLTextAreaElement) schemaInput.value = formattedSchema;
             if (schemaDisclosure instanceof HTMLDetailsElement) schemaDisclosure.open = formattedSchema.length > 0;
+            const metadataInput = $(form, 'textarea[name="metadata"]');
+            const metadataDisclosure = $(form, "details[data-persona-metadata-disclosure]");
+            const rawMetadata = isRecord(def.metadata)
+                ? def.metadata
+                : isRecord(detail.metadata)
+                    ? detail.metadata
+                    : null;
+            const formattedMetadata = rawMetadata !== null ? JSON.stringify(rawMetadata, null, 2) : "";
+            if (metadataInput instanceof HTMLTextAreaElement) metadataInput.value = formattedMetadata;
+            if (metadataDisclosure instanceof HTMLDetailsElement) metadataDisclosure.open = formattedMetadata.length > 0;
             form.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
             const focusTarget = mode === "inline" && bodyInput instanceof HTMLElement
                 ? bodyInput
@@ -840,6 +864,8 @@ export function mountFamilyAndEnvSections(article, {
         if (visibilitySelect instanceof HTMLSelectElement) visibilitySelect.value = "";
         const schemaDisclosure = $(form, "details[data-persona-output-schema-disclosure]");
         if (schemaDisclosure instanceof HTMLDetailsElement) schemaDisclosure.open = false;
+        const metadataDisclosure = $(form, "details[data-persona-metadata-disclosure]");
+        if (metadataDisclosure instanceof HTMLDetailsElement) metadataDisclosure.open = false;
     });
 
     on(article, "submit", "[data-family-row-form]", (event, form) => {

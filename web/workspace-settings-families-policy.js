@@ -89,9 +89,17 @@ export function formatFamilyDetails(family, item) {
     }
     if (def) {
         const detail = isRecord(item.detail) ? item.detail : null;
-        const desc = typeof def.description === "string" ? def.description
+        const title = typeof def.title === "string" && def.title.trim()
+            ? def.title.trim()
+            : typeof detail?.title === "string" && detail.title.trim()
+                ? detail.title.trim()
+                : "";
+        const rawDesc = typeof def.description === "string" ? def.description
             : typeof def.source === "string" ? def.source : provSource;
+        const desc = title && rawDesc ? `${title} — ${rawDesc}` : (title || rawDesc);
         const hasOutputSchema = isRecord(def.outputSchema) || (detail !== null && isRecord(detail.outputSchema));
+        const rawMeta = isRecord(def.metadata) ? def.metadata : (detail !== null && isRecord(detail.metadata) ? detail.metadata : null);
+        const hasMetadata = rawMeta !== null && Object.keys(rawMeta).length > 0;
         const visibility = typeof def.visibility === "string" ? def.visibility
             : typeof detail?.visibility === "string" ? detail.visibility : "";
         const rawScopes = Array.isArray(def.scopes) ? def.scopes
@@ -107,6 +115,7 @@ export function formatFamilyDetails(family, item) {
             visibility ? `visibility: ${visibility}` : "",
             scopesTag,
             hasOutputSchema ? "#json" : "",
+            hasMetadata ? "#meta" : "",
         ].filter((part) => part.length > 0).join(", ");
         return defaults ? `${desc} [${defaults}]` : desc;
     }
@@ -160,6 +169,14 @@ export function formatFamilyDetailsFull(family, item) {
     if (family === "personas") {
         /** @type {string[]} */
         const extra = [];
+        const title = typeof def?.title === "string" && def.title.trim()
+            ? def.title.trim()
+            : typeof detail?.title === "string" && detail.title.trim()
+                ? detail.title.trim()
+                : "";
+        if (title) {
+            extra.push(`title: ${title}`);
+        }
         if (def && typeof def.source === "string" && def.source.trim()) {
             extra.push(`source: ${def.source.trim()}`);
         }
@@ -218,6 +235,67 @@ export function extractFamilyOutputSchema(family, item) {
         return JSON.stringify(detail.outputSchema, null, 2);
     }
     return "";
+}
+
+/**
+ * Extract formatted `metadata` JSON for display inside an expanded Persona disclosure row.
+ * @param {WorkspaceFamily} family
+ * @param {Record<string, unknown>} item
+ * @returns {string}
+ */
+export function extractFamilyMetadata(family, item) {
+    if (family !== "personas") return "";
+    const def = isRecord(item.definition) ? item.definition : null;
+    if (def && isRecord(def.metadata)) {
+        return JSON.stringify(def.metadata, null, 2);
+    }
+    const detail = isRecord(item.detail) ? item.detail : null;
+    if (detail && isRecord(detail.metadata)) {
+        return JSON.stringify(detail.metadata, null, 2);
+    }
+    return "";
+}
+
+/**
+ * Parse and validate optional Persona `title` input (`""` -> omitted; `1..128` Unicode code points, single-line, no control characters).
+ * @param {string} raw
+ * @returns {string | undefined}
+ */
+export function parsePersonaTitle(raw) {
+    const trimmed = raw.trim();
+    if (!trimmed) return undefined;
+    for (let i = 0; i < trimmed.length; i += 1) {
+        const code = trimmed.charCodeAt(i);
+        if (code <= 0x1f || code === 0x7f) {
+            throw new Error("Persona display title must be a single line without control characters.");
+        }
+    }
+    if ([...trimmed].length > 128) {
+        throw new Error("Persona display title must be at most 128 characters.");
+    }
+    return trimmed;
+}
+
+/**
+ * Parse and validate optional Persona `metadata` textarea input as a non-null, non-array JSON object.
+ * @param {string} raw
+ * @returns {Record<string, unknown> | undefined}
+ */
+export function parsePersonaMetadata(raw) {
+    const trimmed = raw.trim();
+    if (!trimmed) return undefined;
+    /** @type {unknown} */
+    let parsed;
+    try {
+        parsed = JSON.parse(trimmed);
+    } catch (error) {
+        const detail = error instanceof Error ? error.message : String(error);
+        throw new Error(`Extension metadata must be valid JSON: ${detail}`, { cause: error });
+    }
+    if (!isRecord(parsed)) {
+        throw new Error("Extension metadata must be a JSON object.");
+    }
+    return parsed;
 }
 
 /**
@@ -313,11 +391,13 @@ export const FAMILY_SAVE_SPECS = [
             const data = new FormData(form);
             const mode = String(data.get("personaMode") ?? "inline");
             const alias = String(data.get("alias") ?? "").trim();
+            const title = parsePersonaTitle(String(data.get("title") ?? ""));
             const model = String(data.get("model") ?? "").trim();
             const effort = String(data.get("effort") ?? "").trim();
             const visibility = parsePersonaVisibility(String(data.get("visibility") ?? ""));
             const scopes = parsePersonaScopes(String(data.get("scopes") ?? ""));
             const outputSchema = parsePersonaOutputSchema(String(data.get("outputSchema") ?? ""));
+            const metadata = parsePersonaMetadata(String(data.get("metadata") ?? ""));
             if (!alias) throw new Error("Enter a persona name.");
             if (mode === "source") {
                 const source = String(data.get("source") ?? "").trim();
@@ -327,11 +407,13 @@ export const FAMILY_SAVE_SPECS = [
                     payload: {
                         alias,
                         source,
+                        ...(title !== undefined ? { title } : {}),
                         ...(model ? { model } : {}),
                         ...(effort ? { effort } : {}),
                         ...(visibility !== undefined ? { visibility } : {}),
                         ...(scopes !== undefined ? { scopes } : {}),
                         ...(outputSchema !== undefined ? { outputSchema } : {}),
+                        ...(metadata !== undefined ? { metadata } : {}),
                     },
                 };
             }
@@ -346,11 +428,13 @@ export const FAMILY_SAVE_SPECS = [
                     alias,
                     description,
                     body,
+                    ...(title !== undefined ? { title } : {}),
                     ...(model ? { model } : {}),
                     ...(effort ? { effort } : {}),
                     ...(visibility !== undefined ? { visibility } : {}),
                     ...(scopes !== undefined ? { scopes } : {}),
                     ...(outputSchema !== undefined ? { outputSchema } : {}),
+                    ...(metadata !== undefined ? { metadata } : {}),
                 },
             };
         },
@@ -364,6 +448,8 @@ export const FAMILY_SAVE_SPECS = [
             if (visibilityField instanceof HTMLSelectElement) visibilityField.value = "";
             const schemaDetails = $(form, "details[data-persona-output-schema-disclosure]");
             if (schemaDetails instanceof HTMLDetailsElement) schemaDetails.open = false;
+            const metadataDetails = $(form, "details[data-persona-metadata-disclosure]");
+            if (metadataDetails instanceof HTMLDetailsElement) metadataDetails.open = false;
         },
     },
     {

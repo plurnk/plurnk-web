@@ -108,7 +108,7 @@ export default async function verifyWorkspaceSettings({ t, withDaemon }) {
             await mcpDisclosure.locator("> summary").click();
             assert.equal(await mcpDisclosure.evaluate((el) => /** @type {HTMLDetailsElement} */ (el).open), false);
 
-            // 2. Personas: add an inline persona via inline disclosure on 0-session workspace
+            // 2. Personas: add an inline persona (with display title & extension metadata) via inline disclosure on 0-session workspace, then verify Edit pre-fill round-trip
             await settingsArticle.getByRole("link", { name: "Personas", exact: true }).click();
             await page.waitForURL((url) => new URL(url).pathname === "/settings/personas");
             const personasPanel = settingsArticle.locator('[data-settings-panel="personas"]');
@@ -116,13 +116,24 @@ export default async function verifyWorkspaceSettings({ t, withDaemon }) {
             await page.waitForFunction(() => document.querySelector("#workspace-settings")?.getAttribute("aria-busy") === null);
             await personasDisclosure.locator("> summary").click();
             await personasDisclosure.getByRole("textbox", { name: "Persona name", exact: true }).fill("reviewer");
+            await personasDisclosure.getByRole("textbox", { name: "Persona display title", exact: true }).fill("Code Reviewer");
             await personasDisclosure.getByRole("textbox", { name: "Persona description", exact: true }).fill("Strict code reviewer");
             await personasDisclosure.getByRole("textbox", { name: "Persona instructions", exact: true }).fill("Verify all edge cases before done.");
             await personasDisclosure.getByRole("combobox", { name: "Persona default effort", exact: true }).selectOption("high");
+            await personasDisclosure.locator("details[data-persona-metadata-disclosure] > summary").click();
+            await personasDisclosure.getByRole("textbox", { name: "Extension metadata (JSON)", exact: true }).fill('{"emoji": "🔍", "tier": "strict"}');
             await personasDisclosure.getByRole("button", { name: "Save persona", exact: true }).click();
             await page.waitForFunction(() => document.querySelectorAll('#workspace-settings [data-settings-panel="personas"] [data-family-rows] > li').length === 1);
             assert.equal(await personasDisclosure.evaluate((el) => /** @type {HTMLDetailsElement} */ (el).open), false, "Save persona collapses disclosure");
-            assert.match(await personasPanel.locator("[data-family-rows] > li").first().textContent(), /reviewer[\s\S]*Strict code reviewer \[high\]/u);
+            const reviewerRow = personasPanel.locator("[data-family-rows] > li").first();
+            assert.match(await reviewerRow.textContent(), /reviewer[\s\S]*Code Reviewer — Strict code reviewer \[high, #meta\]/u);
+            await reviewerRow.locator("details[data-entity-disclosure] > summary").click();
+            assert.match(await reviewerRow.locator("pre[data-family-metadata-preview]").textContent(), /"emoji": "🔍"/u);
+            await reviewerRow.getByRole("button", { name: "Edit", exact: true }).click();
+            assert.equal(await personasDisclosure.evaluate((el) => /** @type {HTMLDetailsElement} */ (el).open), true, "Edit persona opens disclosure");
+            assert.equal(await personasDisclosure.getByRole("textbox", { name: "Persona display title", exact: true }).inputValue(), "Code Reviewer");
+            assert.match(await personasDisclosure.getByRole("textbox", { name: "Extension metadata (JSON)", exact: true }).inputValue(), /"emoji": "🔍"/u);
+            await personasDisclosure.locator("> summary").click();
 
             // 3. Environment: unified scope-grouped cascade (override PLURNK_SERVICE_MAX_TURNS inline + reset, set masked workspace variable via disclosure) on 0-session workspace
             await settingsArticle.getByRole("link", { name: "Environment", exact: true }).click();
