@@ -1,5 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import {
+    PERSONAS_MUTATE_FLAG_NAMES,
+    parseFamilyCommandCompat,
+} from "../web/client-kit-bridge.js";
 import { extractGuidedFields, parseRuleToTimingState, synthesizeScheduleRule } from "../web/schedule-panel.js";
 import {
     COLLECTION_PAGE_SIZE,
@@ -8,6 +12,13 @@ import {
     formatCollectionSummary,
     formatMembersPreview,
 } from "../web/workspace-collection.js";
+import {
+    extractFamilyMetadata,
+    formatFamilyDetails,
+    formatFamilyDetailsFull,
+    parsePersonaMetadata,
+    parsePersonaTitle,
+} from "../web/workspace-settings-families-policy.js";
 
 test("{§web-workspace-settings} synthesizeScheduleRule and parseRuleToTimingState cover manual, once, relative, timestamp, repeating presets, RFC 5545 canonical round-trips, and custom fallback", () => {
     /** @type {import("../web/schedule-panel.js").ScheduleTimingState} */
@@ -212,4 +223,76 @@ test("{§web-workspace-settings} workspace collection helpers format paged list/
             files: ["README.md"],
         },
     );
+});
+
+test("{§web-workspace-settings} {§web-session-commands} persona title and extension metadata parse, format, and round-trip across settings helpers and /personas commands", () => {
+    assert.equal(parsePersonaTitle(""), undefined);
+    assert.equal(parsePersonaTitle("   "), undefined);
+    assert.equal(parsePersonaTitle("  Gookie Hamster  "), "Gookie Hamster");
+    assert.throws(() => parsePersonaTitle("Line 1\nLine 2"), /single line without control characters/u);
+    assert.throws(() => parsePersonaTitle("X".repeat(129)), /at most 128 characters/u);
+
+    assert.equal(parsePersonaMetadata(""), undefined);
+    assert.equal(parsePersonaMetadata("   "), undefined);
+    assert.deepEqual(
+        parsePersonaMetadata('{"emoji": "🐹", "funishments": {"gradeBand": [3, 5]}}'),
+        { emoji: "🐹", funishments: { gradeBand: [3, 5] } },
+    );
+    assert.throws(() => parsePersonaMetadata("{invalid"), /valid JSON/u);
+    assert.throws(() => parsePersonaMetadata('["not-an-object"]'), /JSON object/u);
+
+    const personaRow = {
+        alias: "gookie",
+        definition: {
+            title: "Gookie Hamster",
+            description: "Family study companion",
+            effort: "high",
+            metadata: { emoji: "🐹", avatar: "/assets/gookie.png" },
+        },
+    };
+    assert.equal(
+        formatFamilyDetails("personas", personaRow),
+        "Gookie Hamster — Family study companion [high, #meta]",
+    );
+    assert.match(formatFamilyDetailsFull("personas", personaRow), /title: Gookie Hamster/u);
+    assert.equal(
+        extractFamilyMetadata("personas", personaRow),
+        '{\n  "emoji": "🐹",\n  "avatar": "/assets/gookie.png"\n}',
+    );
+    assert.equal(extractFamilyMetadata("mcp", personaRow), "");
+
+    assert.equal(PERSONAS_MUTATE_FLAG_NAMES.includes("--title"), true);
+    assert.equal(PERSONAS_MUTATE_FLAG_NAMES.includes("--metadata"), true);
+
+    const parsedAdd = parseFamilyCommandCompat("personas", [
+        "add",
+        "gookie",
+        "--title",
+        "Gookie Hamster",
+        "--description",
+        "Family study companion",
+        "--body",
+        "Coach curiously.",
+        "--metadata",
+        '{"emoji":"🐹"}',
+    ]);
+    assert.equal(parsedAdd.actionName, "workspace.personas.add");
+    assert.equal(parsedAdd.params.title, "Gookie Hamster");
+    assert.deepEqual(parsedAdd.params.metadata, { emoji: "🐹" });
+
+    const parsedReplaceClear = parseFamilyCommandCompat("personas", [
+        "replace",
+        "gookie",
+        "--title",
+        "none",
+        "--metadata",
+        "none",
+        "--description",
+        "Plain description",
+        "--body",
+        "Coach curiously.",
+    ]);
+    assert.equal(parsedReplaceClear.actionName, "workspace.personas.replace");
+    assert.equal(parsedReplaceClear.params.title, undefined);
+    assert.equal(parsedReplaceClear.params.metadata, undefined);
 });

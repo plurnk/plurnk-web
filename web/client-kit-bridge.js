@@ -113,12 +113,18 @@ export const MCP_MUTATE_FLAG_NAMES = Object.freeze(
         ],
 );
 
+const KIT_SUPPORTS_PERSONA_TITLE_METADATA = Array.isArray(kit.PERSONAS_ADD_FLAGS)
+    && /** @type {readonly unknown[]} */ (kit.PERSONAS_ADD_FLAGS).some(
+        (item) => isRecord(item) && item.value === "--title",
+    );
+
 /** @type {readonly string[]} */
-export const PERSONAS_MUTATE_FLAG_NAMES = Object.freeze(
-    Array.isArray(kit.PERSONAS_ADD_FLAGS)
+export const PERSONAS_MUTATE_FLAG_NAMES = Object.freeze((() => {
+    const base = Array.isArray(kit.PERSONAS_ADD_FLAGS)
         ? /** @type {readonly { readonly value: string }[]} */ (kit.PERSONAS_ADD_FLAGS).map((item) => item.value)
         : [
             "--source",
+            "--title",
             "--description",
             "--body",
             "--model",
@@ -126,8 +132,15 @@ export const PERSONAS_MUTATE_FLAG_NAMES = Object.freeze(
             "--scopes",
             "--visibility",
             "--output-schema",
-        ],
-);
+            "--metadata",
+        ];
+    const seen = new Set(base);
+    const out = [...base];
+    for (const extra of ["--title", "--metadata"]) {
+        if (!seen.has(extra)) out.push(extra);
+    }
+    return out;
+})());
 
 /** @type {readonly string[]} */
 export const ACTORS_SET_FLAG_NAMES = Object.freeze(
@@ -994,7 +1007,7 @@ export { SESSION_VISIBILITIES };
  * @returns {import("@plurnk/plurnk-client-kit").ParsedFamilyCommand}
  */
 export function parseFamilyCommandCompat(family, args) {
-    if (kit.MCP_ADD_FLAGS !== undefined) {
+    if (kit.MCP_ADD_FLAGS !== undefined && (family !== "personas" || KIT_SUPPORTS_PERSONA_TITLE_METADATA)) {
         return ClientKit.parseFamilyCommand(family, args);
     }
     if (family !== "mcp" && family !== "personas") {
@@ -1024,19 +1037,23 @@ export function parseFamilyCommandCompat(family, args) {
 
     if (family === "personas") {
         if (sub !== "add" && sub !== "replace") {
-            if (rest.some((tok) => /^--(scopes|visibility|output-schema)(?:=|$)/u.test(tok))) {
+            if (rest.some((tok) => /^--(title|scopes|visibility|output-schema|metadata)(?:=|$)/u.test(tok))) {
                 throw new BridgeUsageError(
-                    "`--scopes`, `--visibility`, and `--output-schema` are only supported on `personas add` and `personas replace`.",
+                    "`--title`, `--scopes`, `--visibility`, `--output-schema`, and `--metadata` are only supported on `personas add` and `personas replace`.",
                 );
             }
             return ClientKit.parseFamilyCommand(family, args);
         }
+        /** @type {string | undefined} */
+        let rawTitle;
         /** @type {string | undefined} */
         let rawScopes;
         /** @type {string | undefined} */
         let rawVisibility;
         /** @type {string | undefined} */
         let rawOutputSchema;
+        /** @type {string | undefined} */
+        let rawMetadata;
         /** @type {string[]} */
         const baseRest = [];
         /** @param {string} flag @param {string | undefined} next */
@@ -1046,16 +1063,40 @@ export function parseFamilyCommandCompat(family, args) {
         };
         for (let i = 0; i < rest.length; i += 1) {
             const tok = rest[i] ?? "";
-            if (tok === "--scopes") rawScopes = takeOpt(tok, rest[++i]);
-            else if (tok.startsWith("--scopes=")) rawScopes = tok.slice("--scopes=".length);
-            else if (tok === "--visibility") rawVisibility = takeOpt(tok, rest[++i]);
-            else if (tok.startsWith("--visibility=")) rawVisibility = tok.slice("--visibility=".length);
-            else if (tok === "--output-schema") rawOutputSchema = takeOpt(tok, rest[++i]);
-            else if (tok.startsWith("--output-schema=")) rawOutputSchema = tok.slice("--output-schema=".length);
-            else if (tok.startsWith("--") && !/^--(source|model|effort|description|body)(?:=|$)/u.test(tok)) {
+            if (tok === "--title") rawTitle = takeOpt(tok, rest[++i]);
+            else if (tok.startsWith("--title=")) rawTitle = tok.slice("--title=".length);
+            else if (tok === "--metadata") rawMetadata = takeOpt(tok, rest[++i]);
+            else if (tok.startsWith("--metadata=")) rawMetadata = tok.slice("--metadata=".length);
+            else if (!kit.MCP_ADD_FLAGS && tok === "--scopes") rawScopes = takeOpt(tok, rest[++i]);
+            else if (!kit.MCP_ADD_FLAGS && tok.startsWith("--scopes=")) rawScopes = tok.slice("--scopes=".length);
+            else if (!kit.MCP_ADD_FLAGS && tok === "--visibility") rawVisibility = takeOpt(tok, rest[++i]);
+            else if (!kit.MCP_ADD_FLAGS && tok.startsWith("--visibility=")) rawVisibility = tok.slice("--visibility=".length);
+            else if (!kit.MCP_ADD_FLAGS && tok === "--output-schema") rawOutputSchema = takeOpt(tok, rest[++i]);
+            else if (!kit.MCP_ADD_FLAGS && tok.startsWith("--output-schema=")) rawOutputSchema = tok.slice("--output-schema=".length);
+            else if (tok.startsWith("--") && !/^--(source|model|effort|description|body|scopes|visibility|output-schema)(?:=|$)/u.test(tok)) {
                 throw new BridgeUsageError(`Unknown personas ${sub} option '${tok}'.`);
             } else {
                 baseRest.push(tok);
+            }
+        }
+        /** @type {string | undefined} */
+        let parsedTitle;
+        if (rawTitle !== undefined) {
+            const trimmedTitle = rawTitle.trim();
+            if (trimmedTitle === "none") {
+                if (sub !== "replace") throw new BridgeUsageError("--title none is only valid on `personas replace`.");
+            } else {
+                if (trimmedTitle.length === 0) throw new BridgeUsageError("--title must be a non-empty string.");
+                for (let idx = 0; idx < trimmedTitle.length; idx += 1) {
+                    const c = trimmedTitle.charCodeAt(idx);
+                    if (c <= 0x1f || c === 0x7f) {
+                        throw new BridgeUsageError("--title must be a single line without control characters.");
+                    }
+                }
+                if ([...trimmedTitle].length > 128) {
+                    throw new BridgeUsageError("--title must be at most 128 characters.");
+                }
+                parsedTitle = trimmedTitle;
             }
         }
         const parsedScopes = rawScopes !== undefined ? parsePersonaScopesCompat(rawScopes, sub) : undefined;
@@ -1089,6 +1130,24 @@ export function parseFamilyCommandCompat(family, args) {
                 parsedOutputSchema = parsedJson;
             }
         }
+        /** @type {Record<string, unknown> | undefined} */
+        let parsedMetadata;
+        if (rawMetadata !== undefined) {
+            const trimmedMeta = rawMetadata.trim();
+            if (trimmedMeta === "none") {
+                if (sub !== "replace") throw new BridgeUsageError("--metadata none is only valid on `personas replace`.");
+            } else {
+                /** @type {unknown} */
+                let parsedJson;
+                try {
+                    parsedJson = JSON.parse(trimmedMeta);
+                } catch (err) {
+                    throw new BridgeUsageError(`Invalid --metadata JSON: ${err instanceof Error ? err.message : String(err)}`, { cause: err });
+                }
+                if (!isRecord(parsedJson)) throw new BridgeUsageError("--metadata must be a JSON object.");
+                parsedMetadata = parsedJson;
+            }
+        }
         const base = ClientKit.parseFamilyCommand("personas", [
             ...(scopePrefix === "service" ? ["--scope", "service"] : []),
             sub,
@@ -1099,9 +1158,11 @@ export function parseFamilyCommandCompat(family, args) {
             rest,
             params: {
                 ...base.params,
+                ...(parsedTitle !== undefined ? { title: parsedTitle } : {}),
                 ...(parsedScopes !== undefined && parsedScopes !== "none" ? { scopes: parsedScopes } : {}),
                 ...(parsedVisibility !== undefined ? { visibility: parsedVisibility } : {}),
                 ...(parsedOutputSchema !== undefined ? { outputSchema: parsedOutputSchema } : {}),
+                ...(parsedMetadata !== undefined ? { metadata: parsedMetadata } : {}),
             },
         };
     }
