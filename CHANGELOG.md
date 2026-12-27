@@ -1,5 +1,11 @@
 # @plurnk/plurnk-web
 
+## 14.3.0
+
+### Minor Changes
+
+- **Persona `title` & Structured `metadata` in Settings:** Render optional human-readable persona `title` and arbitrary JSON `metadata` in `/settings/personas` disclosure rows, round-trip `title` and `metadata` through `+ Add persona` / `Edit` (`workspace.personas.{add,replace}` and `service.personas.{add,replace}`), and advance `@plurnk/plurnk-meta` through `^14.5.0` (`#268`, `#269`).
+
 ## 14.2.1
 
 ### Patch Changes
