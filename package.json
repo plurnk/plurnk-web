@@ -1,6 +1,6 @@
 {
     "name": "@plurnk/plurnk-web",
-    "version": "14.2.1",
+    "version": "14.3.0",
     "description": "Browser and installable PWA workbench for Plurnk — live ACPv2 sessions, collaborative workspace files, and scoped configuration.",
     "keywords": [
         "plurnk",
