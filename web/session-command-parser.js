@@ -236,7 +236,7 @@ export function parseCommand(text) {
     const rest = match[2].trim();
     const args = rest ? (SHELL_TOKENIZED_COMMANDS.has(name) ? tokenizeFamilyArgs(rest) : rest.split(/\s+/u)) : [];
     const zeroArg = new Set([
-        "yolo", "stop", "logout", "update", "workspaces", "sessions", "loops",
+        "version", "yolo", "stop", "logout", "update", "workspaces", "sessions", "loops",
         "parent", "enter", "older", "newer", "review",
     ]);
     const singleOptionalArg = new Set([

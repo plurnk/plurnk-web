@@ -6,6 +6,7 @@ import {
     formatEntryFindResultCompat,
     formatEntryReadResultCompat,
     formatStage2ConfigResultCompat,
+    formatVersionReportCompat,
     parseActorsCommandCompat,
     parseFamilyCommandCompat,
     parseFindCommandCompat,
@@ -13,7 +14,7 @@ import {
     parseStage2ConfigCommandCompat,
 } from "./client-kit-bridge.js";
 import describeFailure from "./failure.js";
-import { authLogoutMethod, authLogoutUrl } from "./endpoints.js";
+import { authLogoutMethod, authLogoutUrl, serviceVersion, webVersion } from "./endpoints.js";
 import { hasActiveOidcGrant, signOut } from "./oidc.js";
 import downloadShareExport from "./share-download.js";
 import { formatBytes, formatStorageReport, recordStorageSummary } from "./storage-format.js";
@@ -248,6 +249,16 @@ export default function sessionCommands(main, actions) {
                 const selected = rest.replace(/^\//u, "");
                 if (selected && !HELP_COMMANDS.has(selected)) throw new Error(`Unknown command ${rest}. Use /help.`);
                 navigateToSettings("help", selected ? { cmd: selected } : undefined);
+                return true;
+            }
+            if (name === "version") {
+                showStatus(
+                    formatVersionReportCompat({
+                        clientName: "@plurnk/plurnk-web",
+                        clientVersion: webVersion(),
+                        daemonVersion: serviceVersion(),
+                    }),
+                );
                 return true;
             }
             if (name === "models") {
