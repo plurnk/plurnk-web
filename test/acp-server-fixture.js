@@ -56,7 +56,17 @@ export function createAcpServerFixture(options = {}) {
     const activePeers = new Set();
     /** @type {Set<import("node:http").ServerResponse>} */
     const sseResponses = new Set();
+    /** @type {Map<string, Set<import("node:http").ServerResponse>>} */
+    const sseBySession = new Map();
+    /** @type {Set<() => void>} */
+    const sseReadyWaiters = new Set();
+    let httpSeen = false;
+    let inFlightPosts = 0;
     let pendingCloseStream = false;
+
+    const notifySseReady = () => {
+        for (const wake of sseReadyWaiters) wake();
+    };
 
     let peerSeq = 0;
 
@@ -248,8 +258,21 @@ export function createAcpServerFixture(options = {}) {
      * @param {import("node:http").ServerResponse} res
      */
     const handleHttp = (req, res) => {
+        httpSeen = true;
         req.on("error", () => {});
         res.on("error", () => {});
+        if (req.method === "POST") {
+            inFlightPosts += 1;
+            let settled = false;
+            const onPostDone = () => {
+                if (settled) return;
+                settled = true;
+                inFlightPosts = Math.max(0, inFlightPosts - 1);
+                notifySseReady();
+            };
+            res.once("finish", onPostDone);
+            res.once("close", onPostDone);
+        }
         if (onHttpRequest) {
             try {
                 onHttpRequest(req);
@@ -279,13 +302,31 @@ export function createAcpServerFixture(options = {}) {
             origFlushHeaders();
             if (!heartbeatFlushed && isEventStream && !res.writableEnded && !res.destroyed) {
                 heartbeatFlushed = true;
+                const sid = typeof req.headers["acp-session-id"] === "string"
+                    ? req.headers["acp-session-id"].trim()
+                    : "";
+                let bucket = sseBySession.get(sid);
+                if (!bucket) {
+                    bucket = new Set();
+                    sseBySession.set(sid, bucket);
+                }
+                bucket.add(res);
+                const removeFromBucket = () => {
+                    bucket?.delete(res);
+                    if (bucket && bucket.size === 0) sseBySession.delete(sid);
+                };
+                req.once("close", removeFromBucket);
+                res.once("close", removeFromBucket);
                 res.write(": heartbeat\n\n");
                 if (pendingCloseStream) {
                     pendingCloseStream = false;
                     setImmediate(() => {
                         sseResponses.delete(res);
+                        removeFromBucket();
                         if (!res.writableEnded && !res.destroyed) res.end();
                     });
+                } else {
+                    setImmediate(notifySseReady);
                 }
             }
         };
@@ -324,24 +365,72 @@ export function createAcpServerFixture(options = {}) {
         },
         handleHttp,
         push: (/** @type {Record<string, unknown>} */ update, sessionId = "7#session1") => {
-            for (const peer of activePeers) {
-                void peer.write({
-                    jsonrpc: "2.0",
-                    method: "session/update",
-                    params: { sessionId, update },
-                });
+            const emit = () => {
+                for (const peer of activePeers) {
+                    void peer.write({
+                        jsonrpc: "2.0",
+                        method: "session/update",
+                        params: { sessionId, update },
+                    });
+                }
+            };
+            const hasChannel = !httpSeen
+                || inFlightPosts > 0
+                || (sessionId ? (sseBySession.get(sessionId)?.size ?? 0) > 0 : sseResponses.size > 0);
+            if (hasChannel) {
+                emit();
+                return;
             }
+            const check = () => {
+                if (inFlightPosts > 0 || (sessionId ? (sseBySession.get(sessionId)?.size ?? 0) > 0 : sseResponses.size > 0)) {
+                    clearTimeout(timer);
+                    sseReadyWaiters.delete(check);
+                    emit();
+                }
+            };
+            const timer = setTimeout(() => {
+                sseReadyWaiters.delete(check);
+                emit();
+            }, 1_500);
+            sseReadyWaiters.add(check);
         },
         pushFrame: (/** @type {Record<string, unknown>} */ frame) => {
-            for (const peer of activePeers) {
-                void peer.write(frame);
+            const params = typeof frame.params === "object" && frame.params !== null
+                ? /** @type {Record<string, unknown>} */ (frame.params)
+                : {};
+            const sid = typeof params.sessionId === "string" ? params.sessionId.trim() : "";
+            const emit = () => {
+                for (const peer of activePeers) {
+                    void peer.write(frame);
+                }
+            };
+            const isReady = () => !httpSeen
+                || inFlightPosts > 0
+                || (sid ? (sseBySession.get(sid)?.size ?? 0) > 0 : sseResponses.size > 0);
+            if (isReady()) {
+                emit();
+                return;
             }
+            const check = () => {
+                if (isReady()) {
+                    clearTimeout(timer);
+                    sseReadyWaiters.delete(check);
+                    emit();
+                }
+            };
+            const timer = setTimeout(() => {
+                sseReadyWaiters.delete(check);
+                emit();
+            }, 1_500);
+            sseReadyWaiters.add(check);
         },
         close: async () => {
             for (const res of sseResponses) {
                 if (!res.writableEnded) res.end();
             }
             sseResponses.clear();
+            sseBySession.clear();
+            sseReadyWaiters.clear();
             await acpServer.close();
         },
     };

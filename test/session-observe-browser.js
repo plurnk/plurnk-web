@@ -261,6 +261,7 @@ export default async function verifySessionObserve(t) {
                         }));
 
                         let nextPromptId = 300;
+                        let resumeCalls = 0;
                         fixture.onAcp((input) => {
                             if (input.method === undefined) {
                                 assert.equal(input.error, undefined);
@@ -274,6 +275,7 @@ export default async function verifySessionObserve(t) {
                                 return {};
                             }
                             if (input.method === "session/resume") {
+                                resumeCalls += 1;
                                 return {
                                     updates: liveUpdates,
                                     result: {
@@ -360,6 +362,10 @@ export default async function verifySessionObserve(t) {
                         await draft.fill("Explain the Reading Slate scroll framing.");
                         await page.getByRole("button", { name: "Send", exact: true }).click();
                         await page.locator('[data-message-id="reply-301"]').waitFor();
+                        const postPromptResumeDeadline = Date.now() + 5_000;
+                        while (resumeCalls < 2 && Date.now() < postPromptResumeDeadline) {
+                            await new Promise((r) => setTimeout(r, 10));
+                        }
                         await page.waitForFunction(() => document.querySelector("#session-status")?.dataset.connection === "connected");
                         assert.equal(await page.locator("[style], [class]").count(), 0, "spacer uses native SVG height attribute with zero inline style");
 
@@ -380,12 +386,14 @@ export default async function verifySessionObserve(t) {
                         assert.ok(framedShort.spacerHeight > 50, `spacer reserves breathing room below short reply (spacer=${framedShort.spacerHeight}px)`);
 
                         // 3. Streaming a long multi-screen response shrinks spacer to 0 WITHOUT chasing scrollHeight, and reveals the ↓ Jump to latest button!
-                        fixture.push({
+                        const streamedTailChunk = {
                             sessionUpdate: "agent_message_chunk",
                             messageId: "reply-301",
                             content: { type: "text", text: `\n\n${"Long streaming paragraph that extends well past the viewport fold.\n\n".repeat(35)}` },
                             _meta: { plurnk: { id: 401, coordinate: "2/301/2", loopId: 2, loopSeq: 2 } },
-                        });
+                        };
+                        liveUpdates.push(streamedTailChunk);
+                        fixture.push(streamedTailChunk);
                         await page.waitForFunction(() => document.querySelector("[data-jump-bottom]")?.hasAttribute("hidden") === false);
                         const afterLongStream = await metrics();
                         assert.ok(Math.abs(afterLongStream.scrollTop - framedShort.scrollTop) <= 4, `streaming never chases scrollHeight (before=${framedShort.scrollTop}, after=${afterLongStream.scrollTop})`);
