@@ -56,14 +56,14 @@
         "LICENSE"
     ],
     "dependencies": {
-        "@plurnk/plurnk-meta": "^14.6.0",
+        "@plurnk/plurnk-meta": "^14.7.0",
         "negotiator": "^1.1.0",
         "ondine": "0.0.2",
         "piscina": "^5.4.0"
     },
     "peerDependencies": {
         "@plurnk/plurnk-acp": "^14.0.0",
-        "@plurnk/plurnk-client-kit": "^14.0.0",
+        "@plurnk/plurnk-client-kit": "^14.7.0",
         "@plurnk/plurnk-contracts": "^14.0.0",
         "@plurnk/plurnk-modules": "^14.0.0"
     },
@@ -75,7 +75,7 @@
         "@codemirror/state": "^6.7.6",
         "@codemirror/view": "^6.44.5",
         "@eslint/js": "^10.0.1",
-        "@plurnk/plurnk-spec-check": "^0.3.0",
+        "@plurnk/plurnk-spec-check": "^0.4.0",
         "@types/negotiator": "^0.6.5",
         "@types/node": "^26.6.12",
         "@xterm/headless": "^6.0.0",
