@@ -206,11 +206,14 @@ export default async function verifySessionCommands({ t, withDaemon }) {
             await page.waitForFunction(() => document.querySelector("#session-status")?.dataset.connection === "connected");
             sent.length = 0;
 
-            for (const text of ["/quit", "/import anything", "/model a b c", "/effort low high", "/yolo yes"]) {
+            for (const text of ["/quit", "/import anything", "/version extra", "/model a b c", "/effort low high", "/yolo yes"]) {
                 await submit(text, "error");
                 assert.equal(await field.inputValue(), text);
             }
             assert.equal(sent.length, 0, "bad command syntax does not become a daemon action or prompt");
+
+            const versionFeedback = await submit("/version");
+            assert.match(await versionFeedback.textContent(), /^@plurnk\/plurnk-web \S+ · @plurnk\/plurnk-service \S+$/u);
 
             await submit("/effort low");
             await page.waitForFunction(() => document.querySelector("#session-status [data-text=effort]")?.textContent === "low");

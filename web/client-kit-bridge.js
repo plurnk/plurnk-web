@@ -188,22 +188,67 @@ const EXTRA_INTERACTIVE_COMMANDS = Object.freeze([
     },
 ]);
 
+/** @type {import("@plurnk/plurnk-client-kit").InteractiveCommandSpec} */
+const VERSION_COMMAND_SPEC = Object.freeze({
+    name: "version",
+    usage: "/version",
+    summary: "Show the client and connected daemon versions.",
+    settingsSection: "help",
+});
+
 /** @type {readonly import("@plurnk/plurnk-client-kit").InteractiveCommandSpec[]} */
 export const INTERACTIVE_COMMANDS_COMPAT = (() => {
     const base = ClientKit.INTERACTIVE_COMMANDS;
-    if (base.some((c) => c.name === "actors")) {
-        return base;
+    const withActors = base.some((c) => c.name === "actors")
+        ? base
+        : (() => {
+            const sessionsIdx = base.findIndex((c) => c.name === "sessions");
+            if (sessionsIdx < 0) {
+                return [...base, ...EXTRA_INTERACTIVE_COMMANDS];
+            }
+            return [
+                ...base.slice(0, sessionsIdx + 1),
+                ...EXTRA_INTERACTIVE_COMMANDS,
+                ...base.slice(sessionsIdx + 1),
+            ];
+        })();
+    if (withActors.some((c) => c.name === "version")) {
+        return Object.freeze([...withActors]);
     }
-    const sessionsIdx = base.findIndex((c) => c.name === "sessions");
-    if (sessionsIdx < 0) {
-        return Object.freeze([...base, ...EXTRA_INTERACTIVE_COMMANDS]);
+    const helpIdx = withActors.findIndex((c) => c.name === "help");
+    if (helpIdx < 0) {
+        return Object.freeze([VERSION_COMMAND_SPEC, ...withActors]);
     }
     return Object.freeze([
-        ...base.slice(0, sessionsIdx + 1),
-        ...EXTRA_INTERACTIVE_COMMANDS,
-        ...base.slice(sessionsIdx + 1),
+        ...withActors.slice(0, helpIdx + 1),
+        VERSION_COMMAND_SPEC,
+        ...withActors.slice(helpIdx + 1),
     ]);
 })();
+
+/**
+ * Format a single-line client + daemon version report.
+ * @param {{
+ *   readonly clientName: string,
+ *   readonly clientVersion: string,
+ *   readonly daemonName?: string | null,
+ *   readonly daemonVersion?: string | null,
+ * }} input
+ * @returns {string}
+ */
+export function formatVersionReportCompat(input) {
+    const kitRecord = /** @type {Record<string, unknown>} */ (/** @type {unknown} */ (ClientKit));
+    if (typeof kitRecord.formatVersionReport === "function") {
+        return String(kitRecord.formatVersionReport(input));
+    }
+    const daemonName = typeof input.daemonName === "string" && input.daemonName.trim().length > 0
+        ? input.daemonName.trim()
+        : "@plurnk/plurnk-service";
+    const daemonVersion = typeof input.daemonVersion === "string" && input.daemonVersion.trim().length > 0
+        ? input.daemonVersion.trim()
+        : "disconnected";
+    return `${input.clientName} ${input.clientVersion} · ${daemonName} ${daemonVersion}`;
+}
 
 /**
  * Extract enabled `mcp:<alias>` server names and advertised tool lists from ACP `configOptions`.

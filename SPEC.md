@@ -429,6 +429,7 @@ For client commands and direct MCP expressions, `[data-compose-suggestions]` pro
 | Input | Effect |
 |---|---|
 | `/help [command]` | Navigate to `/settings/help?workspace=<name>&session=<session>[&cmd=<command>]` under {§web-workspace-settings}. Unfocused `?` navigates to `/settings/help`. |
+| `/version` | Display `@plurnk/plurnk-web <data-web-version> · @plurnk/plurnk-service <initialize.info.version>` (or `disconnected` when unbound) in `#session-feedback`. |
 | `/models [search]` | Navigate to `/settings/models?workspace=<name>&session=<session>[&q=<search>]` under {§web-workspace-settings}. |
 | `/model [selector] [effort]` | Bare `/model` navigates to `/settings/models?workspace=<name>&session=<session>`. With `<selector>`, `session/set_config_option` (`configId: "model"`) selects it, optionally setting effort (`configId: "thought_level"`), and confirms the resolved route in `#session-feedback`. |
 | `/effort [policy]` | Bare `/effort` navigates to `/settings/models?workspace=<name>&session=<session>`. With `<policy>`, `session/set_config_option` (`configId: "thought_level"`) sets it and confirms the resolved effort in `#session-feedback`. |
