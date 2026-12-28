@@ -4,7 +4,7 @@
 
 ### Minor Changes
 
-- **`/version` Composer Command & SSE Fixture Synchronization:** Add interactive `/version` slash command in the session composer reporting both `@plurnk/plurnk-web` and the connected `@plurnk/plurnk-service` daemon version (`#272`), and synchronize `GET /acp` SSE push readiness across resume fixtures (`#271`).
+- **`/version` Composer Command & SSE Fixture Synchronization:** Add interactive `/version` slash command in the session composer reporting both `@plurnk/plurnk-web` and the connected `@plurnk/plurnk-service` daemon version (`#272`), synchronize `GET /acp` SSE push readiness across resume fixtures (`#271`), and advance `@plurnk/plurnk-meta` and `@plurnk/plurnk-client-kit` floors to `^14.7.0` (`#273`).
 
 ## 14.3.0
 
