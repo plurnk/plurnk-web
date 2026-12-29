@@ -255,6 +255,7 @@
                 <summary><span data-i18n="ws-settings-providers-heading">Providers &amp; API keys</span> <small data-text="providers-ready-summary"></small></summary>
                 <details data-custom-provider-disclosure>
                     <summary data-i18n="ws-settings-add-custom-provider">+ Add custom endpoint</summary>
+                    <small data-policy-note="providers" hidden></small>
                     <form data-custom-provider-form>
                         <fieldset data-form-stack data-bind="disabled:ws-settings-busy">
                             <div data-field-row="model-effort">
@@ -383,7 +384,7 @@
 </template>
 <template id="settings-panel-mcp" data-otm-dynamic>
         <section data-settings-panel="mcp" aria-label="MCP servers" data-family-count="0" data-candidate-count="0" data-panel-scope="workspace">
-            <details data-family-disclosure="mcp">
+            <details data-family-disclosure="mcp" data-bind="hidden:family-is-session">
                 <summary data-i18n="ws-settings-add-mcp">+ Add server</summary>
                 <h4 data-disclosure-section-title data-i18n="ws-settings-discover-registry">Discover from registry</h4>
                 <form data-family-discover-form data-family="mcp">
@@ -397,12 +398,21 @@
                 <h4 data-disclosure-section-title data-i18n="ws-settings-manual-config">Or configure manually</h4>
                 <form data-mcp-save-form data-mcp-transport="stdio" data-mcp-auth="none">
                     <fieldset data-form-stack data-bind="disabled:ws-settings-busy">
-                        <div data-field>
-                            <label for="mcp-transport-select" data-i18n="ws-settings-mcp-transport">Transport</label>
-                            <select id="mcp-transport-select" name="transport" aria-label="MCP transport">
-                                <option value="stdio" data-i18n="ws-settings-mcp-stdio">Local command (stdio)</option>
-                                <option value="streamable-http" data-i18n="ws-settings-mcp-http">Remote endpoint (Streamable HTTP)</option>
-                            </select>
+                        <div data-field-row="persona-identity">
+                            <div data-field>
+                                <label for="mcp-transport-select" data-i18n="ws-settings-mcp-transport">Transport</label>
+                                <select id="mcp-transport-select" name="transport" aria-label="MCP transport">
+                                    <option value="stdio" data-i18n="ws-settings-mcp-stdio">Local command (stdio)</option>
+                                    <option value="streamable-http" data-i18n="ws-settings-mcp-http">Remote endpoint (Streamable HTTP)</option>
+                                </select>
+                            </div>
+                            <div data-field>
+                                <label for="mcp-posture-select" data-i18n="ws-settings-activation-posture">Activation posture</label>
+                                <select id="mcp-posture-select" name="posture" aria-label="Activation posture">
+                                    <option value="active" data-i18n="ws-settings-posture-active">Active (enabled by default)</option>
+                                    <option value="opt-in" data-i18n="ws-settings-posture-opt-in">Opt-in (cataloged, off by default)</option>
+                                </select>
+                            </div>
                         </div>
                         <div data-field>
                             <label for="mcp-alias-input" data-i18n="ws-settings-mcp-alias">Server alias</label>
@@ -491,7 +501,7 @@
 </template>
 <template id="settings-panel-skills" data-otm-dynamic>
         <section data-settings-panel="skills" aria-label="Skills" data-family-count="0" data-candidate-count="0" data-panel-scope="workspace">
-            <details data-family-disclosure="skills">
+            <details data-family-disclosure="skills" data-bind="hidden:family-is-session">
                 <summary data-i18n="ws-settings-add-skill">+ Add skill</summary>
                 <small data-policy-note="skills" hidden></small>
                 <h4 data-disclosure-section-title data-i18n="ws-settings-discover-skills">Discover from source</h4>
@@ -507,9 +517,18 @@
                 <h4 data-disclosure-section-title data-i18n="ws-settings-manual-config">Or configure manually</h4>
                 <form data-skills-save-form>
                     <fieldset data-form-stack data-bind="disabled:ws-settings-busy">
-                        <div data-field>
-                            <label for="skill-alias-input" data-i18n="ws-settings-skill-name">Skill name</label>
-                            <input id="skill-alias-input" type="text" name="alias" aria-label="Skill name" placeholder="e.g. code-review" autocomplete="off" spellcheck="false" required>
+                        <div data-field-row="persona-identity">
+                            <div data-field>
+                                <label for="skill-alias-input" data-i18n="ws-settings-skill-name">Skill name</label>
+                                <input id="skill-alias-input" type="text" name="alias" aria-label="Skill name" placeholder="e.g. code-review" autocomplete="off" spellcheck="false" required>
+                            </div>
+                            <div data-field>
+                                <label for="skill-posture-select" data-i18n="ws-settings-activation-posture">Activation posture</label>
+                                <select id="skill-posture-select" name="posture" aria-label="Activation posture">
+                                    <option value="active" data-i18n="ws-settings-posture-active">Active (enabled by default)</option>
+                                    <option value="opt-in" data-i18n="ws-settings-posture-opt-in">Opt-in (cataloged, off by default)</option>
+                                </select>
+                            </div>
                         </div>
                         <div data-field>
                             <label for="skill-source-input" data-i18n="ws-settings-skill-source">Source (Git URL or path)</label>
@@ -563,6 +582,7 @@
             </form>
             <details data-family-disclosure="personas" data-bind="hidden:family-is-session">
                 <summary data-i18n="ws-settings-add-persona">+ Add persona</summary>
+                <small data-policy-note="personas" hidden></small>
                 <h4 data-disclosure-section-title data-i18n="ws-settings-discover-personas">Discover from files</h4>
                 <form data-family-discover-form data-family="personas">
                     <fieldset data-toolbar data-bind="disabled:ws-settings-busy">
@@ -576,12 +596,21 @@
                 <h4 data-disclosure-section-title data-i18n="ws-settings-persona-create-edit">Create or edit persona</h4>
                 <form data-personas-save-form data-persona-mode="inline">
                     <fieldset data-form-stack data-bind="disabled:ws-settings-busy">
-                        <div data-field>
-                            <label for="persona-mode-select" data-i18n="ws-settings-persona-mode">Source type</label>
-                            <select id="persona-mode-select" name="personaMode" aria-label="Persona mode">
-                                <option value="inline" data-i18n="ws-settings-persona-inline">Inline instructions</option>
-                                <option value="source" data-i18n="ws-settings-persona-source">Markdown file path</option>
-                            </select>
+                        <div data-field-row="persona-identity">
+                            <div data-field>
+                                <label for="persona-mode-select" data-i18n="ws-settings-persona-mode">Source type</label>
+                                <select id="persona-mode-select" name="personaMode" aria-label="Persona mode">
+                                    <option value="inline" data-i18n="ws-settings-persona-inline">Inline instructions</option>
+                                    <option value="source" data-i18n="ws-settings-persona-source">Markdown file path</option>
+                                </select>
+                            </div>
+                            <div data-field>
+                                <label for="persona-posture-select" data-i18n="ws-settings-activation-posture">Activation posture</label>
+                                <select id="persona-posture-select" name="posture" aria-label="Activation posture">
+                                    <option value="active" data-i18n="ws-settings-posture-active">Active (enabled by default)</option>
+                                    <option value="opt-in" data-i18n="ws-settings-posture-opt-in">Opt-in (cataloged, off by default)</option>
+                                </select>
+                            </div>
                         </div>
                         <div data-field-row="persona-identity">
                             <div data-field>
@@ -637,6 +666,16 @@
                             <div data-field>
                                 <label for="persona-scopes-input" data-i18n="ws-settings-persona-scopes-label">Capability ceiling (optional)</label>
                                 <input id="persona-scopes-input" type="text" name="scopes" aria-label="Persona capability ceiling" placeholder="e.g. files:read, mcp:search, or [] for zero-I/O" autocomplete="off" spellcheck="false">
+                            </div>
+                        </div>
+                        <div data-field-row="persona-access">
+                            <div data-field>
+                                <label for="persona-skills-input" data-i18n="ws-settings-persona-skills-label">Skills (optional)</label>
+                                <input id="persona-skills-input" type="text" name="skills" aria-label="Persona skills" placeholder="e.g. *, !noisy, plurnk-book" autocomplete="off" spellcheck="false">
+                            </div>
+                            <div data-field>
+                                <label for="persona-mcp-input" data-i18n="ws-settings-persona-mcp-label">MCP servers (optional)</label>
+                                <input id="persona-mcp-input" type="text" name="mcp" aria-label="Persona MCP servers" placeholder="e.g. *, !playwright, github" autocomplete="off" spellcheck="false">
                             </div>
                         </div>
                         <details data-persona-output-schema-disclosure>
@@ -871,8 +910,10 @@
                             <button type="submit" name="operation" value="edit" data-family-edit data-bind="hidden:!family-editable" data-i18n="edit">Edit</button>
                             <button type="submit" name="operation" value="enable" data-family-enable data-bind="hidden:!family-can-enable" data-i18n="env-enable">Enable</button>
                             <button type="submit" name="operation" value="enable" data-family-retry data-bind="hidden:!family-can-retry" data-i18n="retry-body">Retry</button>
+                            <button type="submit" name="operation" value="opt-in" data-family-opt-in data-bind="hidden:!family-can-opt-in" hidden data-i18n="ws-settings-opt-in">Opt-in</button>
                             <button type="submit" name="operation" value="disable" data-family-disable data-bind="hidden:!family-can-disable" data-i18n="env-disable">Disable</button>
                             <button type="submit" name="operation" value="oauth" data-family-authorize data-bind="hidden:!family-auth" data-i18n="ws-settings-authorize">Authorize</button>
+                            <button type="submit" name="operation" value="remove" data-family-reset data-bind="hidden:!family-resettable" hidden data-i18n="env-reset">Reset</button>
                             <button type="submit" name="operation" value="remove" data-family-remove data-bind="hidden:!family-removable" data-i18n="ws-settings-remove">Remove</button>
                         </fieldset>
                     </form>

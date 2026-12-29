@@ -221,6 +221,32 @@ test("{§web-configuration} {§web-workspace-settings} endpoints resolve data-ac
             skills: { workspaceSources: ["mcp", "local"], publicOnly: false },
         },
     );
+    assert.deepEqual(
+        parseDaemonPolicy({
+            projectRoot: "confined",
+            providers: { publicOnly: true, httpsOnly: true, hosts: ["llm.acme.example", " *.acme.example ", "", "llm.acme.example", 99] },
+            mcp: { workspaceTransports: ["streamable-http"], publicOnly: false, httpsOnly: true, hosts: ["mcp.acme.example"] },
+            skills: { workspaceSources: ["git"], publicOnly: false, httpsOnly: true, hosts: [] },
+        }),
+        {
+            projectRoot: "confined",
+            providers: { publicOnly: true, httpsOnly: true, hosts: ["llm.acme.example", "*.acme.example"] },
+            mcp: { workspaceTransports: ["streamable-http"], publicOnly: false, httpsOnly: true, hosts: ["mcp.acme.example"] },
+            skills: { workspaceSources: ["git"], publicOnly: false, httpsOnly: true, hosts: [] },
+        },
+    );
+    assert.deepEqual(
+        parseDaemonPolicy({
+            providers: { publicOnly: false, httpsOnly: true, hosts: null },
+            mcp: { workspaceTransports: ["stdio"], publicOnly: false, hosts: null },
+            skills: { workspaceSources: ["local"], publicOnly: false, hosts: null },
+        }),
+        {
+            providers: { publicOnly: false, httpsOnly: true },
+            mcp: { workspaceTransports: ["stdio"], publicOnly: false },
+            skills: { workspaceSources: ["local"], publicOnly: false },
+        },
+    );
     /** @type {import("../web/endpoints.js").DaemonPolicy[]} */
     const policies = [];
     const unsubPolicy = onDaemonPolicy((p) => policies.push(p));

@@ -2,7 +2,9 @@ import { $, $$ } from "on_the_money";
 import { parsePersonaScopesInput } from "@plurnk/plurnk-client-kit";
 import { SESSION_VISIBILITIES } from "@plurnk/plurnk-contracts";
 import { isRecord } from "./session-translator.js";
-import { MCP_SAVE_SPEC } from "./settings-mcp.js";
+import { MCP_SAVE_SPEC, parseActivationPosture } from "./settings-mcp.js";
+
+export { parseActivationPosture };
 
 /** @typedef {"mcp" | "skills" | "schedule" | "personas" | "members"} WorkspaceFamily */
 /** @typedef {WorkspaceFamily | "env"} BrowsableFamily */
@@ -12,8 +14,8 @@ import { MCP_SAVE_SPEC } from "./settings-mcp.js";
 export const FAMILIES = /** @type {const} */ (["mcp", "skills", "schedule", "personas", "members"]);
 export const DISCOVERABLE_FAMILIES = /** @type {const} */ (["mcp", "skills", "personas"]);
 export const DEFAULT_FAMILY_SCOPES = /** @type {Readonly<Record<BrowsableFamily, readonly FamilyScope[]>>} */ ({
-    mcp: ["service", "workspace"],
-    skills: ["service", "workspace"],
+    mcp: ["service", "workspace", "session"],
+    skills: ["service", "workspace", "session"],
     personas: ["service", "workspace", "session"],
     env: ["service", "workspace", "session"],
     schedule: ["workspace"],
@@ -88,33 +90,50 @@ export function formatFamilyDetails(family, item) {
         const ignored = detail && typeof detail.ignored === "number" && detail.ignored > 0 ? `${detail.ignored} ignored` : "";
         return [effect, matched, ignored, provSource].filter((part) => part.length > 0).join(" · ");
     }
-    if (def) {
-        const detail = isRecord(item.detail) ? item.detail : null;
-        const title = typeof def.title === "string" && def.title.trim()
+    const detail = isRecord(item.detail) ? item.detail : null;
+    if (def || detail) {
+        const title = typeof def?.title === "string" && def.title.trim()
             ? def.title.trim()
             : typeof detail?.title === "string" && detail.title.trim()
                 ? detail.title.trim()
                 : "";
-        const rawDesc = typeof def.description === "string" ? def.description
-            : typeof def.source === "string" ? def.source : provSource;
+        const rawDesc = typeof def?.description === "string" ? def.description
+            : typeof detail?.description === "string" && detail.description ? detail.description
+                : typeof def?.source === "string" ? def.source : provSource;
         const desc = title && rawDesc ? `${title} — ${rawDesc}` : (title || rawDesc);
-        const hasOutputSchema = isRecord(def.outputSchema) || (detail !== null && isRecord(detail.outputSchema));
-        const rawMeta = isRecord(def.metadata) ? def.metadata : (detail !== null && isRecord(detail.metadata) ? detail.metadata : null);
+        const hasOutputSchema = isRecord(def?.outputSchema) || (detail !== null && isRecord(detail.outputSchema));
+        const rawMeta = isRecord(def?.metadata) ? def.metadata : (detail !== null && isRecord(detail.metadata) ? detail.metadata : null);
         const hasMetadata = rawMeta !== null && Object.keys(rawMeta).length > 0;
-        const visibility = typeof def.visibility === "string" ? def.visibility
+        const visibility = typeof def?.visibility === "string" ? def.visibility
             : typeof detail?.visibility === "string" ? detail.visibility : "";
-        const rawScopes = Array.isArray(def.scopes) ? def.scopes
+        const rawScopes = Array.isArray(def?.scopes) ? def.scopes
             : Array.isArray(detail?.scopes) ? detail.scopes : null;
         const scopesTag = rawScopes !== null
             ? (rawScopes.length === 0
                 ? "scopes: []"
                 : `scopes: ${rawScopes.filter((s) => typeof s === "string").join(", ")}`)
             : "";
+        const rawSkills = Array.isArray(def?.skills) ? def.skills
+            : Array.isArray(detail?.skills) ? detail.skills : null;
+        const skillsTag = rawSkills !== null
+            ? (rawSkills.length === 0
+                ? "skills: []"
+                : `skills: ${rawSkills.filter((s) => typeof s === "string").join(", ")}`)
+            : "";
+        const rawMcp = Array.isArray(def?.mcp) ? def.mcp
+            : Array.isArray(detail?.mcp) ? detail.mcp : null;
+        const mcpTag = rawMcp !== null
+            ? (rawMcp.length === 0
+                ? "mcp: []"
+                : `mcp: ${rawMcp.filter((s) => typeof s === "string").join(", ")}`)
+            : "";
         const defaults = [
-            typeof def.model === "string" ? def.model : "",
-            typeof def.effort === "string" ? def.effort : "",
+            typeof def?.model === "string" ? def.model : (typeof detail?.model === "string" ? detail.model : ""),
+            typeof def?.effort === "string" ? def.effort : (typeof detail?.effort === "string" ? detail.effort : ""),
             visibility ? `visibility: ${visibility}` : "",
             scopesTag,
+            skillsTag,
+            mcpTag,
             hasOutputSchema ? "#json" : "",
             hasMetadata ? "#meta" : "",
         ].filter((part) => part.length > 0).join(", ");
@@ -191,6 +210,18 @@ export function formatFamilyDetailsFull(family, item) {
         if (rawScopes !== null) {
             const scopeTokens = rawScopes.filter((s) => typeof s === "string");
             extra.push(scopeTokens.length === 0 ? "scopes: [] (zero-I/O)" : `scopes: ${scopeTokens.join(", ")}`);
+        }
+        const rawSkills = Array.isArray(def?.skills) ? def.skills
+            : Array.isArray(detail?.skills) ? detail.skills : null;
+        if (rawSkills !== null) {
+            const skillTokens = rawSkills.filter((s) => typeof s === "string");
+            extra.push(skillTokens.length === 0 ? "skills: []" : `skills: ${skillTokens.join(", ")}`);
+        }
+        const rawMcp = Array.isArray(def?.mcp) ? def.mcp
+            : Array.isArray(detail?.mcp) ? detail.mcp : null;
+        if (rawMcp !== null) {
+            const mcpTokens = rawMcp.filter((s) => typeof s === "string");
+            extra.push(mcpTokens.length === 0 ? "mcp: []" : `mcp: ${mcpTokens.join(", ")}`);
         }
         if (detail && typeof detail.description === "string" && detail.description.trim() && detail.description.trim() !== summary) {
             extra.push(detail.description.trim());
@@ -348,6 +379,44 @@ export function parsePersonaScopes(raw) {
 }
 
 /**
+ * Parse optional Persona `skills` or `mcp` selector bindings (`""` -> `[]` when `hadExisting` is true, else `undefined`;
+ * `"[]"` -> `[]`; comma-separated tokens or JSON string array -> deduplicated token list).
+ * @param {string} raw
+ * @param {string} label
+ * @param {{ readonly hadExisting?: boolean }} [options]
+ * @returns {readonly string[] | undefined}
+ */
+export function parsePersonaBindingTokens(raw, label, { hadExisting = false } = {}) {
+    const trimmed = raw.trim();
+    if (!trimmed) return hadExisting ? [] : undefined;
+    if (trimmed === "[]") return [];
+    /** @type {string[]} */
+    let rawTokens;
+    if (trimmed.startsWith("[")) {
+        /** @type {unknown} */
+        let parsed;
+        try {
+            parsed = JSON.parse(trimmed);
+        } catch (error) {
+            const detail = error instanceof Error ? error.message : String(error);
+            throw new Error(`${label} must be comma-separated tokens or a JSON string array: ${detail}`, { cause: error });
+        }
+        if (!Array.isArray(parsed) || parsed.some((entry) => typeof entry !== "string")) {
+            throw new Error(`${label} JSON input must be an array of strings.`);
+        }
+        rawTokens = parsed.map((entry) => String(entry).trim()).filter((entry) => entry.length > 0);
+    } else {
+        rawTokens = trimmed.split(",").map((entry) => entry.trim()).filter((entry) => entry.length > 0);
+    }
+    for (const token of rawTokens) {
+        if (/\s|\p{Cc}/u.test(token)) {
+            throw new Error(`${label} tokens must be comma-separated without spaces (e.g. *, !noisy, plurnk-book).`);
+        }
+    }
+    return [...new Set(rawTokens)];
+}
+
+/**
  * {§web-workspace-settings} Table-driven Functionality save contracts across workspace families.
  * @type {readonly {
  *   readonly family: WorkspaceFamily,
@@ -372,16 +441,24 @@ export const FAMILY_SAVE_SPECS = [
             const alias = String(data.get("alias") ?? "").trim();
             const source = String(data.get("source") ?? "").trim();
             const ref = String(data.get("ref") ?? "").trim();
+            const posture = parseActivationPosture(data.get("posture"));
             if (!alias || !source) throw new Error("Enter both a skill name and source.");
             return {
                 label: alias,
-                payload: { alias, source, ...(ref ? { ref } : {}) },
+                payload: {
+                    alias,
+                    source,
+                    ...(ref ? { ref } : {}),
+                    ...(posture !== undefined ? { posture } : {}),
+                },
             };
         },
         clear(form) {
             for (const input of $$(form, "input")) {
                 if (input instanceof HTMLInputElement) input.value = "";
             }
+            const postureSelect = $(form, 'select[name="posture"]');
+            if (postureSelect instanceof HTMLSelectElement) postureSelect.value = "active";
         },
     },
     {
@@ -392,11 +469,19 @@ export const FAMILY_SAVE_SPECS = [
             const data = new FormData(form);
             const mode = String(data.get("personaMode") ?? "inline");
             const alias = String(data.get("alias") ?? "").trim();
+            const posture = parseActivationPosture(data.get("posture"));
             const title = parsePersonaTitle(String(data.get("title") ?? ""));
             const model = String(data.get("model") ?? "").trim();
             const effort = String(data.get("effort") ?? "").trim();
             const visibility = parsePersonaVisibility(String(data.get("visibility") ?? ""));
             const scopes = parsePersonaScopes(String(data.get("scopes") ?? ""));
+            const isEditingSameAlias = Boolean(alias) && form.dataset.editingAlias === alias;
+            const skills = parsePersonaBindingTokens(String(data.get("skills") ?? ""), "Skills", {
+                hadExisting: isEditingSameAlias && form.dataset.editingHadSkills === "true",
+            });
+            const mcp = parsePersonaBindingTokens(String(data.get("mcp") ?? ""), "MCP servers", {
+                hadExisting: isEditingSameAlias && form.dataset.editingHadMcp === "true",
+            });
             const outputSchema = parsePersonaOutputSchema(String(data.get("outputSchema") ?? ""));
             const metadata = parsePersonaMetadata(String(data.get("metadata") ?? ""));
             if (!alias) throw new Error("Enter a persona name.");
@@ -408,11 +493,14 @@ export const FAMILY_SAVE_SPECS = [
                     payload: {
                         alias,
                         source,
+                        ...(posture !== undefined ? { posture } : {}),
                         ...(title !== undefined ? { title } : {}),
                         ...(model ? { model } : {}),
                         ...(effort ? { effort } : {}),
                         ...(visibility !== undefined ? { visibility } : {}),
                         ...(scopes !== undefined ? { scopes } : {}),
+                        ...(skills !== undefined ? { skills } : {}),
+                        ...(mcp !== undefined ? { mcp } : {}),
                         ...(outputSchema !== undefined ? { outputSchema } : {}),
                         ...(metadata !== undefined ? { metadata } : {}),
                     },
@@ -429,20 +517,28 @@ export const FAMILY_SAVE_SPECS = [
                     alias,
                     description,
                     body,
+                    ...(posture !== undefined ? { posture } : {}),
                     ...(title !== undefined ? { title } : {}),
                     ...(model ? { model } : {}),
                     ...(effort ? { effort } : {}),
                     ...(visibility !== undefined ? { visibility } : {}),
                     ...(scopes !== undefined ? { scopes } : {}),
+                    ...(skills !== undefined ? { skills } : {}),
+                    ...(mcp !== undefined ? { mcp } : {}),
                     ...(outputSchema !== undefined ? { outputSchema } : {}),
                     ...(metadata !== undefined ? { metadata } : {}),
                 },
             };
         },
         clear(form) {
+            delete form.dataset.editingAlias;
+            delete form.dataset.editingHadSkills;
+            delete form.dataset.editingHadMcp;
             for (const field of $$(form, "input, textarea")) {
                 if (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) field.value = "";
             }
+            const postureField = $(form, 'select[name="posture"]');
+            if (postureField instanceof HTMLSelectElement) postureField.value = "active";
             const effortField = $(form, 'select[name="effort"]');
             if (effortField instanceof HTMLSelectElement) effortField.value = "";
             const visibilityField = $(form, 'select[name="visibility"]');
@@ -483,7 +579,36 @@ export function collapseEnclosingDisclosure(form) {
 }
 
 /**
- * {§web-workspace-settings} Adapt `#mcp`, `#skills`, and `#personas` creation/discovery forms to daemon policy.
+ * Format outbound network confinement notes (`publicOnly`, `httpsOnly`, `hosts`) for MCP HTTP endpoints or custom model providers.
+ * @param {{ readonly publicOnly?: boolean, readonly httpsOnly?: boolean, readonly hosts?: readonly string[] } | null | undefined} egress
+ * @param {"endpoints" | "provider endpoints"} subject
+ * @returns {string}
+ */
+export function formatHttpEgressPolicyNote(egress, subject) {
+    if (!egress) return "";
+    /** @type {string[]} */
+    const notes = [];
+    const publicOnly = egress.publicOnly === true;
+    const httpsOnly = egress.httpsOnly === true;
+    if (publicOnly && httpsOnly) {
+        notes.push(`Public HTTPS ${subject} only (HTTP, private, and loopback addresses are refused).`);
+    } else if (publicOnly) {
+        notes.push(`Public HTTP(S) ${subject} only (private and loopback addresses are refused).`);
+    } else if (httpsOnly) {
+        notes.push(`HTTPS ${subject} only (plain HTTP is refused).`);
+    }
+    if (Array.isArray(egress.hosts)) {
+        notes.push(
+            egress.hosts.length === 0
+                ? `No remote ${subject} hosts are permitted by daemon policy.`
+                : `Allowed hosts: ${egress.hosts.join(", ")}.`,
+        );
+    }
+    return notes.join(" ");
+}
+
+/**
+ * {§web-workspace-settings} Adapt `#mcp`, `#skills`, and `#personas` creation/discovery forms to daemon policy across `service`, `workspace`, and `session` scopes.
  * @param {HTMLElement} article
  * @param {import("./endpoints.js").DaemonPolicy | null} policy
  * @param {{
@@ -500,16 +625,18 @@ export function applyFamilyDaemonPolicy(article, policy, {
     personasScope,
 }) {
     const projectRootMode = policy?.projectRoot ?? "unrestricted";
-    const skillsLocalUsable = projectRootMode !== "none" && !(skillsScope !== "service" && projectRootMode === "confined" && hasProjectRoot === false);
-    const personasLocalUsable = projectRootMode !== "none" && !(personasScope !== "service" && projectRootMode === "confined" && hasProjectRoot === false);
+    const skillsLocalUsable = projectRootMode !== "none"
+        && !(projectRootMode === "confined" && (skillsScope === "service" || hasProjectRoot === false));
+    const personasLocalUsable = projectRootMode !== "none"
+        && !(projectRootMode === "confined" && (personasScope === "service" || hasProjectRoot === false));
 
     const mcpDisclosure = $(article, 'details[data-family-disclosure="mcp"]');
     const mcpForm = $(article, "form[data-mcp-save-form]");
     const transportSelect = mcpForm ? $(mcpForm, 'select[name="transport"]') : null;
     const mcpHttpNote = $(article, '[data-policy-note="mcp-http"]');
-    const allowedTransports = mcpScope !== "service" && policy?.mcp
-        ? policy.mcp.workspaceTransports
-        : /** @type {const} */ (["stdio", "streamable-http"]);
+    const allowedTransports = mcpScope === "session"
+        ? /** @type {const} */ ([])
+        : (policy?.mcp ? policy.mcp.workspaceTransports : /** @type {const} */ (["stdio", "streamable-http"]));
     if (allowedTransports.length === 0) {
         if (mcpDisclosure instanceof HTMLDetailsElement) {
             mcpDisclosure.hidden = true;
@@ -532,16 +659,14 @@ export function applyFamilyDaemonPolicy(article, policy, {
         }
     }
     if (mcpHttpNote instanceof HTMLElement) {
-        const publicOnly = mcpScope !== "service" && policy?.mcp?.publicOnly === true;
-        mcpHttpNote.hidden = !publicOnly;
-        mcpHttpNote.textContent = publicOnly
-            ? "Public HTTP(S) endpoints only (private and loopback addresses are refused)."
-            : "";
+        const mcpNoteText = mcpScope === "session" ? "" : formatHttpEgressPolicyNote(policy?.mcp, "endpoints");
+        mcpHttpNote.hidden = mcpNoteText.length === 0;
+        mcpHttpNote.textContent = mcpNoteText;
     }
 
-    const admittedSources = skillsScope !== "service" && policy?.skills
-        ? policy.skills.workspaceSources
-        : /** @type {const} */ (["mcp", "git", "local"]);
+    const admittedSources = skillsScope === "session"
+        ? /** @type {const} */ ([])
+        : (policy?.skills ? policy.skills.workspaceSources : /** @type {const} */ (["mcp", "git", "local"]));
     const usableSources = admittedSources.filter((kind) => kind !== "local" || skillsLocalUsable);
     const skillsDisclosure = $(article, 'details[data-family-disclosure="skills"]');
     const skillsNote = $(article, '[data-policy-note="skills"]');
@@ -558,19 +683,21 @@ export function applyFamilyDaemonPolicy(article, policy, {
         const allowGit = usableSources.includes("git");
         const allowLocal = usableSources.includes("local");
         const allowMcp = usableSources.includes("mcp");
-        const publicOnly = skillsScope !== "service" && policy?.skills?.publicOnly === true;
+        const publicOnly = policy?.skills?.publicOnly === true;
+        const httpsOnly = policy?.skills?.httpsOnly === true;
+        const skillHosts = policy?.skills?.hosts;
         const confinedWorkspace = skillsScope !== "service" && projectRootMode === "confined";
         if (skillsSaveRef instanceof HTMLInputElement) {
             skillsSaveRef.hidden = !allowGit;
             if (!allowGit) skillsSaveRef.value = "";
         }
-        const defaultUnrestricted = allowGit && allowLocal && allowMcp && !confinedWorkspace && !publicOnly;
+        const defaultUnrestricted = allowGit && allowLocal && allowMcp && !confinedWorkspace && !publicOnly && !httpsOnly && skillHosts === undefined;
         if (skillsDiscoverSource instanceof HTMLInputElement) {
             if (defaultUnrestricted) {
                 skillsDiscoverSource.placeholder = "Git URL, folder, archive, or server:///skills";
             } else {
                 const parts = [
-                    ...(allowGit ? [publicOnly ? "https://git.example/skills.git" : "Git URL"] : []),
+                    ...(allowGit ? [(publicOnly || httpsOnly) ? "https://git.example/skills.git" : "Git URL"] : []),
                     ...(allowLocal ? [confinedWorkspace ? "./skills/my-skill" : "folder or archive"] : []),
                     ...(allowMcp ? ["server:///skills"] : []),
                 ];
@@ -592,15 +719,30 @@ export function applyFamilyDaemonPolicy(article, policy, {
         if (skillsNote instanceof HTMLElement) {
             /** @type {string[]} */
             const notes = [];
-            if (allowGit && publicOnly) {
-                notes.push("Public HTTPS Git sources only.");
+            if (allowGit) {
+                if (publicOnly) {
+                    notes.push("Public HTTPS Git sources only.");
+                } else if (httpsOnly) {
+                    notes.push("HTTPS Git sources only (plain HTTP and SSH/git URLs are refused).");
+                }
+                if (Array.isArray(skillHosts)) {
+                    notes.push(
+                        skillHosts.length === 0
+                            ? "No remote Git hosts are permitted by daemon policy."
+                            : `Allowed Git hosts: ${skillHosts.join(", ")}.`,
+                    );
+                }
             }
             if (allowLocal && confinedWorkspace) {
                 notes.push("Local paths must stay inside this workspace's project folder (archives disabled).");
             } else if (!allowLocal && admittedSources.includes("local")) {
-                notes.push("Local filesystem skill sources are unavailable for this workspace.");
+                notes.push(
+                    skillsScope === "service" && projectRootMode === "confined"
+                        ? "Local filesystem skill sources are disabled at Service scope under confined project-root policy."
+                        : "Local filesystem skill sources are unavailable for this workspace.",
+                );
             }
-            if (skillsScope !== "service" && policy?.skills && usableSources.length < 3) {
+            if (policy?.skills && usableSources.length < 3) {
                 notes.push(`Allowed skill sources: ${usableSources.join(", ")}.`);
             }
             skillsNote.hidden = notes.length === 0;
@@ -608,11 +750,23 @@ export function applyFamilyDaemonPolicy(article, policy, {
         }
     }
 
+    const personasDisclosure = $(article, 'details[data-family-disclosure="personas"]');
     const personaForm = $(article, "form[data-personas-save-form]");
     const personaModeSelect = personaForm ? $(personaForm, 'select[name="personaMode"]') : null;
     const personaSourceOpt = personaModeSelect ? $(personaModeSelect, 'option[value="source"]') : null;
     const personaDiscoverSource = $(article, '[data-family-discover-form][data-family="personas"] input[name="source"]');
+    const personaPolicyNote = $(article, '[data-policy-note="personas"]');
     const personaSourceNote = $(article, '[data-policy-note="personas-source"]');
+    if (personasScope === "session") {
+        if (personasDisclosure instanceof HTMLDetailsElement) {
+            personasDisclosure.hidden = true;
+            personasDisclosure.open = false;
+        }
+        return;
+    }
+    if (personasDisclosure instanceof HTMLDetailsElement) {
+        personasDisclosure.hidden = false;
+    }
     const confinedPersonas = personasScope !== "service" && projectRootMode === "confined";
     if (!personasLocalUsable) {
         if (personaSourceOpt instanceof HTMLOptionElement) {
@@ -629,7 +783,19 @@ export function applyFamilyDaemonPolicy(article, policy, {
             personaSourceNote.hidden = true;
             personaSourceNote.textContent = "";
         }
+        if (personaPolicyNote instanceof HTMLElement) {
+            personaPolicyNote.hidden = false;
+            personaPolicyNote.textContent = projectRootMode === "none"
+                ? "Local filesystem persona files are disabled by daemon policy (inline personas only)."
+                : personasScope === "service"
+                    ? "Local filesystem persona files are disabled at Service scope under confined project-root policy (inline personas only)."
+                    : "Local filesystem persona files require a workspace project folder under confined project-root policy (inline personas only).";
+        }
     } else {
+        if (personaPolicyNote instanceof HTMLElement) {
+            personaPolicyNote.hidden = true;
+            personaPolicyNote.textContent = "";
+        }
         if (personaSourceOpt instanceof HTMLOptionElement) {
             personaSourceOpt.hidden = false;
             personaSourceOpt.disabled = false;

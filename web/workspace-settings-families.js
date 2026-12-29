@@ -332,6 +332,9 @@ export function mountFamilyAndEnvSections(article, {
             const alias = typeof item.alias === "string" ? item.alias : "";
             const origin = typeof item.origin === "string" ? item.origin : scope;
             const state = typeof item.state === "string" ? item.state : "active";
+            const posture = typeof item.posture === "string" ? item.posture : "";
+            const disabledBy = state === "disabled" && typeof item.disabledBy === "string" ? item.disabledBy : "";
+            const isOptIn = state === "disabled" && posture === "opt-in" && !disabledBy;
             const formattedProblem = state === "unavailable" && isRecord(item.problem)
                 ? formatProblemRecord(item.problem)
                 : null;
@@ -343,28 +346,32 @@ export function mountFamilyAndEnvSections(article, {
                 && scope !== "session"
                 && currentDefaultPersona.length > 0
                 && alias === currentDefaultPersona
-                && state !== "disabled"
+                && (state !== "disabled" || isOptIn)
                 && state !== "unavailable";
             const statusText = family === "personas"
                 ? (isSelectedSessionPersona
                     ? "selected"
                     : isDefaultPersona
                         ? "default"
-                        : state === "disabled" || state === "unavailable"
-                            ? state
-                            : "available")
-                : state;
+                        : isOptIn
+                            ? "opt-in"
+                            : state === "disabled" || state === "unavailable"
+                                ? state
+                                : "available")
+                : (isOptIn ? "opt-in" : state);
             const badgeTone = isSelectedSessionPersona || isDefaultPersona
                 ? "accent"
-                : family === "personas"
-                    ? (state === "unavailable" ? "danger" : "muted")
-                    : state === "active"
-                        ? "ok"
-                        : state === "authorization-required"
-                            ? "warn"
-                            : state === "unavailable"
-                                ? "danger"
-                                : "muted";
+                : isOptIn
+                    ? "muted"
+                    : family === "personas"
+                        ? (state === "unavailable" ? "danger" : "muted")
+                        : state === "active"
+                            ? "ok"
+                            : state === "authorization-required"
+                                ? "warn"
+                                : state === "unavailable"
+                                    ? "danger"
+                                    : "muted";
             const def = isRecord(item.definition) ? item.definition : null;
             const supportsOAuth = family === "mcp" && (
                 state === "authorization-required"
@@ -373,12 +380,13 @@ export function mountFamilyAndEnvSections(article, {
             const rowState = state === "disabled" ? "disabled"
                 : (state === "unavailable" || state === "authorization-required") ? "retryable"
                 : "active";
-            const disabledBy = state === "disabled" && typeof item.disabledBy === "string" ? item.disabledBy : "";
             const lockedByOuter = disabledBy === "host" || disabledBy === "service" || disabledBy === "workspace";
+            const supportsOptIn = (family === "personas" || family === "mcp" || family === "skills")
+                && (scope === "service" || scope === "workspace");
             const sessionUsable = family === "personas"
                 && scope === "session"
                 && hasSession
-                && state !== "disabled"
+                && (state !== "disabled" || isOptIn)
                 && !isSelectedSessionPersona;
             const editableRow = !lockedByOuter && scope !== "session" && origin === scope && (family === "personas" || family === "mcp" || family === "skills");
             const overridableRow = !lockedByOuter
@@ -396,8 +404,9 @@ export function mountFamilyAndEnvSections(article, {
             const schemaFull = extractFamilyOutputSchema(family, item);
             const metadataFull = extractFamilyMetadata(family, item);
             const canToggleState = !(family === "personas" && scope === "session");
-            const visibleStatus = lockedByOuter ? `${statusText} (${disabledBy})` : statusText;
-            const statusTitle = lockedByOuter
+            const hasDisabledProvenance = Boolean(disabledBy) && (lockedByOuter || disabledBy === "persona");
+            const visibleStatus = hasDisabledProvenance ? `${statusText} (${disabledBy})` : statusText;
+            const statusTitle = hasDisabledProvenance
                 ? visibleStatus
                 : problemDetail
                     ? `${statusText}: ${problemDetail}`
@@ -424,15 +433,17 @@ export function mountFamilyAndEnvSections(article, {
                 "family-manage-service": manageInService,
                 "family-manage-service-href": `/settings/${family}`,
                 "family-removable": !lockedByOuter && scope !== "session" && origin === scope,
+                "family-resettable": !lockedByOuter && scope === "session" && (family === "skills" || family === "mcp") && origin === "session",
                 "family-state": rowState,
                 "family-can-enable": !lockedByOuter && canToggleState && rowState === "disabled",
+                "family-can-opt-in": !lockedByOuter && supportsOptIn && !isOptIn,
                 "family-can-retry": canToggleState && rowState === "retryable",
-                "family-can-disable": canToggleState && rowState !== "disabled",
-                "family-auth": !lockedByOuter && supportsOAuth,
+                "family-can-disable": !lockedByOuter && canToggleState && (rowState !== "disabled" || (supportsOptIn && isOptIn)),
+                "family-auth": !lockedByOuter && scope !== "session" && supportsOAuth,
                 "family-session-usable": sessionUsable,
             });
-            if (family === "mcp" && scope !== "session") {
-                if (lockedByOuter) {
+            if (family === "mcp") {
+                if (scope === "session" || lockedByOuter) {
                     const secretsBox = $(rowEl, "[data-mcp-inline-secrets]");
                     if (secretsBox instanceof HTMLElement) secretsBox.hidden = true;
                 } else {
@@ -451,7 +462,7 @@ export function mountFamilyAndEnvSections(article, {
             "family-count": items.length,
             "family-empty": items.length === 0,
             "family-empty-message": emptyCopy,
-            ...(family === "personas" ? { "family-is-session": scope === "session" } : {}),
+            "family-is-session": scope === "session",
         });
         if (isBusy()) the(list, "ws-settings-busy", true);
     }
@@ -516,7 +527,11 @@ export function mountFamilyAndEnvSections(article, {
         const choices = [
             { value: "", label: "None (no default persona)" },
             ...rawItems
-                .filter((item) => typeof item.alias === "string" && item.alias && item.state !== "disabled" && item.state !== "unavailable")
+                .filter((item) => {
+                    if (typeof item.alias !== "string" || !item.alias || item.state === "unavailable") return false;
+                    if (item.state !== "disabled") return true;
+                    return item.posture === "opt-in" && typeof item.disabledBy !== "string";
+                })
                 .map((item) => {
                     const alias = String(item.alias);
                     const def = isRecord(item.definition) ? item.definition : null;
@@ -575,9 +590,13 @@ export function mountFamilyAndEnvSections(article, {
             disclosure.hidden = false;
             disclosure.open = true;
         }
+        const itemPosture = item.posture === "opt-in" ? "opt-in" : "active";
         if (family === "personas") {
             const form = $(article, "form[data-personas-save-form]");
             if (!(form instanceof HTMLFormElement)) return;
+            form.dataset.editingAlias = alias;
+            const postureSelect = $(form, 'select[name="posture"]');
+            if (postureSelect instanceof HTMLSelectElement) postureSelect.value = itemPosture;
             const aliasInput = $(form, 'input[name="alias"]');
             const titleInput = $(form, 'input[name="title"]');
             const modeSelect = $(form, 'select[name="personaMode"]');
@@ -622,6 +641,30 @@ export function mountFamilyAndEnvSections(article, {
                 : "";
             if (visibilitySelect instanceof HTMLSelectElement) visibilitySelect.value = visibility;
             if (scopesInput instanceof HTMLInputElement) scopesInput.value = formattedScopes;
+            const skillsInput = $(form, 'input[name="skills"]');
+            const mcpInput = $(form, 'input[name="mcp"]');
+            const rawSkills = Array.isArray(def.skills) ? def.skills
+                : Array.isArray(detail.skills) ? detail.skills : null;
+            const rawMcp = Array.isArray(def.mcp) ? def.mcp
+                : Array.isArray(detail.mcp) ? detail.mcp : null;
+            if (rawSkills !== null) {
+                form.dataset.editingHadSkills = "true";
+                if (skillsInput instanceof HTMLInputElement) {
+                    skillsInput.value = rawSkills.length === 0 ? "[]" : rawSkills.filter((s) => typeof s === "string").join(", ");
+                }
+            } else {
+                delete form.dataset.editingHadSkills;
+                if (skillsInput instanceof HTMLInputElement) skillsInput.value = "";
+            }
+            if (rawMcp !== null) {
+                form.dataset.editingHadMcp = "true";
+                if (mcpInput instanceof HTMLInputElement) {
+                    mcpInput.value = rawMcp.length === 0 ? "[]" : rawMcp.filter((s) => typeof s === "string").join(", ");
+                }
+            } else {
+                delete form.dataset.editingHadMcp;
+                if (mcpInput instanceof HTMLInputElement) mcpInput.value = "";
+            }
             const schemaInput = $(form, 'textarea[name="outputSchema"]');
             const schemaDisclosure = $(form, "details[data-persona-output-schema-disclosure]");
             const rawSchema = isRecord(def.outputSchema)
@@ -654,6 +697,8 @@ export function mountFamilyAndEnvSections(article, {
             if (!(form instanceof HTMLFormElement)) return;
             resetMcpSaveFormState(form, { clearInputs: true });
             form.dataset.editingAlias = alias;
+            const postureSelect = $(form, 'select[name="posture"]');
+            if (postureSelect instanceof HTMLSelectElement) postureSelect.value = itemPosture;
             const transport = def.type === "streamable-http" ? "streamable-http" : "stdio";
             const transportSelect = $(form, 'select[name="transport"]');
             if (transportSelect instanceof HTMLSelectElement) transportSelect.value = transport;
@@ -753,6 +798,8 @@ export function mountFamilyAndEnvSections(article, {
         if (family === "skills") {
             const form = $(article, "form[data-skills-save-form]");
             if (!(form instanceof HTMLFormElement)) return;
+            const postureSelect = $(form, 'select[name="posture"]');
+            if (postureSelect instanceof HTMLSelectElement) postureSelect.value = itemPosture;
             const aliasInput = $(form, 'input[name="alias"]');
             const sourceInput = $(form, 'input[name="source"]');
             const refInput = $(form, 'input[name="ref"]');
@@ -821,7 +868,10 @@ export function mountFamilyAndEnvSections(article, {
                 const mcpScope = scope === "service" ? "service" : "workspace";
                 const listScope = family === "personas" && scope === "session" ? "workspace" : scope;
                 const [res, sessionRes, personaConfigEntries] = await Promise.all([
-                    invoke(`${listScope}.${family}.list`, params, { signal: req.signal }),
+                    invoke(`${listScope}.${family}.list`, params, {
+                        requireSession: listScope === "session",
+                        signal: req.signal,
+                    }),
                     family === "personas" && scope === "session" && ctx.sessionName !== null
                         ? invoke("session/options", {}, { requireSession: true, signal: req.signal })
                         : Promise.resolve(null),
@@ -832,7 +882,7 @@ export function mountFamilyAndEnvSections(article, {
                             req.signal,
                         ).catch(() => null)
                         : Promise.resolve(null),
-                    family === "mcp" ? mcpController.loadSecretsMap(mcpScope, req.signal) : Promise.resolve(),
+                    family === "mcp" && scope !== "session" ? mcpController.loadSecretsMap(mcpScope, req.signal) : Promise.resolve(),
                 ]);
                 if (req.signal.aborted || ctx.signal.aborted) return;
                 const applied = bar ? bar.applyResult(res) : { clamped: false };
@@ -859,7 +909,12 @@ export function mountFamilyAndEnvSections(article, {
 
     on(article, "reset", "[data-personas-save-form]", (_event, form) => {
         if (!(form instanceof HTMLFormElement)) return;
+        delete form.dataset.editingAlias;
+        delete form.dataset.editingHadSkills;
+        delete form.dataset.editingHadMcp;
         form.dataset.personaMode = "inline";
+        const postureSelect = $(form, 'select[name="posture"]');
+        if (postureSelect instanceof HTMLSelectElement) postureSelect.value = "active";
         const visibilitySelect = $(form, 'select[name="visibility"]');
         if (visibilitySelect instanceof HTMLSelectElement) visibilitySelect.value = "";
         const schemaDisclosure = $(form, "details[data-persona-output-schema-disclosure]");
@@ -879,7 +934,7 @@ export function mountFamilyAndEnvSections(article, {
         const submitter = event instanceof SubmitEvent && event.submitter instanceof HTMLButtonElement ? event.submitter : null;
         const operation = submitter?.value ?? "";
         const alias = String(new FormData(form).get("alias") ?? "").trim();
-        if (!alias || !["enable", "disable", "remove", "oauth", "select", "edit", "override"].includes(operation)) return;
+        if (!alias || !["enable", "disable", "opt-in", "remove", "oauth", "select", "edit", "override"].includes(operation)) return;
         if ((operation === "edit" || operation === "override") && (family === "personas" || family === "mcp" || family === "skills")) {
             openFamilyEditForm(family, alias, scope, { allowInheritedOverride: operation === "override" });
             return;
@@ -898,10 +953,20 @@ export function mountFamilyAndEnvSections(article, {
                 const oauthScope = scope === "service" ? "service" : "workspace";
                 return await mcpController.beginOAuth(alias, oauthScope);
             }
-            await invoke(`${scope}.${family}.${operation}`, family === "members" ? { file: alias } : { alias });
+            if (operation === "opt-in") {
+                await invoke(`${scope}.${family}.disable`, { alias, posture: "opt-in" });
+                await loadFamilySection(family);
+                return `${alias}  opt-in`;
+            }
+            await invoke(
+                `${scope}.${family}.${operation}`,
+                family === "members" ? { file: alias } : { alias },
+                { requireSession: scope === "session" },
+            );
             await (family === "members" ? onRefreshSection("members") : loadFamilySection(family));
             const isRetry = submitter?.hasAttribute("data-family-retry") === true;
-            const verbLabel = operation === "remove" ? "removed" : isRetry ? "retried" : `${operation}d`;
+            const isReset = submitter?.hasAttribute("data-family-reset") === true;
+            const verbLabel = isReset ? "reset" : operation === "remove" ? "removed" : isRetry ? "retried" : `${operation}d`;
             return `${alias}  ${verbLabel}`;
         });
     });

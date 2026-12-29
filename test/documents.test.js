@@ -177,17 +177,29 @@ test("{§web-workspace-settings} {§web-workspace-files} {§web-workspace-creati
     assert.ok(sessSubnavMatch);
     assert.deepEqual(
         [...sessSubnavMatch[1].matchAll(/data-settings-section="([^"]+)"/gu)].map((m) => m[1]),
-        ["sessions", "models", "personas", "env"],
+        ["sessions", "models", "personas", "skills", "mcp", "env"],
     );
     assert.ok(sessHtml.includes('<div data-settings-subsystems></div>'), "Session mounts from the shared settings panel template");
     assert.doesNotMatch(sessHtml, /id="session-create"/u);
 
-    // Pure depth upward travel links on multi-scope Models & Personas
+    // Pure depth upward travel links on multi-scope Models, Personas, Skills, & MCP
     const modelsSessHtml = documents.settings("models", { workspace: "alpha", session: "session1" }).toString();
     assert.match(modelsSessHtml, /<nav aria-label="Configuration scope" data-service-scope-bar data-active-scope="session">/u);
     assert.match(modelsSessHtml, /<a href="\/settings\/models" data-scope-link="service" data-bind="href:scope-service-href"/u);
     assert.match(modelsSessHtml, /<a href="\/settings\/models\?workspace=alpha" data-scope-link="workspace" data-bind="href:scope-workspace-href"/u);
     assert.match(modelsSessHtml, /<a href="\/settings\/models\?workspace=alpha&amp;session=session1" data-scope-link="session" data-bind="href:scope-session-href" aria-current="true"/u);
+
+    const skillsSessHtml = documents.settings("skills", { workspace: "alpha", session: "session1" }).toString();
+    assert.match(skillsSessHtml, /<nav aria-label="Configuration scope" data-service-scope-bar data-active-scope="session">/u);
+    assert.match(skillsSessHtml, /<a href="\/settings\/skills" data-scope-link="service" data-bind="href:scope-service-href"/u);
+    assert.match(skillsSessHtml, /<a href="\/settings\/skills\?workspace=alpha" data-scope-link="workspace" data-bind="href:scope-workspace-href"/u);
+    assert.match(skillsSessHtml, /<a href="\/settings\/skills\?workspace=alpha&amp;session=session1" data-scope-link="session" data-bind="href:scope-session-href" aria-current="true"/u);
+
+    const mcpSessHtml = documents.settings("mcp", { workspace: "alpha", session: "session1" }).toString();
+    assert.match(mcpSessHtml, /<nav aria-label="Configuration scope" data-service-scope-bar data-active-scope="session">/u);
+    assert.match(mcpSessHtml, /<a href="\/settings\/mcp" data-scope-link="service" data-bind="href:scope-service-href"/u);
+    assert.match(mcpSessHtml, /<a href="\/settings\/mcp\?workspace=alpha" data-scope-link="workspace" data-bind="href:scope-workspace-href"/u);
+    assert.match(mcpSessHtml, /<a href="\/settings\/mcp\?workspace=alpha&amp;session=session1" data-scope-link="session" data-bind="href:scope-session-href" aria-current="true"/u);
 
     // Help sits in Service scope while retaining optional ?workspace=&session= for Chat return
     const helpHtml = documents.settings("help", { workspace: "alpha", session: "session1" }).toString();
