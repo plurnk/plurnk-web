@@ -1,5 +1,11 @@
 # @plurnk/plurnk-web
 
+## 14.5.0
+
+### Minor Changes
+
+- **v14 Client-Kit Parity, `client-kit-bridge` Erasure, & Reliability:** Erase legacy `client-kit-bridge` shims and adopt `@plurnk/plurnk-client-kit` v14 command parity (`#274`), drain in-flight POST responses before closing fixture SSE streams (`#274`), upgrade `marked` to `^18.4.5`, and retire hosted `.github/workflows/ci.yml` (`#275`).
+
 ## 14.4.0
 
 ### Minor Changes
