@@ -68,6 +68,26 @@ export function createAcpServerFixture(options = {}) {
         for (const wake of sseReadyWaiters) wake();
     };
 
+    const STREAM_CLOSE_SETTLE_MS = 60;
+
+    const waitForPostsSettled = () => {
+        if (inFlightPosts === 0) return Promise.resolve();
+        return new Promise((resolve) => {
+            const check = () => {
+                if (inFlightPosts === 0) {
+                    clearTimeout(fallbackTimer);
+                    sseReadyWaiters.delete(check);
+                    resolve(undefined);
+                }
+            };
+            const fallbackTimer = setTimeout(() => {
+                sseReadyWaiters.delete(check);
+                resolve(undefined);
+            }, 1_000);
+            sseReadyWaiters.add(check);
+        });
+    };
+
     let peerSeq = 0;
 
     const acpServer = new AcpServer({
@@ -188,9 +208,9 @@ export function createAcpServerFixture(options = {}) {
                     }
 
                     if (outcome.closeStream) {
-                        const closeDelayMs = 15;
+                        await waitForPostsSettled();
                         await new Promise((resolve) => {
-                            const timer = setTimeout(resolve, closeDelayMs);
+                            const timer = setTimeout(resolve, STREAM_CLOSE_SETTLE_MS);
                             void timer;
                         });
                         if (sseResponses.size === 0) {
@@ -320,10 +340,13 @@ export function createAcpServerFixture(options = {}) {
                 res.write(": heartbeat\n\n");
                 if (pendingCloseStream) {
                     pendingCloseStream = false;
-                    setImmediate(() => {
-                        sseResponses.delete(res);
-                        removeFromBucket();
-                        if (!res.writableEnded && !res.destroyed) res.end();
+                    void waitForPostsSettled().then(() => {
+                        const closeTimer = setTimeout(() => {
+                            sseResponses.delete(res);
+                            removeFromBucket();
+                            if (!res.writableEnded && !res.destroyed) res.end();
+                        }, STREAM_CLOSE_SETTLE_MS);
+                        void closeTimer;
                     });
                 } else {
                     setImmediate(notifySseReady);
