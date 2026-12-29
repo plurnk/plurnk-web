@@ -462,8 +462,8 @@ export function mountFamilyAndEnvSections(article, {
             "family-count": items.length,
             "family-empty": items.length === 0,
             "family-empty-message": emptyCopy,
-            "family-is-session": scope === "session",
         });
+        applyDaemonPolicy(daemonPolicy());
         if (isBusy()) the(list, "ws-settings-busy", true);
     }
 

@@ -384,7 +384,7 @@
 </template>
 <template id="settings-panel-mcp" data-otm-dynamic>
         <section data-settings-panel="mcp" aria-label="MCP servers" data-family-count="0" data-candidate-count="0" data-panel-scope="workspace">
-            <details data-family-disclosure="mcp" data-bind="hidden:family-is-session">
+            <details data-family-disclosure="mcp">
                 <summary data-i18n="ws-settings-add-mcp">+ Add server</summary>
                 <h4 data-disclosure-section-title data-i18n="ws-settings-discover-registry">Discover from registry</h4>
                 <form data-family-discover-form data-family="mcp">
@@ -501,7 +501,7 @@
 </template>
 <template id="settings-panel-skills" data-otm-dynamic>
         <section data-settings-panel="skills" aria-label="Skills" data-family-count="0" data-candidate-count="0" data-panel-scope="workspace">
-            <details data-family-disclosure="skills" data-bind="hidden:family-is-session">
+            <details data-family-disclosure="skills">
                 <summary data-i18n="ws-settings-add-skill">+ Add skill</summary>
                 <small data-policy-note="skills" hidden></small>
                 <h4 data-disclosure-section-title data-i18n="ws-settings-discover-skills">Discover from source</h4>
@@ -580,7 +580,7 @@
                     </div>
                 </fieldset>
             </form>
-            <details data-family-disclosure="personas" data-bind="hidden:family-is-session">
+            <details data-family-disclosure="personas">
                 <summary data-i18n="ws-settings-add-persona">+ Add persona</summary>
                 <small data-policy-note="personas" hidden></small>
                 <h4 data-disclosure-section-title data-i18n="ws-settings-discover-personas">Discover from files</h4>
