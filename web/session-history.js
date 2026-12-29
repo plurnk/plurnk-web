@@ -131,6 +131,8 @@ export default function sessionHistory(root, readBody, readPage, options = {}) {
     attachScroll();
 
     return {
+        /** @returns {readonly import("./session-agent.js").Message[]} */
+        messages() { return pages.view().messages; },
         /** @param {{ messages: readonly import("./session-agent.js").Message[], older: unknown }} event */
         snapshot(event) {
             pages.snapshot(event);

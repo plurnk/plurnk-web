@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { INTERACTIVE_COMMANDS_COMPAT } from "../web/client-kit-bridge.js";
+import { INTERACTIVE_COMMANDS } from "@plurnk/plurnk-client-kit";
 import { inputPage, onAcpSent } from "./session-input.js";
 import { httpFailure } from "./browser-diagnostics.js";
 
@@ -200,7 +200,7 @@ export default async function verifySessionCommands({ t, withDaemon }) {
             const names = await helpPanel.locator("[data-command-name]").evaluateAll((items) => items.map((item) => item.dataset.commandName));
             assert.deepEqual(
                 names,
-                INTERACTIVE_COMMANDS_COMPAT.filter((command) => command.clientOnly !== "term").map((command) => command.name),
+                INTERACTIVE_COMMANDS.filter((command) => command.clientOnly !== "term").map((command) => command.name),
             );
             await page.locator('header a[data-nav="chat"]').click();
             await page.waitForFunction(() => document.querySelector("#session-status")?.dataset.connection === "connected");
@@ -285,6 +285,24 @@ export default async function verifySessionCommands({ t, withDaemon }) {
             await page.waitForFunction(() => /** @type {HTMLTextAreaElement} */ (document.querySelector("#session-message"))?.value === "");
             assert.equal(model.requests.length, 3);
             assert.match(sent.at(-1).params.prompt[0].text, /^\$ printf 'Lifecycle fixture: shell-turn\.\\n' \(exit 0\)\n```\nLifecycle fixture: shell-turn\.\n```$/u);
+
+            // `/usage` opens #dialog-command-output with accounting report without waking inference
+            await send("/usage --days 7 --tz UTC");
+            await outputDialog.waitFor({ state: "visible" });
+            assert.match((await outputDialog.textContent()) ?? "", /Usage: daemon \(.*7d, UTC\)/u);
+            await outputDialog.locator("button[data-dialog-close]").click();
+            await outputDialog.waitFor({ state: "hidden" });
+
+            // `/title <title>` updates the bound session title via session/set_title without waking inference
+            const titleFeedback = await submit("/title Parity session title");
+            assert.equal(await titleFeedback.textContent(), "Session title: Parity session title.");
+
+            // `/copy` writes the last delivered assistant reply to the browser clipboard without waking inference
+            await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+            const copyFeedback = await submit("/copy");
+            assert.match((await copyFeedback.textContent()) ?? "", /^Copied last reply \(\d+ chars\)\.$/u);
+            assert.equal(await page.evaluate(() => navigator.clipboard.readText()), "Completed shell-turn.");
+            assert.equal(model.requests.length, 3);
             checkBrowser();
         }, { authenticated: true, env: reasoning }));
 

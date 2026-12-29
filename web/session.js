@@ -1,7 +1,7 @@
 import { $, on, the } from "on_the_money";
 import { parseDirectory } from "../src/directory-addresses.js";
 import accessHeaders from "./access-headers.js";
-import { extractEnabledMcpCatalog, formatShellTurnPromptCompat } from "./client-kit-bridge.js";
+import { extractEnabledMcpCatalog, formatShellTurnPrompt } from "@plurnk/plurnk-client-kit";
 import { acpUrl } from "./endpoints.js";
 import describeFailure, { formatProblemRecord } from "./failure.js";
 import managementAction from "./management-action.js";
@@ -97,7 +97,6 @@ export default function observeSession(element, { main: suppliedMain = $("#main"
     const presentState = sessionState(element, main);
     const effectiveTransport = transport ?? ($('#workspace-tabs[data-live="true"]') ? "ws" : "http");
     const agent = new SessionAgent({ url: acpUrl(), sessionId, transport: effectiveTransport });
-    void import("@plurnk/plurnk-client-kit").catch(() => {});
 
     /** @type {string | null | undefined} */
     let workspaceProjectRoot = undefined;
@@ -165,6 +164,11 @@ export default function observeSession(element, { main: suppliedMain = $("#main"
             sessionName: element.dataset.sessionName || "session1",
         }),
         getCursors: () => (isRecord(agent.state.cursors) ? agent.state.cursors : undefined),
+        getMessages: () => {
+            const viewed = transcript.messages();
+            if (viewed.length > 0) return viewed;
+            return Array.isArray(agent.state.messages) ? agent.state.messages : [];
+        },
         getMcpServers: () => extractEnabledMcpCatalog(Reflect.get(Object(agent.state.plurnk), "configOptions")).mcpServers,
         getPendingGates: () => agent.pendingGates,
         resolveGate: async (resolution) => {
@@ -236,7 +240,7 @@ export default function observeSession(element, { main: suppliedMain = $("#main"
                     slate.sync();
                     return null;
                 }
-                return formatShellTurnPromptCompat(shellCommand, /** @type {{ readonly status?: number, readonly exitCode?: number, readonly stdout?: string, readonly stderr?: string, readonly content?: string } | undefined} */ (first));
+                return formatShellTurnPrompt(shellCommand, /** @type {{ readonly status?: number, readonly exitCode?: number, readonly stdout?: string, readonly stderr?: string, readonly content?: string } | undefined} */ (first));
             } catch (error) {
                 if (!visitSignal.aborted) {
                     const { message, recovery } = await describeFailure(error);

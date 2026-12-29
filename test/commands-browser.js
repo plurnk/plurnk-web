@@ -162,8 +162,8 @@ export default async function verifyCommands(t) {
                     assert.equal(await page.evaluate(() => window.isLocalExec("await plurnk.note({ body: 'ok' })")), true);
                     assert.equal(await page.evaluate(() => window.isLocalExec(": ! git status")), false, "leading ': ' escapes local exec");
                     assert.deepEqual(
-                        await page.evaluate(() => window.extractOpenPaths("Inspect @src/index.ts and @README.md, ignore user@example.com, @alice, and @../secret.env.", "/workspace")),
-                        ["src/index.ts", "README.md"],
+                        await page.evaluate(() => window.extractOpenPaths("Inspect @src/index.ts, @Makefile, and @README.md, ignore user@example.com, @alice, and @../secret.env.", "/workspace")),
+                        ["src/index.ts", "Makefile", "README.md"],
                     );
                     assert.deepEqual(
                         await page.evaluate(() => window.extractOpenPaths("Inspect @src/index.ts", null)),
@@ -180,7 +180,7 @@ export default async function verifyCommands(t) {
                     );
                     assert.deepEqual(
                         await page.evaluate(() => window.prepareComposerPrompt("... follow up", { projectRoot: null })),
-                        { ok: true, prompt: "follow up", forceReview: false, openPaths: [] },
+                        { ok: true, prompt: "... follow up", forceReview: false, openPaths: [] },
                     );
                     // {§web-session-commands} Progressive multi-token autocomplete across command names and subsequent argument tokens.
                     const autocompleteSources = {

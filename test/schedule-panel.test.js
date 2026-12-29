@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-    PERSONAS_MUTATE_FLAG_NAMES,
-    parseFamilyCommandCompat,
-} from "../web/client-kit-bridge.js";
+    parseFamilyCommand,
+} from "@plurnk/plurnk-client-kit";
+import { PERSONAS_MUTATE_FLAG_NAMES } from "../web/session-command-suggestions.js";
 import { extractGuidedFields, parseRuleToTimingState, synthesizeScheduleRule } from "../web/schedule-panel.js";
 import {
     COLLECTION_PAGE_SIZE,
@@ -264,7 +264,7 @@ test("{§web-workspace-settings} {§web-session-commands} persona title and exte
     assert.equal(PERSONAS_MUTATE_FLAG_NAMES.includes("--title"), true);
     assert.equal(PERSONAS_MUTATE_FLAG_NAMES.includes("--metadata"), true);
 
-    const parsedAdd = parseFamilyCommandCompat("personas", [
+    const parsedAdd = parseFamilyCommand("personas", [
         "add",
         "gookie",
         "--title",
@@ -280,7 +280,7 @@ test("{§web-workspace-settings} {§web-session-commands} persona title and exte
     assert.equal(parsedAdd.params.title, "Gookie Hamster");
     assert.deepEqual(parsedAdd.params.metadata, { emoji: "🐹" });
 
-    const parsedReplaceClear = parseFamilyCommandCompat("personas", [
+    const parsedReplaceClear = parseFamilyCommand("personas", [
         "replace",
         "gookie",
         "--title",

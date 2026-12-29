@@ -1,18 +1,25 @@
 import { $, on, the } from "on_the_money";
-import { directoryPath, settingsPath } from "../src/directory-addresses.js";
 import {
-    extractDirectMcpExpressionCompat,
-    formatActorsResultCompat,
-    formatEntryFindResultCompat,
-    formatEntryReadResultCompat,
-    formatStage2ConfigResultCompat,
-    formatVersionReportCompat,
-    parseActorsCommandCompat,
-    parseFamilyCommandCompat,
-    parseFindCommandCompat,
-    parseReadCommandCompat,
-    parseStage2ConfigCommandCompat,
-} from "./client-kit-bridge.js";
+    coerceElicitationAnswer,
+    extractCopyTarget,
+    extractDirectMcpExpression,
+    formatActorsResult,
+    formatEntryFindResult,
+    formatEntryReadResult,
+    formatServiceUpdateReport,
+    formatStage2ConfigResult,
+    formatUsageStatusReport,
+    formatVersionReport,
+    parseActorsCommand,
+    parseCopyArgs,
+    parseFamilyCommand,
+    parseFindCommand,
+    parseReadCommand,
+    parseStage2ConfigCommand,
+    parseUsageArgs,
+} from "@plurnk/plurnk-client-kit";
+import { directoryPath, settingsPath } from "../src/directory-addresses.js";
+import { isReplyOp } from "./conversation-prepare.js";
 import describeFailure from "./failure.js";
 import { authLogoutMethod, authLogoutUrl, serviceVersion, webVersion } from "./endpoints.js";
 import { hasActiveOidcGrant, signOut } from "./oidc.js";
@@ -46,6 +53,41 @@ import { isRecord } from "./session-translator.js";
 /** @typedef {import("./session-models.js").Action} Action */
 /** @typedef {import("./session-agent.js").SessionGate} SessionGate */
 /** @typedef {import("./session-agent.js").GateResolution} GateResolution */
+/** @typedef {import("./session-translator.js").Message} Message */
+
+/**
+ * {§web-session-commands} Extract chronological delivered assistant reply Markdown bodies for `/copy [code [n]]`.
+ * @param {readonly Message[] | undefined} messages
+ * @returns {string[]}
+ */
+export function extractDeliveredReplies(messages) {
+    if (!Array.isArray(messages) || messages.length === 0) return [];
+    /** @type {string[]} */
+    const replies = [];
+    for (const msg of messages) {
+        if (!isRecord(msg)) continue;
+        const plurnkMeta = isRecord(msg._meta) && isRecord(msg._meta.plurnk) ? msg._meta.plurnk : null;
+        const op = plurnkMeta?.op;
+        const isDelivered = isReplyOp(op) || msg.role === "assistant";
+        if (!isDelivered) continue;
+        let text = "";
+        if (typeof msg.content === "string") {
+            text = msg.content;
+        } else if (Array.isArray(msg.content)) {
+            text = msg.content
+                .map((part) => (isRecord(part) && part.type === "text" && typeof part.text === "string" ? part.text : ""))
+                .filter((chunk) => chunk.length > 0)
+                .join("\n");
+        }
+        if (plurnkMeta && plurnkMeta.data !== undefined && text.trim().length === 0) {
+            text = `\`\`\`json\n${JSON.stringify(plurnkMeta.data, null, 2)}\n\`\`\``;
+        }
+        if (text.trim().length > 0) {
+            replies.push(text);
+        }
+    }
+    return replies;
+}
 
 export {
     SLASH_COMMAND_NAMES,
@@ -116,12 +158,14 @@ export function resolveRewindCursorId(rawArg, cursors) {
  *   toggleYolo: () => Promise<boolean>,
  *   stop: () => Promise<string>,
  *   getContext?: () => { workspaceName: string, sessionName: string },
+ *   getMessages?: () => readonly Message[],
  *   getMcpServers?: () => readonly string[],
  *   getCursors?: () => Record<string, unknown> | undefined,
  *   getPendingGates?: () => readonly SessionGate[],
  *   resolveGate?: (resolution: GateResolution) => Promise<void> | void,
  *   navigate?: (path: string) => void,
  *   hasSession?: (name: string) => boolean,
+ *   writeClipboard?: (text: string) => Promise<void>,
  * }} actions
  */
 export default function sessionCommands(main, actions) {
@@ -226,7 +270,7 @@ export default function sessionCommands(main, actions) {
                         return `plurnk.sh(${JSON.stringify({ command: shellCmd })})`;
                     })()
                     : (() => {
-                        const extracted = extractDirectMcpExpressionCompat(text, execOpts);
+                        const extracted = extractDirectMcpExpression(text, execOpts);
                         if (extracted?.kind === "statement-empty") {
                             throw new Error("Usage: ```mcp\n<statement>\n```.");
                         }
@@ -253,7 +297,7 @@ export default function sessionCommands(main, actions) {
             }
             if (name === "version") {
                 showStatus(
-                    formatVersionReportCompat({
+                    formatVersionReport({
                         clientName: "@plurnk/plurnk-web",
                         clientVersion: webVersion(),
                         daemonVersion: serviceVersion(),
@@ -314,7 +358,7 @@ export default function sessionCommands(main, actions) {
                     );
                     return true;
                 }
-                const parsed = parseFamilyCommandCompat(name, args);
+                const parsed = parseFamilyCommand(name, args);
                 if (parsed.sub === "list") {
                     const scopePrefix = parsed.scopePrefix === "service" || parsed.scopePrefix === "session"
                         ? parsed.scopePrefix
@@ -348,14 +392,14 @@ export default function sessionCommands(main, actions) {
                 return true;
             }
             if (name === "actors") {
-                const parsed = parseActorsCommandCompat(args);
+                const parsed = parseActorsCommand(args);
                 if (parsed.sub === "list" && parsed.params.includeInactive !== true) {
                     navigateToSettings("actors", undefined, "workspace");
                     return true;
                 }
                 const res = await call(parsed.actionName, parsed.params);
                 signal.throwIfAborted();
-                const formatted = formatActorsResultCompat(parsed.sub, parsed.params, res);
+                const formatted = formatActorsResult(parsed.sub, parsed.params, res);
                 if (parsed.sub === "list" || formatted.includes("\n")) {
                     showOutputModal(text.trim(), formatted);
                 } else {
@@ -364,14 +408,14 @@ export default function sessionCommands(main, actions) {
                 return true;
             }
             if (name === "config") {
-                const parsed = parseStage2ConfigCommandCompat(args, { defaultScope: "workspace" });
+                const parsed = parseStage2ConfigCommand(args, { defaultScope: "workspace" });
                 if (parsed.sub === "list" && parsed.exactKey === undefined && !parsed.query && !parsed.includeDefaults) {
                     navigateToSettings("env", undefined, parsed.scope);
                     return true;
                 }
                 const res = await call(parsed.actionName, parsed.params);
                 signal.throwIfAborted();
-                const formatted = formatStage2ConfigResultCompat(parsed, res);
+                const formatted = formatStage2ConfigResult(parsed, res);
                 if (parsed.sub === "set" || parsed.sub === "unset") {
                     showStatus(formatted);
                 } else {
@@ -380,18 +424,18 @@ export default function sessionCommands(main, actions) {
                 return true;
             }
             if (name === "read") {
-                const parsed = parseReadCommandCompat(args);
+                const parsed = parseReadCommand(args);
                 const res = await call(parsed.actionName, parsed.params);
                 signal.throwIfAborted();
-                const formatted = formatEntryReadResultCompat(res, parsed.channel);
+                const formatted = formatEntryReadResult(res, parsed.channel);
                 showOutputModal(text.trim(), formatted || "(empty)");
                 return true;
             }
             if (name === "find") {
-                const parsed = parseFindCommandCompat(args);
+                const parsed = parseFindCommand(args);
                 const res = await call(parsed.actionName, parsed.params);
                 signal.throwIfAborted();
-                const formatted = formatEntryFindResultCompat(res);
+                const formatted = formatEntryFindResult(res);
                 if (formatted === "find: none") {
                     showStatus(formatted);
                 } else {
@@ -445,13 +489,48 @@ export default function sessionCommands(main, actions) {
                 return true;
             }
             if (name === "update") {
-                const [{ formatServiceUpdateReport }, res] = await Promise.all([
-                    import("@plurnk/plurnk-client-kit"),
-                    call("service.update", {}),
-                ]);
+                const res = await call("service.update", {});
                 signal.throwIfAborted();
                 const report = formatServiceUpdateReport(isRecord(res) ? res : {});
                 showOutputModal("/update", report);
+                return true;
+            }
+            if (name === "usage") {
+                const parsed = parseUsageArgs(args);
+                const res = await call("service.usage.status", { ...parsed });
+                signal.throwIfAborted();
+                showOutputModal(text.trim(), formatUsageStatusReport(res));
+                return true;
+            }
+            if (name === "copy") {
+                const parsed = parseCopyArgs(args);
+                const replies = extractDeliveredReplies(actions.getMessages?.());
+                const extracted = extractCopyTarget(replies, parsed);
+                if (extracted === null) {
+                    throw new Error(
+                        parsed.mode === "code"
+                            ? (parsed.index > 1
+                                ? `No fenced code block #${parsed.index} found in delivered replies.`
+                                : "No fenced code block found in delivered replies.")
+                            : "No delivered assistant reply to copy.",
+                    );
+                }
+                const writeClipboard = actions.writeClipboard
+                    ?? (typeof navigator?.clipboard?.writeText === "function"
+                        ? (/** @type {string} */ value) => navigator.clipboard.writeText(value)
+                        : null);
+                if (writeClipboard === null) {
+                    throw new Error("Clipboard access is unavailable in this browser context.");
+                }
+                await writeClipboard(extracted.text);
+                signal.throwIfAborted();
+                if (extracted.kind === "code") {
+                    const lineCount = extracted.text.split("\n").length;
+                    const langPrefix = extracted.language ? `${extracted.language} ` : "";
+                    showStatus(`Copied ${langPrefix}code block (${lineCount} ${lineCount === 1 ? "line" : "lines"}).`);
+                } else {
+                    showStatus(`Copied last reply (${extracted.text.length} chars).`);
+                }
                 return true;
             }
             if (name === "share") {
@@ -547,6 +626,15 @@ export default function sessionCommands(main, actions) {
                 const targetPath = directoryPath({ kind: "session", workspace: workspaceName, session: args[0] });
                 showStatus(`Session: ${args[0]}.`);
                 if (targetPath) actions.navigate?.(targetPath);
+                return true;
+            }
+            if (name === "title") {
+                if (!rest) {
+                    navigateToSettings("sessions", undefined, "session");
+                    return true;
+                }
+                await call("session/set_title", { title: rest });
+                showStatus(`Session title: ${rest}.`);
                 return true;
             }
             if (name === "fork") {
@@ -708,16 +796,7 @@ export default function sessionCommands(main, actions) {
                         ? /^\/\S+\s+\S+(?:\r?\n|[ \t])([\s\S]*)$/u.exec(text.trim())
                         : /^\/\S+(?:\r?\n|[ \t])([\s\S]*)$/u.exec(text.trim());
                     const rawPayload = (payloadMatch?.[1] ?? "").trim();
-                    /** @type {Record<string, unknown>} */
-                    let content = {};
-                    if (rawPayload) {
-                        try {
-                            const parsedJson = /** @type {unknown} */ (JSON.parse(rawPayload));
-                            content = isRecord(parsedJson) ? parsedJson : { answer: parsedJson };
-                        } catch {
-                            content = { answer: rawPayload };
-                        }
-                    }
+                    const content = coerceElicitationAnswer(rawPayload, gate.requestedSchema);
                     await actions.resolveGate({
                         id: gate.id,
                         method: "elicitation/create",
