@@ -23,11 +23,20 @@ const DEFAULT_WEB_VERSION = "14.5.0";
  * @typedef {{
  *   readonly workspaceTransports: readonly ("stdio" | "streamable-http")[],
  *   readonly publicOnly: boolean,
+ *   readonly httpsOnly?: boolean,
+ *   readonly hosts?: readonly string[],
  * }} McpDaemonPolicy
  * @typedef {{
  *   readonly workspaceSources: readonly ("mcp" | "git" | "local")[],
  *   readonly publicOnly: boolean,
+ *   readonly httpsOnly?: boolean,
+ *   readonly hosts?: readonly string[],
  * }} SkillsDaemonPolicy
+ * @typedef {{
+ *   readonly publicOnly: boolean,
+ *   readonly httpsOnly: boolean,
+ *   readonly hosts?: readonly string[],
+ * }} ProvidersDaemonPolicy
  * @typedef {{
  *   readonly id: string,
  *   readonly path: string,
@@ -39,6 +48,7 @@ const DEFAULT_WEB_VERSION = "14.5.0";
  *   readonly capabilities?: DaemonPolicyCapabilities,
  *   readonly families?: readonly string[],
  *   readonly familyScopes?: Readonly<Record<string, readonly FunctionalityScope[]>>,
+ *   readonly providers?: ProvidersDaemonPolicy,
  *   readonly mcp?: McpDaemonPolicy,
  *   readonly skills?: SkillsDaemonPolicy,
  * }} DaemonPolicy
@@ -69,6 +79,18 @@ const SURFACE_TEXT_CONTROL_RE = /\p{Cc}/u;
 const isRecord = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
 
 /**
+ * @param {unknown} rawHosts
+ * @returns {readonly string[] | undefined}
+ */
+function parsePolicyHosts(rawHosts) {
+    if (!Array.isArray(rawHosts)) return undefined;
+    const hosts = rawHosts
+        .filter(/** @returns {item is string} */ (item) => typeof item === "string" && item.trim().length > 0)
+        .map((item) => item.trim());
+    return Object.freeze([...new Set(hosts)]);
+}
+
+/**
  * {§web-workspace-settings} {§web-workspace-creation} Normalize `_meta.plurnk.policy` advertised by `/acp` `initialize`.
  * @param {unknown} raw
  * @returns {DaemonPolicy | null}
@@ -80,6 +102,7 @@ export function parseDaemonPolicy(raw) {
      *   capabilities?: DaemonPolicyCapabilities,
      *   families?: readonly string[],
      *   familyScopes?: Readonly<Record<string, readonly FunctionalityScope[]>>,
+     *   providers?: ProvidersDaemonPolicy,
      *   mcp?: McpDaemonPolicy,
      *   skills?: SkillsDaemonPolicy,
      * }} */
@@ -134,14 +157,32 @@ export function parseDaemonPolicy(raw) {
         }
         if (Object.keys(parsedScopes).length > 0) next.familyScopes = Object.freeze(parsedScopes);
     }
+    if (
+        isRecord(raw.providers)
+        && (
+            typeof raw.providers.publicOnly === "boolean"
+            || typeof raw.providers.httpsOnly === "boolean"
+            || Array.isArray(raw.providers.hosts)
+        )
+    ) {
+        const hosts = parsePolicyHosts(raw.providers.hosts);
+        next.providers = Object.freeze({
+            publicOnly: raw.providers.publicOnly === true,
+            httpsOnly: raw.providers.httpsOnly === true,
+            ...(hosts !== undefined ? { hosts } : {}),
+        });
+    }
     if (isRecord(raw.mcp) && Array.isArray(raw.mcp.workspaceTransports)) {
         const workspaceTransports = raw.mcp.workspaceTransports.filter(
             /** @returns {value is "stdio" | "streamable-http"} */
             (value) => value === "stdio" || value === "streamable-http",
         );
+        const hosts = parsePolicyHosts(raw.mcp.hosts);
         next.mcp = Object.freeze({
             workspaceTransports: Object.freeze([...new Set(workspaceTransports)]),
             publicOnly: raw.mcp.publicOnly === true,
+            ...(typeof raw.mcp.httpsOnly === "boolean" ? { httpsOnly: raw.mcp.httpsOnly } : {}),
+            ...(hosts !== undefined ? { hosts } : {}),
         });
     }
     if (isRecord(raw.skills) && Array.isArray(raw.skills.workspaceSources)) {
@@ -149,9 +190,12 @@ export function parseDaemonPolicy(raw) {
             /** @returns {value is "mcp" | "git" | "local"} */
             (value) => value === "mcp" || value === "git" || value === "local",
         );
+        const hosts = parsePolicyHosts(raw.skills.hosts);
         next.skills = Object.freeze({
             workspaceSources: Object.freeze([...new Set(workspaceSources)]),
             publicOnly: raw.skills.publicOnly === true,
+            ...(typeof raw.skills.httpsOnly === "boolean" ? { httpsOnly: raw.skills.httpsOnly } : {}),
+            ...(hosts !== undefined ? { hosts } : {}),
         });
     }
     return Object.keys(next).length > 0 ? Object.freeze(next) : null;

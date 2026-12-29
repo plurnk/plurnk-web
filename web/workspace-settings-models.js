@@ -587,6 +587,9 @@ export function mountModelsSection(article, {
     });
 
     return {
+        applyDaemonPolicy: (/** @type {import("./endpoints.js").DaemonPolicy | null} */ policy) => {
+            providersPanel.applyDaemonPolicy(policy);
+        },
         loadModelsCatalog,
         dispose() {
             clearCatalogDebounce();

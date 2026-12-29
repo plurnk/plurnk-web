@@ -11,6 +11,15 @@ export const DEFAULT_BEARER_PLACEHOLDER = "Paste token or ${ENV_VAR}";
 export const DEFAULT_APIKEY_PLACEHOLDER = "Paste API key or ${ENV_VAR}";
 
 /**
+ * Parse optional activation posture (`"opt-in"` -> `"opt-in"`; default/`"active"`/`""` -> `undefined` so `"active"` calls omit `posture`).
+ * @param {unknown} raw
+ * @returns {"opt-in" | undefined}
+ */
+export function parseActivationPosture(raw) {
+    return String(raw ?? "").trim() === "opt-in" ? "opt-in" : undefined;
+}
+
+/**
  * Parse repeatable `(secretName, secretValue)` rows from a form.
  * @param {HTMLFormElement} form
  * @returns {{ readonly secretNames: readonly string[], readonly secrets: Readonly<Record<string, string>> }}
@@ -138,6 +147,8 @@ export function resetMcpSaveFormState(form, { clearInputs = true } = {}) {
     const authSelect = $(form, 'select[name="authMode"]');
     if (authSelect instanceof HTMLSelectElement) authSelect.value = "none";
     form.dataset.mcpAuth = "none";
+    const postureSelect = $(form, 'select[name="posture"]');
+    if (postureSelect instanceof HTMLSelectElement) postureSelect.value = "active";
     const transportSelect = $(form, 'select[name="transport"]');
     if (transportSelect instanceof HTMLSelectElement) {
         form.dataset.mcpTransport = transportSelect.value || "stdio";
@@ -170,6 +181,7 @@ export const MCP_SAVE_SPEC = /** @type {const} */ ({
         const data = new FormData(form);
         const transport = String(data.get("transport") ?? "stdio");
         const alias = String(data.get("alias") ?? "").trim();
+        const posture = parseActivationPosture(data.get("posture"));
         if (!alias) throw new Error("Enter a server alias.");
         const isEditingSameAlias = form.dataset.editingAlias === alias;
         const { secretNames, secrets: rowSecrets } = parseMcpSecretRows(form);
@@ -244,6 +256,7 @@ export const MCP_SAVE_SPEC = /** @type {const} */ ({
                             ? { authorization: { type: "oauth" } }
                             : {}),
                     ...(hasSecrets ? { secrets: hasSecrets } : {}),
+                    ...(posture !== undefined ? { posture } : {}),
                 },
             };
         }
@@ -262,6 +275,7 @@ export const MCP_SAVE_SPEC = /** @type {const} */ ({
                 ...(args.length > 0 ? { args } : {}),
                 ...(cwd ? { cwd } : {}),
                 ...(hasSecrets ? { secrets: hasSecrets } : {}),
+                ...(posture !== undefined ? { posture } : {}),
             },
         };
     },

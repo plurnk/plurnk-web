@@ -99,10 +99,11 @@ export function canAuthorizeSettingsPage(section, {
         if (scope === "service") {
             return canAccessServiceSettings(policy);
         }
-        if (section === "personas" && scope === "session" && sessionName !== null) {
-            return workspace ? resolveWorkspaceSessionAccess(workspace, policy) : hasAnySearchPolicy(policy);
-        }
-        if (section === "env" && scope === "session" && sessionName !== null) {
+        if (
+            (section === "personas" || section === "skills" || section === "mcp" || section === "env")
+            && scope === "session"
+            && sessionName !== null
+        ) {
             return workspace ? resolveWorkspaceSessionAccess(workspace, policy) : hasAnySearchPolicy(policy);
         }
         return workspace ? resolveWorkspaceAcp(workspace, policy) : hasGlobalAcp(policy);
@@ -186,8 +187,8 @@ export function topicAffectsActiveSection(activeSection, familyOrTopic) {
         || (familyOrTopic === "workspaces" && activeSection === "service")
         || (familyOrTopic === "storage" && activeSection === "service")
         || (familyOrTopic === "sessions" && (activeSection === "workspaces" || activeSection === "sessions"))
-        || (familyOrTopic === "policy" && (activeSection === "env" || activeSection === "models" || activeSection === "personas" || activeSection === "sessions" || activeSection === "actors"))
-        || (familyOrTopic === "personas" && (activeSection === "personas" || activeSection === "schedule"))
+        || (familyOrTopic === "policy" && (activeSection === "env" || activeSection === "models" || activeSection === "personas" || activeSection === "skills" || activeSection === "mcp" || activeSection === "sessions" || activeSection === "actors"))
+        || (familyOrTopic === "personas" && (activeSection === "personas" || activeSection === "schedule" || activeSection === "skills" || activeSection === "mcp"))
         || (familyOrTopic === "mcp" && activeSection === "schedule")
     );
 }

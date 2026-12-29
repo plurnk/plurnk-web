@@ -207,7 +207,7 @@ test("{§web-workspace-settings} {§web-session-commands} Models catalog, aliase
                         await page.waitForLoadState("load");
                         assert.deepEqual(
                             await settingsArticle.locator("[data-service-subnav] a[data-settings-section]").evaluateAll((els) => els.map((el) => el.getAttribute("data-settings-section"))),
-                            ["sessions", "models", "personas", "env"],
+                            ["sessions", "models", "personas", "skills", "mcp", "env"],
                         );
                         await page.waitForFunction(() => document.querySelector("#workspace-settings [data-text='ws-settings-message']")?.textContent === "Session options temporarily unavailable.");
                         assert.equal(await settingsArticle.locator("[data-settings-feedback]").getAttribute("data-feedback-level"), "error");

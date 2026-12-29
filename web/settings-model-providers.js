@@ -7,7 +7,9 @@ import {
     unsetServiceConfig,
     unsetWorkspaceConfig,
 } from "./config-actions.js";
+import { daemonPolicy } from "./endpoints.js";
 import { isImeComposing } from "./ime.js";
+import { formatHttpEgressPolicyNote } from "./workspace-settings-families-policy.js";
 
 /** @typedef {import("./config-actions.js").ModelProviderSummary} ModelProviderSummary */
 /** @typedef {import("./config-actions.js").ProviderCredentialKey} ProviderCredentialKey */
@@ -128,10 +130,24 @@ export function mountModelProvidersPanel(article, {
     }
 
     /**
+     * Reflect `policy.providers` (`publicOnly`, `httpsOnly`, `hosts`) onto custom provider endpoint controls across `service` and `workspace` scopes.
+     * @param {import("./endpoints.js").DaemonPolicy | null} [policy]
+     */
+    function applyDaemonPolicy(policy = daemonPolicy()) {
+        const providersNote = $(article, '[data-policy-note="providers"]');
+        const noteText = getScope() === "session" ? "" : formatHttpEgressPolicyNote(policy?.providers, "provider endpoints");
+        if (providersNote instanceof HTMLElement) {
+            providersNote.hidden = noteText.length === 0;
+            providersNote.textContent = noteText;
+        }
+    }
+
+    /**
      * @param {readonly ModelProviderSummary[] | null} providers
      * @param {boolean} [focusEdited]
      */
     function renderProvidersList(providers, focusEdited = false) {
+        applyDaemonPolicy();
         const activeScope = activeDefinitionScope();
         if (activeScope !== lastRenderedScope) {
             lastRenderedScope = activeScope;
@@ -376,6 +392,10 @@ export function mountModelProvidersPanel(article, {
                 setFeedback(false, "Enter an HTTP or HTTPS Base URL (e.g. https://llm.example.com/v1).", "", "error");
                 return;
             }
+            if (daemonPolicy()?.providers?.httpsOnly === true && parsedUrl.protocol !== "https:") {
+                setFeedback(false, "Enter an HTTPS Base URL (plain HTTP is refused by daemon policy).", "", "error");
+                return;
+            }
             const prefix = providerId.replaceAll(/[^a-zA-Z0-9]/gu, "_").toUpperCase();
             const resolvedKeyEnv = rawApiKeyEnv || (apiKey ? `${prefix}_API_KEY` : "");
             if (resolvedKeyEnv && (!ENV_KEY_NAME_RE.test(resolvedKeyEnv) || resolvedKeyEnv.startsWith("PLURNK_SERVICE_"))) {
@@ -419,7 +439,10 @@ export function mountModelProvidersPanel(article, {
         }),
     ];
 
+    applyDaemonPolicy();
+
     return {
+        applyDaemonPolicy,
         renderProvidersList,
         dispose() {
             for (const off of offs) off();

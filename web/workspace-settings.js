@@ -440,6 +440,7 @@ export async function createWorkspaceSettingsController(article, getContext, {
             }
         }
         familiesEnvController?.applyDaemonPolicy(policy);
+        modelsController?.applyDaemonPolicy(policy);
         actorsController?.syncPolicy();
         if (activeSection === "members") syncMembersPanelChrome();
         const activePanel = $(article, `[data-settings-panel="${activeSection}"]`);
