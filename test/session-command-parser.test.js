@@ -1,7 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { unwrapAcpFailure } from "../web/acp-http.js";
-import { formatShellTurnPromptCompat } from "../web/client-kit-bridge.js";
+import {
+    coerceElicitationAnswer,
+    extractCopyTarget,
+    formatShellTurnPrompt,
+    formatUsageStatusReport,
+    parseCopyArgs,
+    parseUsageArgs,
+} from "@plurnk/plurnk-client-kit";
 import describeFailure from "../web/failure.js";
 import problemFromResponse from "../web/problem-response.js";
 import {
@@ -16,7 +23,11 @@ import {
     resolvePromptCommand,
     selectGate,
 } from "../web/session-command-parser.js";
-import { resolveRewindCursorId } from "../web/session-commands.js";
+import {
+    computeCommandSuggestions,
+    extractDeliveredReplies,
+    resolveRewindCursorId,
+} from "../web/session-commands.js";
 
 test("{§web-session-input} isLocalExec distinguishes local shell, plurnk/workspace MCP expressions, and mcp fences from prose and escaped prompts", () => {
     assert.equal(isLocalExec("!git status"), true);
@@ -43,8 +54,8 @@ test("{§web-session-input} isLocalExec distinguishes local shell, plurnk/worksp
 
 test("{§web-session-input} extractOpenPaths collects safe relative @path tokens and respects folderless workspaces", () => {
     assert.deepEqual(
-        extractOpenPaths("Inspect @src/module.js, @README.md, and (@docs/guide.md)! Duplicate: @README.md.", "/repo"),
-        ["src/module.js", "README.md", "docs/guide.md"],
+        extractOpenPaths("Inspect @src/module.js, @README.md, @Makefile, @Dockerfile, @.gitignore, and (@docs/guide.md)! Duplicate: @README.md.", "/repo"),
+        ["src/module.js", "README.md", "Makefile", "Dockerfile", ".gitignore", "docs/guide.md"],
     );
     assert.deepEqual(
         extractOpenPaths("Ignore user@example.com @/etc/passwd @../secret.txt @./local.js @workspace:///foo.md @alice", "/repo"),
@@ -117,10 +128,13 @@ test("{§web-session-input} prepareComposerPrompt handles literal escape, /learn
         { ok: true, prompt: "Audit @web/oidc.js", forceReview: true, openPaths: ["web/oidc.js"] },
     );
 
-    assert.deepEqual(prepareComposerPrompt("...   "), { ok: false, error: "Usage: ... <message>" });
     assert.deepEqual(
-        prepareComposerPrompt("... Check @SPEC.md next", { projectRoot: "/repo" }),
-        { ok: true, prompt: "Check @SPEC.md next", forceReview: false, openPaths: ["SPEC.md"] },
+        prepareComposerPrompt("...   ", { projectRoot: "/repo" }),
+        { ok: true, prompt: "...   ", forceReview: false, openPaths: [] },
+    );
+    assert.deepEqual(
+        prepareComposerPrompt("... Check @SPEC.md and @Makefile next", { projectRoot: "/repo" }),
+        { ok: true, prompt: "... Check @SPEC.md and @Makefile next", forceReview: false, openPaths: ["SPEC.md", "Makefile"] },
     );
 
     assert.deepEqual(prepareComposerPrompt("!!"), { ok: false, error: "Usage: !! <command>" });
@@ -134,7 +148,7 @@ test("{§web-session-input} prepareComposerPrompt handles literal escape, /learn
         { ok: true, prompt: "!! echo literal", forceReview: false, openPaths: [] },
     );
     assert.equal(
-        formatShellTurnPromptCompat("pytest -q", { status: 200, exitCode: 1, stdout: "1 failed\n", stderr: "" }),
+        formatShellTurnPrompt("pytest -q", { status: 200, exitCode: 1, stdout: "1 failed\n", stderr: "" }),
         "$ pytest -q (exit 1)\n```\n1 failed\n```",
     );
 
@@ -241,6 +255,99 @@ test("{§web-session-commands} isCommand and parseCommand enforce arity, shell-s
     assert.throws(() => parseCommand("/loop abc"), /Invalid arguments for \/loop/u);
     assert.throws(() => parseCommand('/schedule add "unterminated'), /Unclosed double quote/u);
     assert.throws(() => parseCommand("/schedule add 'unterminated"), /Unclosed single quote/u);
+
+    // /copy, /usage, and /title parsing + autocomplete parity
+    assert.deepEqual(parseCommand("/copy"), { name: "copy", rest: "", args: [] });
+    assert.deepEqual(parseCommand("/copy code 2"), { name: "copy", rest: "code 2", args: ["code", "2"] });
+    assert.deepEqual(parseCopyArgs([]), { mode: "reply", index: 1 });
+    assert.deepEqual(parseCopyArgs(["code"]), { mode: "code", index: 1 });
+    assert.deepEqual(parseCopyArgs(["code", "2"]), { mode: "code", index: 2 });
+    assert.throws(() => parseCopyArgs(["other"]), /Usage: \/copy/u);
+
+    assert.deepEqual(parseCommand('/usage --days 7 --tz UTC --workspace "My Project"'), {
+        name: "usage",
+        rest: '--days 7 --tz UTC --workspace "My Project"',
+        args: ["--days", "7", "--tz", "UTC", "--workspace", "My Project"],
+    });
+    assert.deepEqual(parseUsageArgs(["--days", "7", "--tz", "UTC", "--workspace", "My Project"]), {
+        days: 7,
+        timeZone: "UTC",
+        workspace: "My Project",
+    });
+    assert.match(
+        formatUsageStatusReport({
+            from: "2026-12-22",
+            through: "2026-12-28",
+            windowDays: 7,
+            timeZone: "UTC",
+            window: { requests: 2, prompts: 1, sessions: 1, activeDays: 1, usage: { totalTokens: 150, inputTokens: 100, outputTokens: 50 }, costUsd: "0.0125" },
+            lifetime: { requests: 2, prompts: 1, sessions: 1, activeDays: 1, usage: { totalTokens: 150, inputTokens: 100, outputTokens: 50 }, costUsd: "0.0125" },
+            models: [],
+            days: [],
+        }),
+        /Usage: daemon \(2026-12-22\.\.2026-12-28, 7d, UTC\)/u,
+    );
+
+    assert.deepEqual(parseCommand("/title Fix OAuth PKCE flow"), {
+        name: "title",
+        rest: "Fix OAuth PKCE flow",
+        args: ["Fix", "OAuth", "PKCE", "flow"],
+    });
+
+    assert.deepEqual(computeCommandSuggestions("/copy ").items, ["code"]);
+    assert.deepEqual(computeCommandSuggestions("/usage ").items, ["--days", "--tz", "--workspace"]);
+    assert.deepEqual(computeCommandSuggestions("/usage --workspace ", { workspaces: ["alpha", "beta"] }).items, ["alpha", "beta"]);
+    assert.equal(computeCommandSuggestions("/models ").items.includes("--sort"), true);
+    assert.deepEqual(computeCommandSuggestions("/models --sort ").items, ["selector", "cost-asc", "cost-desc", "context-desc"]);
+
+    const delivered = extractDeliveredReplies([
+        /** @type {any} */ ({ id: "u1", role: "user", content: "Write two snippets" }),
+        /** @type {any} */ ({ id: "n1", role: "tool", toolCallId: "c1", content: "working note", _meta: { plurnk: { op: "note" } } }),
+        /** @type {any} */ ({ id: "a1", role: "assistant", content: "First:\n```js\nconst a = 1;\n```\nSecond:\n```py\nx = 2\n```" }),
+        /** @type {any} */ ({ id: "d1", role: "tool", toolCallId: "c2", content: "", _meta: { plurnk: { op: "done", data: { ok: true } } } }),
+    ]);
+    assert.equal(delivered.length, 2);
+    assert.deepEqual(extractCopyTarget(delivered, { mode: "code", index: 1 }), {
+        kind: "code",
+        language: "json",
+        text: '{\n  "ok": true\n}',
+    });
+    assert.deepEqual(extractCopyTarget(delivered, { mode: "code", index: 2 }), {
+        kind: "code",
+        language: "py",
+        text: "x = 2",
+    });
+    assert.deepEqual(extractCopyTarget(delivered, { mode: "code", index: 3 }), {
+        kind: "code",
+        language: "js",
+        text: "const a = 1;",
+    });
+
+    // Schema-keyed /answer coercion
+    assert.deepEqual(
+        coerceElicitationAnswer("PostgreSQL", {
+            type: "object",
+            properties: { database: { type: "string" } },
+            required: ["database"],
+        }),
+        { database: "PostgreSQL" },
+    );
+    assert.deepEqual(
+        coerceElicitationAnswer("yes", {
+            type: "object",
+            properties: { approved: { type: "boolean" } },
+            required: ["approved"],
+        }),
+        { approved: true },
+    );
+    assert.deepEqual(
+        coerceElicitationAnswer('{"database":"SQLite"}', {
+            type: "object",
+            properties: { database: { type: "string" } },
+            required: ["database"],
+        }),
+        { database: "SQLite" },
+    );
 });
 
 test("{§web-session-commands} formatExecResults, formatFamilyResult, and selectGate project deterministic diagnostics", () => {

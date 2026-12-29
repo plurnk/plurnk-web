@@ -1,9 +1,9 @@
 import { once } from "node:events";
 import { watch } from "node:fs";
-import { access, mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import { access, mkdtemp, readFile, readdir, rm, stat } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
-import { extname, join, resolve, sep } from "node:path";
+import { extname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import * as esbuild from "esbuild";
@@ -14,6 +14,30 @@ import { ASSET_LOADERS, MEDIA_TYPES, createLazyCssLinkPlugin } from "./build.mjs
 
 const REPO_ROOT = fileURLToPath(new URL("../", import.meta.url));
 const REPO_NODE_MODULES = resolve(REPO_ROOT, "node_modules");
+const DEV_WATCH_DEBOUNCE_MS = 40;
+const DEV_WATCH_POLL_MS = 100;
+
+/**
+ * @param {string} rootDir
+ * @returns {Promise<Map<string, string>>}
+ */
+async function snapshotWebTree(rootDir) {
+    /** @type {Map<string, string>} */
+    const snapshot = new Map();
+    const entries = await readdir(rootDir, { recursive: true, withFileTypes: true });
+    await Promise.all(entries.map(async (entry) => {
+        if (!entry.isFile()) return;
+        const abs = resolve(entry.parentPath, entry.name);
+        const rel = relative(rootDir, abs).replaceAll("\\", "/");
+        try {
+            const info = await stat(abs);
+            snapshot.set(rel, `${info.size}:${info.mtimeMs}`);
+        } catch {
+            // File disappeared mid-scan.
+        }
+    }));
+    return snapshot;
+}
 
 const DEV_RELOAD_CLIENT_JS = [
     'const events = new EventSource("/__dev/events");',
@@ -253,7 +277,8 @@ export async function createDevServer({
     let watchTimer = null;
     /** @type {Set<string>} */
     const changedFiles = new Set();
-    const watcher = watch(webDir, { recursive: true }, (_eventType, filename) => {
+    /** @param {string | Buffer | null | undefined} filename */
+    const recordWatchChange = (filename) => {
         if (!filename) return;
         const normalized = String(filename).replaceAll("\\", "/");
         if (normalized.startsWith("public/icons/plurnk-maskable.svg") || normalized.startsWith("public/vendor/OTM-LICENSE.txt")) {
@@ -283,8 +308,48 @@ export async function createDevServer({
                     // Retain last good build while user is mid-edit.
                 }
             })();
-        }, 40);
-    });
+        }, DEV_WATCH_DEBOUNCE_MS);
+    };
+
+    let watcherClosed = false;
+    /** @type {import("node:fs").FSWatcher | null} */
+    let watcher = null;
+    /** @type {ReturnType<typeof setTimeout> | null} */
+    let pollTimer = null;
+    try {
+        watcher = watch(webDir, { recursive: true }, (_eventType, filename) => {
+            recordWatchChange(filename);
+        });
+    } catch (error) {
+        const code = error && typeof error === "object" && "code" in error ? error.code : "";
+        if (code !== "EMFILE" && code !== "ENOSPC") throw error;
+        let previous = await snapshotWebTree(webDir);
+        const schedulePoll = () => {
+            if (watcherClosed) return;
+            pollTimer = setTimeout(() => {
+                pollTimer = null;
+                void (async () => {
+                    if (watcherClosed) return;
+                    try {
+                        const next = await snapshotWebTree(webDir);
+                        for (const [rel, sig] of next) {
+                            if (previous.get(rel) !== sig) recordWatchChange(rel);
+                        }
+                        for (const rel of previous.keys()) {
+                            if (!next.has(rel)) recordWatchChange(rel);
+                        }
+                        previous = next;
+                    } catch {
+                        // Directory teardown or transient mid-edit race.
+                    } finally {
+                        schedulePoll();
+                    }
+                })();
+            }, DEV_WATCH_POLL_MS);
+            pollTimer.unref?.();
+        };
+        schedulePoll();
+    }
 
     const httpServer = createServer(async (req, res) => {
         try {
@@ -357,8 +422,10 @@ export async function createDevServer({
         url: `http://${address.address}:${address.port}`,
         transformHtml,
         async close() {
+            watcherClosed = true;
             if (watchTimer !== null) clearTimeout(watchTimer);
-            watcher.close();
+            if (pollTimer !== null) clearTimeout(pollTimer);
+            watcher?.close();
             for (const client of sseClients) {
                 if (!client.writableEnded) client.end();
             }

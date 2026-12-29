@@ -1,11 +1,18 @@
-import { extractDirectMcpExpressionCompat } from "./client-kit-bridge.js";
+import {
+    classifyComposerInput,
+    expandLearnCommand,
+    extractDirectMcpExpression,
+    extractOpenPaths as extractClientKitOpenPaths,
+    selectPendingGate,
+    tokenizeSlashArgs,
+} from "@plurnk/plurnk-client-kit";
 import { formatProblemRecord } from "./failure.js";
 import { COMMANDS, FAMILY_COMMANDS } from "./session-command-suggestions.js";
 import { isRecord } from "./session-translator.js";
 
 /** @typedef {import("./session-agent.js").SessionGate} SessionGate */
 
-const SHELL_TOKENIZED_COMMANDS = new Set([...FAMILY_COMMANDS, "actors", "config", "read", "find"]);
+const SHELL_TOKENIZED_COMMANDS = new Set([...FAMILY_COMMANDS, "actors", "config", "read", "find", "usage"]);
 
 /**
  * @param {string} text
@@ -16,7 +23,7 @@ export function isLocalExec(text, options) {
     const trimmed = text.trimStart();
     if (trimmed === ":" || /^:[ \t\r\n]/u.test(trimmed)) return false;
     if (trimmed.startsWith("!!")) return false;
-    return trimmed.startsWith("!") || extractDirectMcpExpressionCompat(text, options) !== null;
+    return trimmed.startsWith("!") || extractDirectMcpExpression(text, options) !== null;
 }
 
 /**
@@ -26,82 +33,17 @@ export function isLocalExec(text, options) {
  * @returns {string[]}
  */
 export function extractOpenPaths(promptText, projectRoot) {
-    if (projectRoot === null) return [];
-    /** @type {Set<string>} */
-    const seen = new Set();
-    /** @type {string[]} */
-    const paths = [];
-    for (const match of promptText.matchAll(/(?<=^|[\s([{"'])@([^\s"']+)/gu)) {
-        const raw = (match[1] ?? "").replace(/[.,;:!?)\]}]+$/u, "");
-        if (!raw || raw.startsWith("/") || raw.includes(":")) continue;
-        const segments = raw.split("/");
-        if (segments.some((seg) => seg === "" || seg === "." || seg === "..")) continue;
-        if (!raw.includes("/") && !/\.[A-Za-z0-9]+$/u.test(raw)) continue;
-        if (!seen.has(raw)) {
-            seen.add(raw);
-            paths.push(raw);
-        }
-    }
-    return paths;
+    return extractClientKitOpenPaths(promptText, projectRoot === undefined ? "." : projectRoot);
 }
 
 /**
  * {§web-session-commands} Expand `/learn` into a structured skill-authoring prompt.
  * @param {string} text
  * @param {{ readonly projectRoot?: string | null }} [options]
- * @returns {{ readonly ok: true, readonly scope: "project" | "plurnk", readonly prompt: string } | { readonly ok: false, readonly error: string } | null}
+ * @returns {import("@plurnk/plurnk-client-kit").LearnCommandExpansion | null}
  */
 export function resolvePromptCommand(text, options) {
-    const trimmed = text.trim();
-    if (trimmed !== "/learn" && !trimmed.startsWith("/learn ")) return null;
-    const restText = trimmed.slice("/learn".length).trim();
-    const tokens = restText.length > 0 ? restText.split(/\s+/u) : [];
-    /** @type {string | undefined} */
-    let explicitScope;
-    /** @type {string[]} */
-    const instructionTokens = [];
-    for (let i = 0; i < tokens.length; i += 1) {
-        const tok = tokens[i] ?? "";
-        if (tok === "--scope") {
-            const next = tokens[i + 1];
-            if (next === undefined || next.startsWith("--")) {
-                return { ok: false, error: "Missing /learn --scope value: expected 'project' or 'plurnk'." };
-            }
-            explicitScope = next;
-            i += 1;
-        } else if (tok.startsWith("--scope=")) {
-            explicitScope = tok.slice("--scope=".length);
-        } else {
-            instructionTokens.push(tok);
-        }
-    }
-    if (explicitScope !== undefined && explicitScope !== "project" && explicitScope !== "plurnk") {
-        return { ok: false, error: `Invalid /learn scope '${explicitScope}': expected 'project' or 'plurnk'.` };
-    }
-    if (explicitScope === "project" && options?.projectRoot === null) {
-        return {
-            ok: false,
-            error: "This workspace has no project folder; use /learn --scope plurnk to save under $XDG_CONFIG_HOME/plurnk/skills.",
-        };
-    }
-    /** @type {"project" | "plurnk"} */
-    const scope = explicitScope === "plurnk"
-        ? "plurnk"
-        : explicitScope === "project"
-            ? "project"
-            : options?.projectRoot === null
-                ? "plurnk"
-                : "project";
-    const targetPath = scope === "plurnk"
-        ? "${XDG_CONFIG_HOME:-~/.config}/plurnk/skills/<name>/SKILL.md"
-        : ".agents/skills/<name>/SKILL.md";
-    const focus = instructionTokens.join(" ");
-    const basePrompt = `Distill reusable workflow, setup, or domain knowledge from this session into an Agent Skill at \`${targetPath}\` (read \`mcp:///plurnk/skills.json\` first, write a concise \`SKILL.md\` with YAML frontmatter \`name\` and \`description\`, and verify discovery with the \`skills\` tool).`;
-    return {
-        ok: true,
-        scope,
-        prompt: focus ? `${basePrompt}\n\nFocus: ${focus}` : basePrompt,
-    };
+    return expandLearnCommand(text, options);
 }
 
 /**
@@ -114,38 +56,35 @@ export function expandPromptCommand(text, options) {
 }
 
 /**
- * {§web-session-input} Prepare composer prompt text (`: ` escape, `!! ` shell turn, `/learn`, `? ` forced review, `... ` follow-up, `@path` openPaths).
+ * {§web-session-input} Prepare composer prompt text (`: ` escape, `!! ` shell turn, `/learn`, `? ` forced review, `@path` openPaths).
  * @param {string} rawText
  * @param {{ readonly projectRoot?: string | null }} [options]
  * @returns {{ readonly ok: true, readonly prompt: string, readonly shellCommand?: string, readonly forceReview: boolean, readonly openPaths: readonly string[] } | { readonly ok: false, readonly error: string }}
  */
 export function prepareComposerPrompt(rawText, options) {
-    const trimmedStart = rawText.trimStart();
-    if (trimmedStart === ":" || /^:[ \t\r\n]/u.test(trimmedStart)) {
-        const prompt = trimmedStart.slice(1).replace(/^[ \t]/u, "");
-        if (!prompt.trim()) return { ok: false, error: "Usage: : <message>" };
-        return { ok: true, prompt, forceReview: false, openPaths: extractOpenPaths(prompt, options?.projectRoot) };
+    const classified = classifyComposerInput(rawText);
+    if (classified.kind === "literal-empty") {
+        return { ok: false, error: "Usage: : <message>" };
     }
-    if (trimmedStart.startsWith("!!")) {
-        const shellCommand = trimmedStart.slice(2).trimStart().trimEnd();
-        if (!shellCommand) return { ok: false, error: "Usage: !! <command>" };
-        return { ok: true, prompt: rawText, shellCommand, forceReview: false, openPaths: [] };
+    if (classified.kind === "literal") {
+        return { ok: true, prompt: classified.text, forceReview: false, openPaths: extractOpenPaths(classified.text, options?.projectRoot) };
+    }
+    if (classified.kind === "shell-turn-empty") {
+        return { ok: false, error: "Usage: !! <command>" };
+    }
+    if (classified.kind === "shell-turn") {
+        return { ok: true, prompt: rawText, shellCommand: classified.command, forceReview: false, openPaths: [] };
     }
     const learn = resolvePromptCommand(rawText, options);
     if (learn !== null) {
         if ("error" in learn) return { ok: false, error: learn.error };
         return { ok: true, prompt: learn.prompt, forceReview: false, openPaths: [] };
     }
-    const trimmed = rawText.trim();
-    if (trimmed.startsWith("?")) {
-        const prompt = trimmed.slice(1).trimStart();
-        if (!prompt) return { ok: false, error: "Usage: ? <message>" };
-        return { ok: true, prompt, forceReview: true, openPaths: extractOpenPaths(prompt, options?.projectRoot) };
+    if (classified.kind === "help") {
+        return { ok: false, error: "Usage: ? <message>" };
     }
-    if (trimmed.startsWith("...")) {
-        const prompt = trimmed.slice(3).trimStart();
-        if (!prompt) return { ok: false, error: "Usage: ... <message>" };
-        return { ok: true, prompt, forceReview: false, openPaths: extractOpenPaths(prompt, options?.projectRoot) };
+    if (classified.kind === "review") {
+        return { ok: true, prompt: classified.text, forceReview: true, openPaths: extractOpenPaths(classified.text, options?.projectRoot) };
     }
     return { ok: true, prompt: rawText, forceReview: false, openPaths: extractOpenPaths(rawText, options?.projectRoot) };
 }
@@ -164,69 +103,6 @@ export function isCommand(text, availableCommands = []) {
     return !availableCommands.some((entry) => entry?.type !== "skill" && entry?.name === name);
 }
 
-/**
- * Shell-style tokenizer preserving quoted rules ("0 9 * * 1-5") and JSON payloads ('{"text":"echo hi"}').
- * @param {string} raw
- * @returns {string[]}
- */
-function tokenizeFamilyArgs(raw) {
-    /** @type {string[]} */
-    const tokens = [];
-    let current = "";
-    let inToken = false;
-    /** @type {"'" | '"' | null} */
-    let quote = null;
-
-    for (let i = 0; i < raw.length; i += 1) {
-        const ch = raw[i] ?? "";
-        if (quote !== null) {
-            if (quote === '"' && ch === "\\" && i + 1 < raw.length) {
-                const next = raw[i + 1] ?? "";
-                if (next === '"' || next === "\\" || next === "$" || next === "`") {
-                    current += next;
-                    i += 1;
-                    continue;
-                }
-            }
-            if (ch === quote) {
-                quote = null;
-                continue;
-            }
-            current += ch;
-            continue;
-        }
-        if (ch === "'" || ch === '"') {
-            quote = ch;
-            inToken = true;
-            continue;
-        }
-        if (ch === "\\" && i + 1 < raw.length && /\s/u.test(raw[i + 1] ?? "")) {
-            current += raw[i + 1] ?? "";
-            inToken = true;
-            i += 1;
-            continue;
-        }
-        if (/\s/u.test(ch)) {
-            if (inToken) {
-                tokens.push(current);
-                current = "";
-                inToken = false;
-            }
-            continue;
-        }
-        current += ch;
-        inToken = true;
-    }
-
-    if (quote !== null) {
-        throw new Error(`Unclosed ${quote === "'" ? "single" : "double"} quote in command arguments.`);
-    }
-    if (inToken) {
-        tokens.push(current);
-    }
-    return tokens;
-}
-
 /** @param {string} text */
 export function parseCommand(text) {
     const match = /^\/(\S*)\s*([\s\S]*)$/u.exec(text.trim());
@@ -234,7 +110,7 @@ export function parseCommand(text) {
     const name = match[1] || "help";
     if (!COMMANDS.has(name)) throw new Error(`Unknown command /${name}. Use /help.`);
     const rest = match[2].trim();
-    const args = rest ? (SHELL_TOKENIZED_COMMANDS.has(name) ? tokenizeFamilyArgs(rest) : rest.split(/\s+/u)) : [];
+    const args = rest ? (SHELL_TOKENIZED_COMMANDS.has(name) ? tokenizeSlashArgs(rest) : rest.split(/\s+/u)) : [];
     const zeroArg = new Set([
         "version", "yolo", "stop", "logout", "update", "workspaces", "sessions", "loops",
         "parent", "enter", "older", "newer", "review",
@@ -379,17 +255,5 @@ export function formatFamilyResult(family, parsed, res) {
  * @returns {SessionGate}
  */
 export function selectGate(gates, rawTarget, cmdName) {
-    if (rawTarget && rawTarget.startsWith("@") && rawTarget.length >= 2) {
-        const id = rawTarget.slice(1);
-        const exact = gates.find((g) => g.id === id);
-        if (exact) return exact;
-        throw new Error(`No pending gate with id @${id}.`);
-    }
-    if (!rawTarget && gates.length === 1 && gates[0]) {
-        return gates[0];
-    }
-    if (gates.length === 0) {
-        throw new Error("No pending gates.");
-    }
-    throw new Error(`Specify @<id> for /${cmdName}; inspect pending gates with /review.`);
+    return selectPendingGate(gates, rawTarget, cmdName);
 }

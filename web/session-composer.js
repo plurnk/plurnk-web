@@ -1,5 +1,5 @@
 import { $, $$, on, the } from "on_the_money";
-import { extractEnabledMcpCatalog, formatShellTurnPromptCompat } from "./client-kit-bridge.js";
+import { extractEnabledMcpCatalog, formatShellTurnPrompt } from "@plurnk/plurnk-client-kit";
 import { isImeComposing } from "./ime.js";
 import { createComposerAttachments, createPromptHistory } from "./session-attachments.js";
 import {
@@ -641,7 +641,7 @@ export function createSessionComposer({
             try {
                 const shellPrompt = onExecShellTurn
                     ? await onExecShellTurn(prepared.shellCommand)
-                    : formatShellTurnPromptCompat(prepared.shellCommand);
+                    : formatShellTurnPrompt(prepared.shellCommand);
                 if (shellPrompt === null || isDisposed()) return;
                 finalPrompt = shellPrompt;
             } finally {

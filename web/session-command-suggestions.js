@@ -1,35 +1,32 @@
 import {
+    ACTORS_SET_FLAGS,
     FAMILY_SUBCOMMANDS_BY_FAMILY,
+    INTERACTIVE_COMMANDS,
+    MCP_ADD_FLAGS,
+    MCP_AUTH_MODES,
+    MODELS_LIST_FLAGS,
+    MODELS_SORT_VALUES,
+    PERSONAS_ADD_FLAGS,
+    PLURNK_BUILTIN_TOOLS,
     SCHEDULE_ADD_FLAGS,
+    USAGE_FLAGS,
+    WORKSPACE_URI_SCHEME_PREFIXES,
 } from "@plurnk/plurnk-client-kit";
-import {
-    ACTORS_SET_FLAG_NAMES,
-    BUILTIN_VM_TOOLS,
-    INTERACTIVE_COMMANDS_COMPAT,
-    MCP_HTTP_AUTH_MODES,
-    MCP_MUTATE_FLAG_NAMES,
-    PERSONAS_MUTATE_FLAG_NAMES,
-    SESSION_VISIBILITIES,
-    WORKSPACE_URI_SCHEMES,
-} from "./client-kit-bridge.js";
+import { SESSION_VISIBILITIES } from "@plurnk/plurnk-contracts";
 
 /** @returns {"⌘" | "Ctrl"} */
 export const primaryModifierLabel = () =>
     /\b(?:Macintosh|Mac OS|iPhone|iPad|iPod)\b/iu.test(navigator.userAgent) ? "⌘" : "Ctrl";
 
-const CONTRACTS_HAS_REWIND = INTERACTIVE_COMMANDS_COMPAT.some((spec) => spec.name === "rewind");
-/** @type {import("@plurnk/plurnk-client-kit").InteractiveCommandSpec} */
-const REWIND_COMMAND_SPEC = Object.freeze({
-    name: "rewind",
-    usage: "/rewind <cursor>",
-    summary: "Rewind the bound session's history and file mutations to a cursor.",
-});
+const ACTORS_SET_FLAG_NAMES = Object.freeze(ACTORS_SET_FLAGS.map((item) => item.value));
+const MCP_MUTATE_FLAG_NAMES = Object.freeze(MCP_ADD_FLAGS.map((item) => item.value));
+export const PERSONAS_MUTATE_FLAG_NAMES = Object.freeze(PERSONAS_ADD_FLAGS.map((item) => item.value));
+const USAGE_FLAG_NAMES = Object.freeze(USAGE_FLAGS.map((item) => item.value));
+const MODELS_FLAG_NAMES = Object.freeze(MODELS_LIST_FLAGS.map((item) => item.value));
 
-/** {§web-session-commands} Authoritative interactive slash-command vocabulary projected from `@plurnk/plurnk-contracts`. */
+/** {§web-session-commands} Authoritative interactive slash-command vocabulary projected from `@plurnk/plurnk-client-kit`. */
 export const WEB_INTERACTIVE_COMMANDS = Object.freeze(
-    INTERACTIVE_COMMANDS_COMPAT
-        .filter((spec) => spec.clientOnly !== "term")
-        .map((spec) => (!CONTRACTS_HAS_REWIND && spec.name === "rollback" ? REWIND_COMMAND_SPEC : spec)),
+    INTERACTIVE_COMMANDS.filter((spec) => spec.clientOnly !== "term"),
 );
 export const FAMILY_COMMANDS = new Set(["mcp", "skills", "schedule", "personas", "members", "env"]);
 export const HELP_COMMANDS = new Set(WEB_INTERACTIVE_COMMANDS.map((spec) => spec.name));
@@ -67,7 +64,6 @@ const FAMILY_DISCOVER_FLAGS = Object.freeze({
     env: ["--query", "--source", "--cursor", "--limit"],
     schedule: ["--rule", "--cursor", "--limit"],
 });
-const MODELS_FLAGS = Object.freeze(["--provider", "--all", "--offset", "--limit"]);
 const ACTORS_SUBCOMMANDS_LIST = Object.freeze(["list", "set", "remove", "policy"]);
 const ACTORS_POLICY_CHOICES = Object.freeze(["open", "closed", "default"]);
 const ACTORS_VALUE_FLAGS = new Set(["--handle", "--name", "--email", "--photo", "--role", "--tz", "--locale", "--title", "--json"]);
@@ -204,6 +200,21 @@ function resolveArgumentStage(cmd, completedArgs, sources) {
             ? { candidates: ["status", "reclaim"], advances: false }
             : { candidates: [], advances: false };
     }
+    if (cmd === "copy") {
+        return completedArgs.length === 0
+            ? { candidates: ["code"], advances: false }
+            : { candidates: [], advances: false };
+    }
+    if (cmd === "usage") {
+        const prevTok = completedArgs.at(-1) ?? "";
+        if (prevTok === "--workspace") {
+            return { candidates: sources.workspaces ?? [], advances: true };
+        }
+        if (prevTok === "--days" || prevTok === "--tz") {
+            return { candidates: [], advances: true };
+        }
+        return { candidates: USAGE_FLAG_NAMES, advances: true };
+    }
     if (cmd === "workspace") {
         return completedArgs.length === 0
             ? { candidates: sources.workspaces ?? [], advances: false }
@@ -249,7 +260,14 @@ function resolveArgumentStage(cmd, completedArgs, sources) {
             : { candidates: [], advances: false };
     }
     if (cmd === "models") {
-        return { candidates: MODELS_FLAGS, advances: true };
+        const prevTok = completedArgs.at(-1) ?? "";
+        if (prevTok === "--sort") {
+            return { candidates: MODELS_SORT_VALUES, advances: true };
+        }
+        if (prevTok === "--provider" || prevTok === "--min-cost" || prevTok === "--max-cost" || prevTok === "--offset" || prevTok === "--limit") {
+            return { candidates: [], advances: true };
+        }
+        return { candidates: MODELS_FLAG_NAMES, advances: true };
     }
     if (cmd === "actors") {
         if (completedArgs.length === 0) {
@@ -310,7 +328,7 @@ function resolveArgumentStage(cmd, completedArgs, sources) {
     }
     if (cmd === "read") {
         if (completedArgs.length === 0) {
-            return { candidates: WORKSPACE_URI_SCHEMES, advances: false };
+            return { candidates: WORKSPACE_URI_SCHEME_PREFIXES, advances: false };
         }
         const prevTok = completedArgs.at(-1) ?? "";
         if (prevTok === "--channel") return { candidates: ENTRY_READ_CHANNELS, advances: true };
@@ -319,7 +337,7 @@ function resolveArgumentStage(cmd, completedArgs, sources) {
     }
     if (cmd === "find") {
         if (completedArgs.length === 0) {
-            return { candidates: WORKSPACE_URI_SCHEMES, advances: false };
+            return { candidates: WORKSPACE_URI_SCHEME_PREFIXES, advances: false };
         }
         const prevTok = completedArgs.at(-1) ?? "";
         if (prevTok === "--pattern" || prevTok === "--limit") return { candidates: [], advances: true };
@@ -386,7 +404,7 @@ function resolveArgumentStage(cmd, completedArgs, sources) {
             return { candidates: ["begin", "complete"], advances: false };
         }
         if (cmd === "mcp" && (sub === "add" || sub === "replace") && completedArgs.length >= 2) {
-            if (prevTok === "--auth") return { candidates: MCP_HTTP_AUTH_MODES, advances: true };
+            if (prevTok === "--auth") return { candidates: MCP_AUTH_MODES, advances: true };
             return { candidates: MCP_MUTATE_FLAG_NAMES, advances: true };
         }
         if (cmd === "personas" && (sub === "add" || sub === "replace") && completedArgs.length >= 2) {
@@ -477,7 +495,7 @@ export function computeCommandSuggestions(rawInput, sources = {}, options = {}) 
             const serverAlias = exprMatch[2] ?? "";
             const typedTool = exprMatch[3] ?? "";
             const tools = serverAlias === "plurnk"
-                ? BUILTIN_VM_TOOLS
+                ? PLURNK_BUILTIN_TOOLS
                 : (sources.mcpToolsByServer?.[serverAlias] ?? []);
             if (tools.length > 0) {
                 const items = filterCandidates(tools.map((tool) => `${callPrefix}${tool}`), `${callPrefix}${typedTool}`, true);

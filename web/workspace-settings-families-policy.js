@@ -1,5 +1,6 @@
 import { $, $$ } from "on_the_money";
-import { SESSION_VISIBILITIES, parsePersonaScopesCompat } from "./client-kit-bridge.js";
+import { parsePersonaScopesInput } from "@plurnk/plurnk-client-kit";
+import { SESSION_VISIBILITIES } from "@plurnk/plurnk-contracts";
 import { isRecord } from "./session-translator.js";
 import { MCP_SAVE_SPEC } from "./settings-mcp.js";
 
@@ -342,7 +343,7 @@ export function parsePersonaVisibility(raw) {
 export function parsePersonaScopes(raw) {
     const trimmed = raw.trim();
     if (!trimmed) return undefined;
-    const parsed = parsePersonaScopesCompat(trimmed, "add");
+    const parsed = parsePersonaScopesInput(trimmed, "add");
     return parsed === "none" ? undefined : parsed;
 }
 
