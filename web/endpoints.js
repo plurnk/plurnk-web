@@ -359,6 +359,15 @@ export function formatPageTitle(title) {
 }
 
 /**
+ * {§web-oidc} {§web-configuration} Configured public OAuth 2.1 PKCE `client_id` (`data-oauth-client-id`), or `null` when unconfigured.
+ * @returns {string | null}
+ */
+export function oauthClientId() {
+    const raw = (rootDataset()?.oauthClientId ?? "").trim();
+    return raw !== "" && !/\p{Cc}|\s/u.test(raw) ? raw : null;
+}
+
+/**
  * {§web-bff-auth} Configured origin-relative BFF login URL (`data-auth-login-url`), or `null` when using browser OIDC PKCE.
  * @returns {string | null}
  */

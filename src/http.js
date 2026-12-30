@@ -1,5 +1,6 @@
 import { isLoopbackHost } from "@plurnk/plurnk-contracts";
 import { ConfigurationError, Knob } from "@plurnk/plurnk-meta";
+import Negotiator from "negotiator";
 
 /**
  * @param {string | readonly string[] | undefined} raw
@@ -73,11 +74,34 @@ export class RequestError extends Error {
 
 export const DEFAULT_ACP_URL = "/acp";
 
+const MAX_OAUTH_CLIENT_ID_CHARS = 512;
+const ERROR_MEDIA_TYPES = Object.freeze([
+    "text/html; charset=utf-8",
+    "text/html",
+    "application/problem+json; charset=utf-8",
+    "application/problem+json",
+]);
+
+/**
+ * {§web-directory-documents} {§web-page-shell} True when the request `Accept` header explicitly names
+ * `application/problem+json` and negotiates it ahead of `text/html`.
+ * @param {import("@plurnk/plurnk-contracts").RequestHeaders} req
+ * @returns {boolean}
+ */
+export function prefersProblemJson(req) {
+    const raw = req.headers.accept;
+    const accept = typeof raw === "string" ? raw : Array.isArray(raw) ? raw.join(", ") : "";
+    if (!/\bapplication\/problem\+json\b/iu.test(accept)) return false;
+    const selected = new Negotiator(req).mediaType(ERROR_MEDIA_TYPES);
+    return typeof selected === "string" && selected.startsWith("application/problem+json");
+}
+
 /**
  * @typedef {{
  *   readonly loginUrl: string | null,
  *   readonly logoutUrl: string | null,
  *   readonly logoutMethod: "POST" | "GET",
+ *   readonly oauthClientId?: string | null,
  * }} AuthConfig
  */
 
@@ -86,7 +110,25 @@ export const DEFAULT_AUTH_CONFIG = Object.freeze({
     loginUrl: null,
     logoutUrl: null,
     logoutMethod: "POST",
+    oauthClientId: null,
 });
+
+/**
+ * @param {string | undefined} raw
+ * @param {string} key
+ * @returns {string | null}
+ */
+function parseOptionalOauthClientId(raw, key) {
+    const trimmed = (raw ?? "").trim();
+    if (trimmed === "") return null;
+    if (trimmed.length > MAX_OAUTH_CLIENT_ID_CHARS) {
+        throw new ConfigurationError(key, `must be at most ${MAX_OAUTH_CLIENT_ID_CHARS} characters`);
+    }
+    if (/\p{Cc}|\s/u.test(trimmed)) {
+        throw new ConfigurationError(key, "must not contain whitespace or control characters");
+    }
+    return trimmed;
+}
 
 /**
  * @param {string | undefined} raw
@@ -119,11 +161,15 @@ function parseOptionalOriginRelativeAuthPath(raw, key, { allowReturnToPlaceholde
 }
 
 /**
- * {§web-configuration} {§web-bff-auth} Validate optional Backend-for-Frontend (BFF) login/logout handoff knobs fail-hard.
+ * {§web-configuration} {§web-oidc} {§web-bff-auth} Validate optional OAuth 2.1 PKCE `client_id` and Backend-for-Frontend (BFF) login/logout handoff knobs fail-hard.
  * @param {NodeJS.ProcessEnv} [env]
  * @returns {AuthConfig}
  */
 export function parseAuthConfig(env = process.env) {
+    const oauthClientId = parseOptionalOauthClientId(
+        env.PLURNK_WEB_OAUTH_CLIENT_ID,
+        "PLURNK_WEB_OAUTH_CLIENT_ID",
+    );
     const loginUrl = parseOptionalOriginRelativeAuthPath(
         env.PLURNK_WEB_AUTH_LOGIN_URL,
         "PLURNK_WEB_AUTH_LOGIN_URL",
@@ -142,7 +188,42 @@ export function parseAuthConfig(env = process.env) {
         loginUrl,
         logoutUrl,
         logoutMethod: /** @type {"POST" | "GET"} */ (logoutMethod),
+        oauthClientId,
     });
+}
+
+/**
+ * {§web-configuration} {§web-oidc} Resolve the public OAuth 2.1 PKCE `client_id` to stamp as `data-oauth-client-id` on `<html>`:
+ * 1. Explicit `auth.oauthClientId` (`PLURNK_WEB_OAUTH_CLIENT_ID`),
+ * 2. Active credential authority `face.clientId` when published (and BFF `loginUrl` is not active),
+ * 3. Daemon `PLURNK_AUTH_CLIENT_ID` when a credential authority face or `PLURNK_AUTH_ISSUER` is active (and BFF `loginUrl` is not active).
+ * @param {AuthConfig} auth
+ * @param {unknown} face
+ * @param {NodeJS.ProcessEnv} [env]
+ * @returns {string | null}
+ */
+export function resolveOauthClientId(auth, face, env = process.env) {
+    if (typeof auth.oauthClientId === "string" && auth.oauthClientId !== "") {
+        return auth.oauthClientId;
+    }
+    if (auth.loginUrl !== null) return null;
+    if (face !== null && typeof face === "object" && "clientId" in face) {
+        const rawFaceId = /** @type {{ clientId?: unknown }} */ (face).clientId;
+        if (typeof rawFaceId === "string") {
+            const trimmed = rawFaceId.trim();
+            if (trimmed !== "" && trimmed.length <= MAX_OAUTH_CLIENT_ID_CHARS && !/\p{Cc}|\s/u.test(trimmed)) {
+                return trimmed;
+            }
+        }
+    }
+    const authActive = face !== null || (env.PLURNK_AUTH_ISSUER ?? "").trim() !== "";
+    if (authActive) {
+        const trimmed = (env.PLURNK_AUTH_CLIENT_ID ?? "").trim();
+        if (trimmed !== "" && trimmed.length <= MAX_OAUTH_CLIENT_ID_CHARS && !/\p{Cc}|\s/u.test(trimmed)) {
+            return trimmed;
+        }
+    }
+    return null;
 }
 
 /**

@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
+import { STATUS_CODES } from "node:http";
 import { ConfigurationError, Knob } from "@plurnk/plurnk-meta";
 import { admitBearerRequest, Problems } from "@plurnk/plurnk-contracts";
 import {
@@ -16,11 +17,13 @@ import Documents from "./documents.js";
 import {
     parseAcpEndpoint,
     parseAuthConfig,
+    prefersProblemJson,
     privateHeaders,
     privateHeadersFor,
     redirect,
     RequestError,
     resolveIssuerOrigin,
+    resolveOauthClientId,
     sameOriginRequest,
 } from "./http.js";
 import { readAsset, readAssetBytes, sendAsset } from "./static-assets.js";
@@ -28,6 +31,36 @@ import Diagrams from "./diagrams.js";
 
 /** @typedef {import("../types/module.js").WebModulePort} WebModulePort */
 /** @typedef {import("./static-assets.js").LoadedAsset} LoadedAsset */
+
+/** @type {Readonly<Record<number, string>>} */
+const HTTP_PROBLEM_CODES = Object.freeze({
+    400: "bad-request",
+    401: "unauthorized",
+    403: "forbidden",
+    404: "route-not-found",
+    405: "method-not-allowed",
+    406: "not-acceptable",
+    408: "request-timeout",
+    413: "payload-too-large",
+    415: "unsupported-media-type",
+    422: "unprocessable-content",
+    429: "too-many-requests",
+    500: "internal-server-error",
+    502: "bad-gateway",
+    503: "service-unavailable",
+});
+
+/**
+ * {§web-directory-documents} {§web-page-shell} Build an RFC 9457 Problem for a non-diagram `4xx`/`5xx` route error.
+ * @param {number} status
+ * @param {string} detail
+ */
+function createRouteProblem(status, detail) {
+    const title = STATUS_CODES[status] ?? "Request Rejected";
+    const slug = HTTP_PROBLEM_CODES[status]
+        ?? (title.toLowerCase().replace(/[^a-z0-9]+/gu, "-").replace(/^-+|-+$/gu, "") || "request-rejected");
+    return Problems.create("web", slug, status, detail, {}, { title });
+}
 /**
  * @typedef {{
  *   readonly acpUrl: string | null,
@@ -219,12 +252,16 @@ export default function createModule(assets = productionAssets()) {
         contained: Object.freeze(contained),
         setup() {},
         async start(seam) {
+            const oauthClientId = resolveOauthClientId(auth, seam.credentials?.face?.() ?? null, process.env);
+            const effectiveAuth = oauthClientId === (auth.oauthClientId ?? null)
+                ? auth
+                : Object.freeze({ ...auth, oauthClientId });
             await assets.start({
                 acpUrl: acpEndpoint?.acpUrl ?? null,
                 overviewSessions,
                 overviewExcerptChars,
                 brand,
-                auth,
+                auth: effectiveAuth,
             });
 
             /** @param {import("node:http").IncomingMessage} req @param {string | null} [styleNonce] */
@@ -383,12 +420,19 @@ export default function createModule(assets = productionAssets()) {
                     await sendAsset(req, res, resource);
                 } catch (error) {
                     if (!(error instanceof RequestError)) throw error;
+                    const problemJson = !diagram && prefersProblemJson(req);
                     const body = diagram
                         ? Buffer.from(JSON.stringify(Problems.create("web", "diagram-request-rejected", error.status, error.message)))
-                        : documents.error(error.status, error.message, { styleNonce });
+                        : problemJson
+                            ? Buffer.from(JSON.stringify(createRouteProblem(error.status, error.message)))
+                            : documents.error(error.status, error.message, { styleNonce });
                     res.writeHead(error.status, {
-                        ...headers,
-                        "content-type": diagram ? "application/problem+json" : "text/html; charset=utf-8",
+                        ...(problemJson ? responseHeadersFor(req, null) : headers),
+                        "content-type": diagram
+                            ? "application/problem+json"
+                            : problemJson
+                                ? "application/problem+json; charset=utf-8"
+                                : "text/html; charset=utf-8",
                         "content-length": body.byteLength,
                     });
                     res.end(req.method === "HEAD" ? undefined : body);

@@ -23,7 +23,7 @@ To disable the web client on a headless server, set `PLURNK_WEB_ENABLED=0` at ru
 - **Local:** Works out of the box on loopback with no login prompt.
 - **OIDC:** Set `PLURNK_AUTH_ISSUER` and `PLURNK_AUTH_CLIENT_ID` on `plurnk-service` for OAuth 2.1 / PKCE sign-in.
 - **Reverse-proxy login:** Set `PLURNK_WEB_AUTH_LOGIN_URL` and `PLURNK_WEB_AUTH_LOGOUT_URL` when an upstream proxy manages `HttpOnly` session cookies.
-- **Split origin:** Set `PLURNK_ACP_URL` to connect the static web shell to an external `/acp` host.
+- **Split origin:** Set `PLURNK_ACP_URL` (and optional `PLURNK_WEB_OAUTH_CLIENT_ID`) to connect the static web shell to an external `/acp` host.
 
 ## Development
 

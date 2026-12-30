@@ -7,7 +7,7 @@ import { after, test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { chromium } from "playwright";
 import createModule from "../src/module.js";
-import { resolveIssuerOrigin } from "../src/http.js";
+import { parseAuthConfig, resolveIssuerOrigin } from "../src/http.js";
 import { readAsset } from "../src/static-assets.js";
 import { createAcpServerFixture } from "./acp-server-fixture.js";
 import browserDiagnostics, { httpFailure, networkFailure } from "./browser-diagnostics.js";
@@ -1180,4 +1180,207 @@ test("{§web-page-shell} {§web-directory-documents} statusless transport errors
     } finally {
         await context.close();
     }
+});
+
+test("{§web-directory-documents} {§web-page-shell} {§web-assets} 4xx and 5xx routes honor Accept: application/problem+json while preserving HTML error shells for browser navigation (#281)", async (t) => {
+    const keys = ["PLURNK_ACP_URL", "PLURNK_WEB_OVERVIEW_SESSIONS"];
+    const original = Object.fromEntries(keys.map((key) => [key, process.env[key]]));
+    t.after(() => {
+        for (const [key, value] of Object.entries(original)) {
+            if (value === undefined) delete process.env[key];
+            else process.env[key] = value;
+        }
+    });
+
+    const mod = createModule();
+    let handler;
+    await mod.start({ registerHttpRoute(_prefix, serve) { handler = serve; } });
+    const server = createServer(handler);
+    t.after(async () => {
+        await mod.close();
+        server.closeAllConnections();
+        await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+    });
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    const base = `http://127.0.0.1:${server.address().port}`;
+
+    // 1. Accept headers preferring application/problem+json receive RFC 9457 Problem JSON across 404, 405, and 406 (GET & HEAD).
+    for (const accept of [
+        "application/problem+json",
+        "APPLICATION/PROBLEM+JSON; charset=utf-8",
+        "application/problem+json, text/html;q=0.8",
+        "text/html;q=0.5, application/problem+json;q=0.9",
+        "application/json, application/problem+json",
+        "application/problem+json, text/html",
+    ]) {
+        for (const path of ["/missing", "/settings/unknown", "/~/%GG"]) {
+            const getRes = await fetch(`${base}${path}`, { headers: { accept } });
+            assert.equal(getRes.status, 404, `GET ${path} (${accept})`);
+            assert.equal(getRes.headers.get("content-type"), "application/problem+json; charset=utf-8");
+            assert.equal(getRes.headers.get("cache-control"), "no-store");
+            assert.equal(getRes.headers.get("x-content-type-options"), "nosniff");
+            const problem = await getRes.json();
+            assert.equal(problem.type, "https://problems.plurnk.xyz/web/route-not-found");
+            assert.equal(problem.title, "Not Found");
+            assert.equal(problem.status, 404);
+            assert.match(problem.detail, /does not exist/u);
+
+            const headRes = await fetch(`${base}${path}`, { method: "HEAD", headers: { accept } });
+            assert.equal(headRes.status, 404, `HEAD ${path} (${accept})`);
+            assert.equal(headRes.headers.get("content-type"), "application/problem+json; charset=utf-8");
+            assert.equal(headRes.headers.get("content-length"), getRes.headers.get("content-length"));
+            assert.equal(await headRes.text(), "");
+        }
+
+        const methodRes = await fetch(`${base}/`, { method: "POST", headers: { accept } });
+        assert.equal(methodRes.status, 405, `POST / (${accept})`);
+        assert.equal(methodRes.headers.get("allow"), "GET, HEAD");
+        assert.equal(methodRes.headers.get("content-type"), "application/problem+json; charset=utf-8");
+        const methodProblem = await methodRes.json();
+        assert.equal(methodProblem.type, "https://problems.plurnk.xyz/web/method-not-allowed");
+        assert.equal(methodProblem.title, "Method Not Allowed");
+        assert.equal(methodProblem.status, 405);
+    }
+
+    const notAcceptableRes = await fetch(`${base}/manifest.webmanifest`, {
+        headers: {
+            accept: "application/problem+json",
+            "accept-encoding": "identity;q=0, br;q=0, gzip;q=0",
+        },
+    });
+    assert.equal(notAcceptableRes.status, 406);
+    assert.equal(notAcceptableRes.headers.get("vary"), "Accept-Encoding");
+    assert.equal(notAcceptableRes.headers.get("content-type"), "application/problem+json; charset=utf-8");
+    const notAcceptableProblem = await notAcceptableRes.json();
+    assert.equal(notAcceptableProblem.type, "https://problems.plurnk.xyz/web/not-acceptable");
+    assert.equal(notAcceptableProblem.status, 406);
+
+    // 2. Default, wildcard, browser navigation, and q=0 exclusion continue to serve HTML error shells.
+    for (const accept of [
+        "*/*",
+        "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+        "text/html, application/problem+json",
+        "application/problem+json;q=0, */*;q=0.8",
+        "application/*, */*;q=0.8",
+    ]) {
+        const htmlRes = await fetch(`${base}/missing`, { headers: { accept } });
+        assert.equal(htmlRes.status, 404, accept);
+        assert.equal(htmlRes.headers.get("content-type"), "text/html; charset=utf-8", accept);
+        assert.match(await htmlRes.text(), /<h1 id="error-title">/u, accept);
+    }
+
+    // 3. 503 contained-configuration routes also honor Accept: application/problem+json.
+    process.env.PLURNK_ACP_URL = "ws://bad.invalid/acp";
+    const degraded = createModule();
+    let degradedHandler;
+    await degraded.start({ registerHttpRoute(_prefix, serve) { degradedHandler = serve; } });
+    const degradedServer = createServer(degradedHandler);
+    t.after(async () => {
+        await degraded.close();
+        degradedServer.closeAllConnections();
+        await new Promise((resolve, reject) => degradedServer.close((error) => error ? reject(error) : resolve()));
+    });
+    degradedServer.listen(0, "127.0.0.1");
+    await once(degradedServer, "listening");
+    const degradedBase = `http://127.0.0.1:${degradedServer.address().port}`;
+
+    const degradedJson = await fetch(`${degradedBase}/`, { headers: { accept: "application/problem+json" } });
+    assert.equal(degradedJson.status, 503);
+    assert.equal(degradedJson.headers.get("content-type"), "application/problem+json; charset=utf-8");
+    const degradedProblem = await degradedJson.json();
+    assert.equal(degradedProblem.type, "https://problems.plurnk.xyz/web/service-unavailable");
+    assert.equal(degradedProblem.status, 503);
+    assert.match(degradedProblem.detail, /PLURNK_ACP_URL is invalid/u);
+});
+
+test("{§web-oidc} {§web-configuration} PLURNK_WEB_OAUTH_CLIENT_ID validates fail-hard and stamps data-oauth-client-id from explicit knob or active credential face (#281)", async (t) => {
+    const keys = [
+        "PLURNK_WEB_OAUTH_CLIENT_ID",
+        "PLURNK_WEB_AUTH_LOGIN_URL",
+        "PLURNK_AUTH_ISSUER",
+        "PLURNK_AUTH_CLIENT_ID",
+    ];
+    const original = Object.fromEntries(keys.map((key) => [key, process.env[key]]));
+    t.after(() => {
+        for (const [key, value] of Object.entries(original)) {
+            if (value === undefined) delete process.env[key];
+            else process.env[key] = value;
+        }
+    });
+
+    for (const badValue of ["client with space", "bad\nclient", "bad\u001fclient", "c".repeat(513)]) {
+        process.env.PLURNK_WEB_OAUTH_CLIENT_ID = badValue;
+        assert.throws(
+            createModule,
+            (/** @type {any} */ error) => error?.name === "ConfigurationError" && error?.key === "PLURNK_WEB_OAUTH_CLIENT_ID",
+            `expected ConfigurationError for PLURNK_WEB_OAUTH_CLIENT_ID=${JSON.stringify(badValue)}`,
+        );
+    }
+    assert.throws(
+        () => parseAuthConfig({ PLURNK_WEB_OAUTH_CLIENT_ID: "bad\0client" }),
+        (/** @type {any} */ error) => error?.name === "ConfigurationError" && error?.key === "PLURNK_WEB_OAUTH_CLIENT_ID",
+    );
+    process.env.PLURNK_WEB_OAUTH_CLIENT_ID = "";
+
+    const renderWith = async (envOverrides, face) => {
+        for (const [k, v] of Object.entries(envOverrides)) {
+            if (v === undefined) delete process.env[k];
+            else process.env[k] = v;
+        }
+        const mod = createModule();
+        let handler;
+        await mod.start({
+            credentials: face !== undefined ? { face: () => face, verify: () => null } : undefined,
+            registerHttpRoute(_prefix, serve) { handler = serve; },
+        });
+        const server = createServer(handler);
+        server.listen(0, "127.0.0.1");
+        await once(server, "listening");
+        try {
+            const url = `http://127.0.0.1:${server.address().port}/`;
+            return await (await fetch(url)).text();
+        } finally {
+            await mod.close();
+            server.closeAllConnections();
+            await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+        }
+    };
+
+    // 1. Explicit PLURNK_WEB_OAUTH_CLIENT_ID stamps data-oauth-client-id even without a local credential face.
+    const explicitHtml = await renderWith({ PLURNK_WEB_OAUTH_CLIENT_ID: "standalone-spa-client", PLURNK_AUTH_CLIENT_ID: undefined, PLURNK_AUTH_ISSUER: undefined }, null);
+    assert.ok(explicitHtml.includes('data-oauth-client-id="standalone-spa-client"'));
+
+    // 2. Active credential face.clientId projects onto data-oauth-client-id when PLURNK_WEB_OAUTH_CLIENT_ID is empty.
+    const faceHtml = await renderWith(
+        { PLURNK_WEB_OAUTH_CLIENT_ID: "", PLURNK_AUTH_CLIENT_ID: "fallback-auth-client", PLURNK_AUTH_ISSUER: undefined },
+        { issuer: () => "https://idp.example", clientId: "face-projected-client" },
+    );
+    assert.ok(faceHtml.includes('data-oauth-client-id="face-projected-client"'));
+
+    // 3. Active credential face without face.clientId falls back to daemon PLURNK_AUTH_CLIENT_ID.
+    const daemonAuthHtml = await renderWith(
+        { PLURNK_WEB_OAUTH_CLIENT_ID: "", PLURNK_AUTH_CLIENT_ID: "daemon-auth-client", PLURNK_AUTH_ISSUER: "https://idp.example" },
+        { issuer: () => "https://idp.example" },
+    );
+    assert.ok(daemonAuthHtml.includes('data-oauth-client-id="daemon-auth-client"'));
+
+    // 4. Unauthenticated loopback daemon omits data-oauth-client-id even if stale PLURNK_AUTH_CLIENT_ID sits in env.
+    const unauthHtml = await renderWith(
+        { PLURNK_WEB_OAUTH_CLIENT_ID: "", PLURNK_AUTH_CLIENT_ID: "unused-client", PLURNK_AUTH_ISSUER: "" },
+        null,
+    );
+    assert.doesNotMatch(unauthHtml, /data-oauth-client-id/u);
+
+    // 5. BFF mode omits implicit daemon PLURNK_AUTH_CLIENT_ID projection while still honoring explicit PLURNK_WEB_OAUTH_CLIENT_ID.
+    const bffHtml = await renderWith(
+        {
+            PLURNK_WEB_OAUTH_CLIENT_ID: "",
+            PLURNK_WEB_AUTH_LOGIN_URL: "/bff/login",
+            PLURNK_AUTH_CLIENT_ID: "confidential-bff-client",
+            PLURNK_AUTH_ISSUER: "https://idp.example",
+        },
+        { issuer: () => "https://idp.example" },
+    );
+    assert.doesNotMatch(bffHtml, /data-oauth-client-id/u);
 });

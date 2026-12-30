@@ -109,7 +109,7 @@ function extractRevisionConflict(error) {
  *   readonly getContext: () => WorkspaceSettingsContext,
  *   readonly invoke: (kind: string, params?: Record<string, unknown>, opts?: { requireSession?: boolean, signal?: AbortSignal }) => Promise<unknown>,
  *   readonly setFeedback: (busy: boolean, message?: string, recovery?: string, level?: "idle" | "info" | "success" | "warning" | "error") => void,
- *   readonly buildDownloadHref: (path: string, token?: string | null) => string,
+ *   readonly buildDownloadHref: (path: string) => string,
  *   readonly syncViewMode: () => void,
  *   readonly hideInlineDialogs: () => void,
  *   readonly onFileSaved?: (path: string, revision: FileRevision | null, mimetype: string, size: number) => void,
