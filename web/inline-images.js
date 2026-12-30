@@ -1,6 +1,5 @@
 import { $ } from "on_the_money";
 import { acpOrigin } from "./endpoints.js";
-import { withAccessTokenQuery } from "./oidc.js";
 
 // {§web-inline-images} Only verified raster formats decode into data-URI images; SVG and non-image payloads are rejected.
 export const SAFE_RASTER_IMAGE_MIMES = new Set([
@@ -254,15 +253,6 @@ export function entryUrlForTarget(baseEntryUrl, targetUri) {
     url.search = "";
     url.searchParams.set("target", targetUri);
     return url.href;
-}
-
-/**
- * Append `?access_token=<encodeURIComponent(accessToken)>` for `<img src="/acp/.../entry">` when an active OIDC grant exists.
- * @param {string} entryUrl
- * @returns {string}
- */
-export function entryImageUrl(entryUrl) {
-    return withAccessTokenQuery(entryUrl);
 }
 
 /**

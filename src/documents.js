@@ -151,10 +151,11 @@ const DEFAULT_TEMPLATES_HTML = existsSync(DEFAULT_TEMPLATES_DIR)
  *   readonly brand?: import("./brand.js").BrandConfig,
  *   readonly settingsTabs?: readonly import("./brand.js").LoadedSettingsTab[],
  *   readonly auth?: import("./http.js").AuthConfig,
+ *   readonly oauthClientId?: string | null,
  * }} DocumentBootOptions
  */
 
-/** {§web-document} {§web-directory-documents} {§web-page-shell} {§web-brand} {§web-settings-extensions} {§web-bff-auth} Deterministic HTML shell assembler reading real `.html` files without regex surgery or inline scripts. */
+/** {§web-document} {§web-directory-documents} {§web-page-shell} {§web-brand} {§web-settings-extensions} {§web-oidc} {§web-bff-auth} Deterministic HTML shell assembler reading real `.html` files without regex surgery or inline scripts. */
 export default class Documents {
     #shells;
     #templatesHtml;
@@ -214,6 +215,7 @@ export default class Documents {
         brand = DEFAULT_BRAND,
         settingsTabs = [],
         auth = DEFAULT_AUTH_CONFIG,
+        oauthClientId,
     } = {}) {
         this.#shells = shellsDir ? loadShells(shellsDir) : DEFAULT_SHELLS;
         this.#templatesHtml = templatesHtml !== undefined
@@ -229,7 +231,7 @@ export default class Documents {
         this.#brand = brand;
         this.#settingsTabs = settingsTabs;
         this.#settingsSections = new Set([...BUILTIN_SETTINGS_SECTIONS, ...settingsTabs.map(({ id }) => id)]);
-        this.#auth = auth;
+        this.#auth = oauthClientId !== undefined ? Object.freeze({ ...auth, oauthClientId }) : auth;
     }
 
     /** @returns {ReadonlySet<string>} */
@@ -262,6 +264,9 @@ export default class Documents {
             + ` data-web-version="${escapeHtml(WEB_VERSION)}"`
             + (typeof styleNonce === "string" && styleNonce !== "" ? ` data-style-nonce="${escapeHtml(styleNonce)}"` : "")
             + (customAboutLinks ? ` data-about-links="${escapeHtml(JSON.stringify(this.#brand.aboutLinks))}"` : "")
+            + (typeof this.#auth.oauthClientId === "string" && this.#auth.oauthClientId !== ""
+                ? ` data-oauth-client-id="${escapeHtml(this.#auth.oauthClientId)}"`
+                : "")
             + (this.#auth.loginUrl !== null ? ` data-auth-login-url="${escapeHtml(this.#auth.loginUrl)}"` : "")
             + (this.#auth.logoutUrl !== null
                 ? ` data-auth-logout-url="${escapeHtml(this.#auth.logoutUrl)}" data-auth-logout-method="${escapeHtml(this.#auth.logoutMethod)}"`

@@ -1,6 +1,6 @@
 import { $, on } from "on_the_money";
 import { boundedFetch, createDeadline, raceAbort, readBodyBounded } from "./deadline.js";
-import { acpOrigin, authLoginUrl, authLogoutMethod, authLogoutUrl } from "./endpoints.js";
+import { acpOrigin, authLoginUrl, authLogoutMethod, authLogoutUrl, oauthClientId } from "./endpoints.js";
 import { isPageUnloading, onPageResume, onPageSuspend, visitSignal } from "./page-lifetime.js";
 import { QUERY_ASSUME_SCOPE, clearAssumedScope, readAssumedScope } from "./role-preview.js";
 
@@ -351,7 +351,7 @@ export function clearOidcState() {
 
 /**
  * {§web-oidc} {§web-configuration} Append `?access_token=<accessToken>` (and `?assume_scope=<scope>` when `View as…` preview is active)
- * to WebSocket `/acp`, live-file WebSocket, file download, and `<img src="/acp/.../entry">` URLs when non-empty.
+ * to WebSocket `/acp` and live-file WebSocket URLs when non-empty.
  * @param {string} urlString
  * @param {string | null | undefined} [accessToken]
  */
@@ -640,9 +640,11 @@ export async function recoverFromUnauthorized(options = {}) {
                     return { status: /** @type {const} */ ("unavailable") };
                 }
 
-                const clientId = typeof prm.client_id === "string" && prm.client_id.trim() !== ""
+                const configuredClientId = oauthClientId();
+                const metadataClientId = typeof prm.client_id === "string" && prm.client_id.trim() !== "" && !/\p{Cc}|\s/u.test(prm.client_id.trim())
                     ? prm.client_id.trim()
-                    : DEFAULT_CLIENT_ID;
+                    : null;
+                const clientId = configuredClientId ?? metadataClientId ?? DEFAULT_CLIENT_ID;
                 const webOrigin = currentWebOrigin();
                 const redirectUri = typeof prm.redirect_uri === "string" && prm.redirect_uri.trim() !== ""
                     ? prm.redirect_uri.trim()

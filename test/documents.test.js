@@ -385,9 +385,17 @@ test("{§web-settings-extensions} {§web-workspace-settings} {§web-document} Do
     }
 });
 
-test("{§web-bff-auth} {§web-document} Documents stamps optional BFF auth data-* attributes only when configured", () => {
+test("{§web-oidc} {§web-bff-auth} {§web-document} Documents stamps optional OAuth client ID and BFF auth data-* attributes only when configured", () => {
     const defaultHtml = new Documents(MINIMAL_DOC_OPTS).home().toString();
-    assert.doesNotMatch(defaultHtml, /data-auth-login-url|data-auth-logout-url|data-auth-logout-method/u);
+    assert.doesNotMatch(defaultHtml, /data-oauth-client-id|data-auth-login-url|data-auth-logout-url|data-auth-logout-method/u);
+
+    const oauthDocs = new Documents({
+        ...MINIMAL_DOC_OPTS,
+        oauthClientId: 'spa-client&"pkce"',
+    });
+    const oauthHtml = oauthDocs.home().toString();
+    assert.ok(oauthHtml.includes('data-oauth-client-id="spa-client&amp;&quot;pkce&quot;"'));
+    assert.doesNotMatch(oauthHtml, /data-auth-login-url|data-auth-logout-url/u);
 
     const bffDocs = new Documents({
         ...MINIMAL_DOC_OPTS,
@@ -395,9 +403,11 @@ test("{§web-bff-auth} {§web-document} Documents stamps optional BFF auth data-
             loginUrl: "/oauth2/start?rd={returnTo}&prompt=login",
             logoutUrl: "/auth/logout",
             logoutMethod: "POST",
+            oauthClientId: "explicit-client",
         },
     });
     const html = bffDocs.home().toString();
+    assert.ok(html.includes('data-oauth-client-id="explicit-client"'));
     assert.ok(html.includes('data-auth-login-url="/oauth2/start?rd={returnTo}&amp;prompt=login"'));
     assert.ok(html.includes('data-auth-logout-url="/auth/logout"'));
     assert.ok(html.includes('data-auth-logout-method="POST"'));
@@ -410,7 +420,7 @@ test("{§web-bff-auth} {§web-document} Documents stamps optional BFF auth data-
             logoutMethod: "GET",
         },
     }).search().toString();
-    assert.doesNotMatch(getLogoutHtml, /data-auth-login-url/u);
+    assert.doesNotMatch(getLogoutHtml, /data-oauth-client-id|data-auth-login-url/u);
     assert.ok(getLogoutHtml.includes('data-auth-logout-url="/oauth2/sign_out"'));
     assert.ok(getLogoutHtml.includes('data-auth-logout-method="GET"'));
 });

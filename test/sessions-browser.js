@@ -430,22 +430,50 @@ export default async function verifySessions({ t, consumer, withDaemon, webPacka
         }
     });
 
-    await t.test("{§web-oidc} {§web-diagram-content} end-to-end OIDC Authorization Code + PKCE S256 with ES256 JWKS verification, Mermaid Bearer admission, and independent browser Sign out", { timeout: 90_000 }, async () => {
+    await t.test("{§web-oidc} {§web-diagram-content} {§web-directory-documents} {§web-workspace-files} end-to-end OIDC Authorization Code + PKCE S256 via data-oauth-client-id without metadata client_id, Accept: application/problem+json errors, Bearer Blob downloads, Mermaid admission, and independent browser Sign out", { timeout: 90_000 }, async () => {
         const model = await startModel();
         const idp = await startMockOidcIdp({ clientId: "web-client", autoApprove: false });
+        const filesRoot = await mkdtemp(join(tmpdir(), "plurnk-web-oidc-files-"));
         try {
             await withDaemon({
                 ...model.env,
                 PLURNK_AUTH_ISSUER: idp.issuer,
                 PLURNK_AUTH_CLIENT_ID: "web-client",
             }, async (base) => {
+                // 1. Non-Mermaid 404 routes honor Accept: application/problem+json while preserving HTML error shells for browsers.
+                const problem404 = await fetch(new URL("/missing-route", base), {
+                    headers: { accept: "application/problem+json" },
+                });
+                assert.equal(problem404.status, 404);
+                assert.equal(problem404.headers.get("content-type"), "application/problem+json; charset=utf-8");
+                const problemBody = await problem404.json();
+                assert.equal(problemBody.type, "https://problems.plurnk.xyz/web/route-not-found");
+                assert.equal(problemBody.status, 404);
+
+                const rootShellHtml = await (await fetch(base)).text();
+                assert.ok(rootShellHtml.includes('data-oauth-client-id="web-client"'), "daemon projects PLURNK_AUTH_CLIENT_ID onto <html data-oauth-client-id>");
+
                 const driverToken = idp.mintToken();
                 const setup = createAgent(base, "session1", { Authorization: `Bearer ${driverToken}` });
                 assert.equal((await setup.send({
                     workspace: "workspace1",
                     action: { kind: "session/set_config_option", configId: "model", value: "browser" },
                 })).result.ok, true);
+                assert.equal((await setup.send({
+                    action: { kind: "workspace.create", name: "files-ws", projectRoot: filesRoot },
+                })).result.ok, true);
                 setup.close();
+                const seedFiles = createAgent(base, "", { Authorization: `Bearer ${driverToken}` });
+                assert.equal((await seedFiles.send({
+                    workspace: "files-ws",
+                    action: {
+                        kind: "workspace.files.write",
+                        path: "notes.txt",
+                        content: "Authenticated Blob download payload.\n",
+                        createOnly: true,
+                    },
+                })).result.ok, true);
+                seedFiles.close();
 
                 const browser = await launchBrowser(chromium);
                 try {
@@ -491,11 +519,55 @@ export default async function verifySessions({ t, consumer, withDaemon, webPacka
                         await figure.waitFor();
                         assert.equal(await figure.locator("img").evaluate((img) => img.complete && img.naturalWidth > 0), true);
 
-                        // Browser 2 signs into /search independently
+                        // Browser 1 navigates to /files/files-ws and downloads notes.txt via Authorization: Bearer Blob URL (zero ?access_token=).
+                        /** @type {Array<{ url: string, auth: string | undefined }>} */
+                        const authedFileDownloads = [];
+                        const recordFileReq = (/** @type {import("playwright").Request} */ req) => {
+                            if (req.url().includes("/files?") && req.url().includes("download=1")) {
+                                authedFileDownloads.push({ url: req.url(), auth: req.headers().authorization });
+                            }
+                        };
+                        page.on("request", recordFileReq);
+                        try {
+                            await page.goto(new URL("/files/files-ws", base).href);
+                            const notesDl = page.locator('li[data-file-path="notes.txt"] a[data-file-download]');
+                            await notesDl.waitFor({ state: "visible" });
+                            assert.equal((await notesDl.getAttribute("href") ?? "").includes("access_token"), false);
+                            const [dl] = await Promise.all([
+                                page.waitForEvent("download"),
+                                notesDl.click(),
+                            ]);
+                            assert.equal(dl.suggestedFilename(), "notes.txt");
+                            const dlStream = await dl.createReadStream();
+                            const dlBody = Buffer.concat(await Array.fromAsync(dlStream)).toString("utf8");
+                            assert.equal(dlBody, "Authenticated Blob download payload.\n");
+                            assert.equal(authedFileDownloads.length, 1);
+                            assert.equal(authedFileDownloads[0].url.includes("access_token"), false);
+                            assert.match(authedFileDownloads[0].auth ?? "", /^Bearer\s+\S+$/u);
+                        } finally {
+                            page.off("request", recordFileReq);
+                        }
+
+                        // Browser 2 signs into /search independently against pure RFC 9728 metadata (with client_id stripped from /.well-known/oauth-protected-resource),
+                        // proving <html data-oauth-client-id="web-client"> alone satisfies PKCE S256 discovery.
                         const second = await other.newPage();
                         second.setDefaultTimeout(10_000);
+                        let strippedProtectedResource = 0;
+                        await second.route("**/oauth-protected-resource", async (route) => {
+                            const upstream = await route.fetch();
+                            const json = await upstream.json();
+                            delete json.client_id;
+                            strippedProtectedResource += 1;
+                            await route.fulfill({
+                                status: upstream.status(),
+                                headers: { ...upstream.headers(), "content-type": "application/json" },
+                                body: JSON.stringify(json),
+                            });
+                        });
                         await second.goto(new URL("/search", base).href);
                         await second.waitForURL((url) => new URL(url).origin === idp.issuer && new URL(url).pathname === "/authorize");
+                        assert.equal(strippedProtectedResource, 1);
+                        assert.equal(new URL(second.url()).searchParams.get("client_id"), "web-client");
                         await second.getByRole("button", { name: "Continue", exact: true }).click();
                         await second.waitForURL(new URL("/search", base).href);
                         await second.locator('main[data-connection="connected"]').waitFor();
@@ -529,7 +601,7 @@ export default async function verifySessions({ t, consumer, withDaemon, webPacka
                 }
             });
         } finally {
-            await Promise.allSettled([model.close(), idp.close()]);
+            await Promise.allSettled([model.close(), idp.close(), rm(filesRoot, { recursive: true, force: true })]);
         }
     });
 }

@@ -637,6 +637,69 @@ test("{§web-workspace-files} {§web-arrival} {§web-configuration} {§web-diagr
         assert.equal(await page.locator("[data-file-editor]").isVisible(), false);
         assert.equal(await page.locator("a[data-file-editor-download]").isVisible(), true);
 
+        // 7b. Header-authenticated Blob downloads on both editor and tree download controls attach Authorization: Bearer without ?access_token= in href or request URLs (#281).
+        /** @type {Array<{ url: string, auth: string | undefined }>} */
+        const fileDownloadRequests = [];
+        const onDownloadReq = (/** @type {import("playwright").Request} */ req) => {
+            if (req.url().includes("/files?") && req.url().includes("download=1")) {
+                fileDownloadRequests.push({ url: req.url(), auth: req.headers().authorization });
+            }
+        };
+        await page.evaluate(() => {
+            const created = /** @type {string[]} */ ([]);
+            const origCreate = URL.createObjectURL.bind(URL);
+            URL.createObjectURL = (obj) => {
+                const u = origCreate(obj);
+                created.push(u);
+                return u;
+            };
+            /** @type {any} */ (window).__createdBlobUrls = created;
+        });
+        page.on("request", onDownloadReq);
+        try {
+            const editorDl = page.locator("a[data-file-editor-download]");
+            await editorDl.focus();
+            const editorHref = await editorDl.getAttribute("href") ?? "";
+            assert.equal(editorHref.includes("access_token"), false, `editor download href must not leak access_token: ${editorHref}`);
+            const [editorDownload] = await Promise.all([
+                page.waitForEvent("download"),
+                editorDl.click(),
+            ]);
+            assert.equal(editorDownload.suggestedFilename(), "logo.png");
+            const editorStream = await editorDownload.createReadStream();
+            const editorBytes = Buffer.concat(await Array.fromAsync(editorStream));
+            assert.deepEqual(editorBytes, VALID_PNG);
+
+            await page.locator("button[data-file-back]").click();
+            await page.locator("input[data-files-filter]").fill("");
+            const rowDl = page.locator('li[data-file-path="README.md"] a[data-file-download]');
+            await rowDl.focus();
+            const rowHref = await rowDl.getAttribute("href") ?? "";
+            assert.equal(rowHref.includes("access_token"), false, `row download href must not leak access_token: ${rowHref}`);
+            const [rowDownload] = await Promise.all([
+                page.waitForEvent("download"),
+                rowDl.click(),
+            ]);
+            assert.equal(rowDownload.suggestedFilename(), "README.md");
+            const rowStream = await rowDownload.createReadStream();
+            const rowText = Buffer.concat(await Array.fromAsync(rowStream)).toString("utf8");
+            assert.match(rowText, /^# Read Only Docs/u);
+
+            const createdBlobUrls = await page.evaluate(() => /** @type {string[]} */ (/** @type {any} */ (window).__createdBlobUrls));
+            assert.equal(createdBlobUrls.length, 2);
+            for (const blobUrl of createdBlobUrls) {
+                assert.equal(blobUrl.startsWith("blob:"), true, `expected blob: URL, got ${blobUrl}`);
+            }
+
+            assert.equal(fileDownloadRequests.length, 2);
+            for (const seen of fileDownloadRequests) {
+                assert.equal(seen.url.includes("access_token"), false, `download request URL leaked access_token: ${seen.url}`);
+                assert.equal(seen.auth, "Bearer files-rw-token");
+            }
+        } finally {
+            page.off("request", onDownloadReq);
+        }
+
         // 8. Fresh read-only context loads 0 KB of CodeMirror/Yjs across direct `/files/docs-ro` browsing and previews.
         const roOnlyCtx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
         try {

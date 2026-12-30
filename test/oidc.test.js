@@ -20,6 +20,7 @@ import {
     isModuleDocument,
     mermaidUrl,
     notificationsUrl,
+    oauthClientId,
     onDaemonPolicy,
     onDaemonSurfaces,
     onServiceVersion,
@@ -74,6 +75,7 @@ import {
     writeOidcGrant,
 } from "../web/oidc.js";
 import { matchSnippet, orderByReply, truncateSingleLine } from "../web/session-selection.js";
+import { downloadAuthenticatedBlob } from "../web/share-download.js";
 
 function createMemoryStorage() {
     /** @type {Map<string, string>} */
@@ -408,8 +410,8 @@ test("{§web-configuration} {§web-page-shell} {§web-oidc} View-as monotonic re
         "ws://127.0.0.1:4100/acp?assume_scope=files%3Aread%3Aalpha",
     );
     assert.equal(
-        withAccessTokenQuery("http://127.0.0.1:4100/acp/7/files?path=notes.md&download=1", "jwt-tok"),
-        "http://127.0.0.1:4100/acp/7/files?path=notes.md&download=1&access_token=jwt-tok&assume_scope=files%3Aread%3Aalpha",
+        withAccessTokenQuery("ws://127.0.0.1:4100/acp/7/files/live?path=notes.md", "jwt-tok"),
+        "ws://127.0.0.1:4100/acp/7/files/live?path=notes.md&access_token=jwt-tok&assume_scope=files%3Aread%3Aalpha",
     );
     assert.ok(env.sessionStorage.getItem(ASSUME_SCOPE_KEY));
 
@@ -811,4 +813,123 @@ test("{§web-page-shell} {§web-oidc} daemon HTTP module surfaces normalize clea
     await new Promise((resolve) => setTimeout(resolve, 25));
     assert.equal(siblingMessages, 1, "sibling BroadcastChannel receives grant change");
     assert.equal(localGrantChanges, 1, "sender tab fires onOidcGrantChange once synchronously without BroadcastChannel self-echo");
+});
+
+test("{§web-oidc} {§web-configuration} {§web-workspace-files} data-oauth-client-id resolves PKCE client_id without non-RFC 9728 metadata extensions and downloadAuthenticatedBlob attaches Bearer headers with object-URL cleanup (#281)", async (t) => {
+    const env = installBrowserEnv(t, {
+        origin: "http://127.0.0.1:4100",
+        pathname: "/files/alpha",
+        dataset: {
+            acpUrl: "http://127.0.0.1:4200/acp",
+            oauthClientId: "boot-pkce-client",
+        },
+    });
+    assert.equal(oauthClientId(), "boot-pkce-client");
+
+    // 1. Pure RFC 9728 Protected Resource Metadata (omitting client_id) resolves client_id from <html data-oauth-client-id>,
+    //    and <html data-oauth-client-id> also overrides any legacy metadata client_id when both are present.
+    const discoveryFetch = async (/** @type {RequestInfo | URL} */ input) => {
+        const url = String(input);
+        if (url === "http://127.0.0.1:4200/.well-known/oauth-protected-resource") {
+            return Response.json({
+                resource: "http://127.0.0.1:4200",
+                authorization_servers: ["http://127.0.0.1:4300"],
+                scopes_supported: ["openid", "files:read"],
+            });
+        }
+        if (url === "http://127.0.0.1:4300/.well-known/openid-configuration") {
+            return Response.json({
+                issuer: "http://127.0.0.1:4300",
+                authorization_endpoint: "http://127.0.0.1:4300/authorize",
+                token_endpoint: "http://127.0.0.1:4300/token",
+            });
+        }
+        throw new Error(`Unexpected discovery URL: ${url}`);
+    };
+
+    const redirected = await recoverFromUnauthorized({ redirectOnDiscovery: true, fetchImpl: discoveryFetch });
+    assert.equal(redirected.status, "redirecting");
+    assert.equal(new URL(env.assigned[0]).searchParams.get("client_id"), "boot-pkce-client");
+    const savedTx = JSON.parse(env.sessionStorage.getItem(OIDC_PKCE_KEY) ?? "null");
+    assert.equal(savedTx?.clientId, "boot-pkce-client");
+
+    // Precedence over legacy metadata client_id when both exist:
+    env.assigned.length = 0;
+    const overrideRes = await recoverFromUnauthorized({
+        redirectOnDiscovery: true,
+        fetchImpl: async (input) => String(input).endsWith("/oauth-protected-resource")
+            ? Response.json({
+                resource: "http://127.0.0.1:4200",
+                authorization_servers: ["http://127.0.0.1:4300"],
+                client_id: "legacy-prm-client",
+            })
+            : discoveryFetch(input),
+    });
+    assert.equal(overrideRes.status, "redirecting");
+    assert.equal(new URL(env.assigned[0]).searchParams.get("client_id"), "boot-pkce-client");
+
+    // Default fallback to "plurnk-web" when both data-oauth-client-id and metadata client_id are absent:
+    delete globalThis.document.documentElement.dataset.oauthClientId;
+    assert.equal(oauthClientId(), null);
+    env.assigned.length = 0;
+    const fallbackRes = await recoverFromUnauthorized({ redirectOnDiscovery: true, fetchImpl: discoveryFetch });
+    assert.equal(fallbackRes.status, "redirecting");
+    assert.equal(new URL(env.assigned[0]).searchParams.get("client_id"), "plurnk-web");
+
+    // 2. downloadAuthenticatedBlob attaches Authorization: Bearer + Plurnk-Assume-Scope with zero ?access_token= query leakage
+    //    and revokes its ephemeral blob: URL after trigger.
+    writeOidcGrant({
+        acpOrigin: "http://127.0.0.1:4200",
+        issuer: "http://127.0.0.1:4300",
+        clientId: "boot-pkce-client",
+        tokenEndpoint: "http://127.0.0.1:4300/token",
+        accessToken: "hdr.download-jwt.sig",
+    });
+    setAssumedScope({
+        role: "files-read",
+        label: "File reader",
+        scope: "files:read:alpha",
+        workspaceName: "alpha",
+        workspaceId: 7,
+    });
+    t.after(() => {
+        clearAssumedScope();
+        clearOidcState();
+    });
+
+    /** @type {Array<{ url: string, auth: string | null, assume: string | null }>} */
+    const downloadHits = [];
+    const ac = new AbortController();
+    const saved = await downloadAuthenticatedBlob(
+        "http://127.0.0.1:4200/acp/7/files?path=docs%2Freport.pdf&download=1",
+        "report.pdf",
+        ac.signal,
+        {
+            revokeDelayMs: 5,
+            fetchImpl: async (input, init) => {
+                const reqUrl = String(input);
+                const hdrs = new Headers(init?.headers);
+                downloadHits.push({
+                    url: reqUrl,
+                    auth: hdrs.get("authorization"),
+                    assume: hdrs.get("plurnk-assume-scope"),
+                });
+                return new Response(new Uint8Array([1, 2, 3, 4, 5]), {
+                    status: 200,
+                    headers: {
+                        "content-type": "application/pdf",
+                        "content-disposition": 'attachment; filename="quarterly-report.pdf"',
+                    },
+                });
+            },
+        },
+    );
+    assert.deepEqual(saved, { filename: "quarterly-report.pdf", sizeBytes: 5 });
+    assert.deepEqual(downloadHits, [{
+        url: "http://127.0.0.1:4200/acp/7/files?path=docs%2Freport.pdf&download=1",
+        auth: "Bearer hdr.download-jwt.sig",
+        assume: "files:read:alpha",
+    }]);
+    assert.equal(downloadHits[0].url.includes("access_token"), false);
+    assert.equal(downloadHits[0].url.includes("assume_scope"), false);
 });

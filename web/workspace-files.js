@@ -4,17 +4,17 @@ import { $, $$, on, the } from "on_the_money";
 import { settingsPath } from "../src/directory-addresses.js";
 import accessHeaders from "./access-headers.js";
 import { boundedFetch, readBodyBounded } from "./deadline.js";
-import { canManageWorkspaceMembers, workspaceFileUrl } from "./endpoints.js";
+import { acpOrigin, canManageWorkspaceMembers, workspaceFileUrl } from "./endpoints.js";
 import describeFailure, { formatProblemRecord } from "./failure.js";
 import { buildFileTree, formatFileSize } from "./file-merge.js";
 import {
-    ensureValidAccessToken,
     hasActiveOidcGrant,
     recoverFromUnauthorized,
-    withAccessTokenQuery,
 } from "./oidc.js";
 import { navigateTo } from "./page-lifetime.js";
 import problemFromResponse from "./problem-response.js";
+import { readAssumedScope } from "./role-preview.js";
+import { downloadAuthenticatedBlob } from "./share-download.js";
 import { isRasterImageFile, mountWorkspaceFileEditor, parseRevision } from "./workspace-file-editor.js";
 import { isRecord } from "./workspace-records.js";
 
@@ -26,6 +26,8 @@ import { isRecord } from "./workspace-records.js";
 const FILES_PAGE_LIMIT = 500;
 const MAX_FILES_PAGES = 20;
 const FILE_UPLOAD_TIMEOUT_MS = 60_000;
+const FILE_DOWNLOAD_OPEN_TIMEOUT_MS = 60_000;
+const FILE_DOWNLOAD_BODY_TIMEOUT_MS = 120_000;
 const UPLOAD_ERROR_BODY_TIMEOUT_MS = 5_000;
 
 /** @param {unknown} raw @returns {WorkspaceFileEntry | null} */
@@ -114,11 +116,10 @@ export function mountWorkspaceFilesPanel(panel, {
     };
     const hidesRulesLink = () => !canManageRules();
 
-    /** @param {string} path @param {string | null} [token] @returns {string} */
-    function buildDownloadHref(path, token) {
+    /** @param {string} path @returns {string} */
+    function buildDownloadHref(path) {
         const { workspaceId } = getContext();
-        const raw = workspaceFileUrl(workspaceId, path, { download: true });
-        return withAccessTokenQuery(raw, token);
+        return workspaceFileUrl(workspaceId, path, { download: true });
     }
 
     function hideInlineDialogs() {
@@ -605,20 +606,34 @@ export function mountWorkspaceFilesPanel(panel, {
         }
     }
 
-    /** @param {Element} anchor */
-    function refreshDownloadAnchorToken(anchor) {
-        if (!(anchor instanceof HTMLAnchorElement)) return;
+    function shouldFetchDownloadBlob() {
+        if (hasActiveOidcGrant() || readAssumedScope() !== null) return true;
+        const locOrigin = globalThis.location?.origin;
+        return typeof locOrigin === "string" && locOrigin !== "" && locOrigin !== "null" && acpOrigin() !== locOrigin;
+    }
+
+    /** @param {HTMLAnchorElement} anchor */
+    async function downloadWorkspaceFile(anchor) {
         const dlPath = anchor.dataset.downloadPath ?? editor.getOpenPath() ?? "";
-        if (!dlPath) return;
-        if (!hasActiveOidcGrant()) {
-            anchor.href = buildDownloadHref(dlPath, null);
-            return;
+        if (!dlPath || anchor.dataset.downloading === "true") return;
+        const { signal } = getContext();
+        const fallbackFilename = dlPath.split("/").pop() || "file";
+        anchor.dataset.downloading = "true";
+        anchor.setAttribute("aria-busy", "true");
+        try {
+            await downloadAuthenticatedBlob(buildDownloadHref(dlPath), fallbackFilename, signal, {
+                openTimeoutMs: FILE_DOWNLOAD_OPEN_TIMEOUT_MS,
+                bodyTimeoutMs: FILE_DOWNLOAD_BODY_TIMEOUT_MS,
+            });
+        } catch (error) {
+            if (!signal.aborted) {
+                const { message, recovery } = await describeFailure(error);
+                setFeedback(false, message, recovery, "error");
+            }
+        } finally {
+            delete anchor.dataset.downloading;
+            anchor.removeAttribute("aria-busy");
         }
-        void ensureValidAccessToken()
-            .then((token) => {
-                anchor.href = buildDownloadHref(dlPath, token);
-            })
-            .catch(() => {});
     }
 
     const offs = [
@@ -717,11 +732,16 @@ export function mountWorkspaceFilesPanel(panel, {
         on(panel, "click", "[data-files-new-cancel], [data-files-new-folder-cancel]", () => {
             hideInlineDialogs();
         }),
-        on(panel, "pointerdown", "a[data-file-download], a[data-file-editor-download]", (_event, anchor) => {
-            refreshDownloadAnchorToken(anchor);
-        }),
-        on(panel, "focusin", "a[data-file-download], a[data-file-editor-download]", (_event, anchor) => {
-            refreshDownloadAnchorToken(anchor);
+        on(panel, "click", "a[data-file-download], a[data-file-editor-download]", (event, anchor) => {
+            if (!(anchor instanceof HTMLAnchorElement)) return;
+            if (event instanceof MouseEvent && event.button !== 0) return;
+            if (!shouldFetchDownloadBlob()) {
+                const dlPath = anchor.dataset.downloadPath ?? editor.getOpenPath() ?? "";
+                if (dlPath) anchor.href = buildDownloadHref(dlPath);
+                return;
+            }
+            event.preventDefault();
+            void downloadWorkspaceFile(anchor);
         }),
         on(panel, "submit", "form[data-files-new-folder-form]", (event, form) => {
             event.preventDefault();
