@@ -1,5 +1,11 @@
 # @plurnk/plurnk-web
 
+## 14.6.0
+
+### Minor Changes
+
+- **5-Layer Functionality `opt-in` Posture, Session Selectors, Persona Bindings & Confinement Parity:** Support 3-state `active` / `opt-in` / `disabled` Functionality posture controls, session-scoped `skills` and `mcp` selection, persona `skills` and `mcp` selector bindings, and daemon egress/confinement disclosure hiding across `Models`, `MCP`, and `HTTP` settings (`#278`), and advance `@plurnk/*` floors through `^14.9.1` (`#276`, `#277`).
+
 ## 14.5.0
 
 ### Minor Changes
