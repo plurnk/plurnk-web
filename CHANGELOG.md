@@ -1,5 +1,11 @@
 # @plurnk/plurnk-web
 
+## 14.7.0
+
+### Minor Changes
+
+- **RFC 9457 `application/problem+json`, OAuth CIMD & Blob Downloads:** Parse RFC 9457 `application/problem+json` error envelopes across `endpoints.js` and `workspace-files.js`, support `data-oauth-client-id` (`window.__PLURNK_WEB__.oauthClientId`) for URL-based OAuth Client ID Metadata Documents alongside dynamic registration, download binary workspace files via `Blob` object URLs (`#281`), admit native Claude `"max"` reasoning effort options (`#282`), and advance `@plurnk/*` floors through `^14.10.0` (`#280`).
+
 ## 14.6.0
 
 ### Minor Changes
