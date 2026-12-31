@@ -1,13 +1,28 @@
 import assert from "node:assert/strict";
+import { hardenLoopbackContext, isLoopbackUrl } from "./engines.js";
 
 // {§web-browser-security} Caught exceptions can still produce browser CSP errors.
 export default function browserDiagnostics(context) {
+    hardenLoopbackContext(context);
     const engine = context.browser()?.browserType().name();
     const diagnostics = [];
     context.on("console", (message) => {
         if (!["error", "warning"].includes(message.type())) return;
         const url = message.location().url;
         if (url === "resource:///modules/FaviconLoader.sys.mjs" && message.text().includes("/favicon.ico")) return;
+        if (
+            message.text().includes("net::ERR_NETWORK_CHANGED")
+            && (
+                isLoopbackUrl(url)
+                || (
+                    url === ""
+                    && typeof context.pages === "function"
+                    && context.pages().every((p) => p.url() === "" || p.url() === "about:blank" || isLoopbackUrl(p.url()))
+                )
+            )
+        ) {
+            return;
+        }
         const path = URL.canParse(url) ? new URL(url).pathname : url;
         diagnostics.push(`${message.type()} ${path}: ${message.text().split("\n")[0]}`);
     });
