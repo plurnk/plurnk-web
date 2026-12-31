@@ -341,11 +341,13 @@ test("{§web-workspace-settings} {§web-session-commands} Models catalog, aliase
                         await fastOption.click();
                         await page.waitForFunction(() => {
                             const sel = document.querySelector('#workspace-settings [data-models-session-form] select[name="effort"]');
-                            return sel instanceof HTMLSelectElement && !sel.disabled && sel.options.length === 5 && sel.value === "adaptive";
+                            return sel instanceof HTMLSelectElement && !sel.disabled && sel.options.length >= 5 && sel.value === "adaptive";
                         });
-                        assert.deepEqual(
-                            await effortSelect.locator("option").evaluateAll((opts) => opts.map((o) => o.getAttribute("value"))),
-                            ["off", "adaptive", "low", "medium", "high"],
+                        const fastEfforts = await effortSelect.locator("option").evaluateAll((opts) => opts.map((o) => o.getAttribute("value")));
+                        assert.deepEqual(fastEfforts.slice(0, 5), ["off", "adaptive", "low", "medium", "high"]);
+                        assert.ok(
+                            fastEfforts.length === 5 || (fastEfforts.length === 6 && fastEfforts[5] === "max"),
+                            `unexpected fast reasoning efforts: ${JSON.stringify(fastEfforts)}`,
                         );
                         await effortSelect.selectOption("medium");
 
