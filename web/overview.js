@@ -285,8 +285,8 @@ export default function observeOverview(panel, {
             if (
                 searchAbort !== null
                 && isRecord(payload)
-                && payload.event !== "notifications/resync"
-                && payload.event !== "notifications/snapshot"
+                && payload.type !== "xyz.plurnk.notifications.resync"
+                && payload.type !== "xyz.plurnk.notifications.snapshot"
             ) {
                 inFlightNotifications.push(payload);
             }

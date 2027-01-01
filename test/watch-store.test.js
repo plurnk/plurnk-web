@@ -29,11 +29,13 @@ test("{§web-search} {§web-session-directory} watch-store classifies active lif
 
     let state = createWatchState();
     const snapshot = reduceWatchNotification(state, {
-        id: 5,
-        event: "notifications/snapshot",
-        timestamp: 1000,
-        workspaceId: 1,
-        sessionId: null,
+        specversion: "1.0",
+        id: "5",
+        source: "plurnk:///workspaces/1",
+        type: "xyz.plurnk.notifications.snapshot",
+        time: "2026-11-22T00:00:00.000Z",
+        datacontenttype: "application/json",
+        workspaceid: 1,
         data: {
             reason: "initial",
             epoch: "e1",
@@ -63,11 +65,14 @@ test("{§web-search} {§web-session-directory} watch-store classifies active lif
     assert.equal(state.omitted, 1);
 
     const woke = reduceWatchNotification(state, {
-        id: 6,
-        event: "loop/started",
-        timestamp: 1100,
-        workspaceId: 1,
-        sessionId: 1,
+        specversion: "1.0",
+        id: "6",
+        source: "plurnk:///workspaces/1/sessions/1",
+        type: "xyz.plurnk.loop.started",
+        time: "2026-11-22T00:00:00.000Z",
+        datacontenttype: "application/json",
+        workspaceid: 1,
+        sessionid: 1,
         data: {
             sessionId: 1,
             loopId: 3,
@@ -100,11 +105,14 @@ test("{§web-search} {§web-session-directory} watch-store classifies active lif
     assert.equal(materialized?.title, "Older Thread");
 
     const unarchive = reduceWatchNotification(state, {
-        id: 7,
-        event: "session/archived",
-        timestamp: 1200,
-        workspaceId: 1,
-        sessionId: 9,
+        specversion: "1.0",
+        id: "7",
+        source: "plurnk:///workspaces/1/sessions/9",
+        type: "xyz.plurnk.session.archived",
+        time: "2026-11-22T00:00:00.000Z",
+        datacontenttype: "application/json",
+        workspaceid: 1,
+        sessionid: 9,
         data: { id: 9, archivedAt: null, sessionIds: [9] },
     });
     assert.equal(unarchive.resyncRequired, true);
@@ -112,11 +120,12 @@ test("{§web-search} {§web-session-directory} watch-store classifies active lif
 
 test("{§web-search} {§web-workspace-settings} {§web-page-shell} watch-store handles workspace/deleted and storage/changed transitions and storage-format projects quiet header badges", () => {
     let state = reduceWatchNotification(createWatchState(), {
-        id: 1,
-        event: "notifications/snapshot",
-        timestamp: 1000,
-        workspaceId: null,
-        sessionId: null,
+        specversion: "1.0",
+        id: "1",
+        source: "plurnk:///",
+        type: "xyz.plurnk.notifications.snapshot",
+        time: "2026-11-22T00:00:00.000Z",
+        datacontenttype: "application/json",
         data: {
             reason: "initial",
             epoch: "e2",
@@ -141,11 +150,12 @@ test("{§web-search} {§web-workspace-settings} {§web-page-shell} watch-store h
 
     // storage/changed transitions state.storage and deduplicates identical repeats
     const pressure = reduceWatchNotification(state, {
-        id: 2,
-        event: "storage/changed",
-        timestamp: 1100,
-        workspaceId: null,
-        sessionId: null,
+        specversion: "1.0",
+        id: "2",
+        source: "plurnk:///",
+        type: "xyz.plurnk.storage.changed",
+        time: "2026-11-22T00:00:00.000Z",
+        datacontenttype: "application/json",
         data: {
             state: "pressure",
             usedBytes: 85 * 1024 * 1024,
@@ -158,11 +168,12 @@ test("{§web-search} {§web-workspace-settings} {§web-page-shell} watch-store h
     assert.equal(pressure.state.storage?.state, "pressure");
     assert.equal(pressure.state.storage?.percent, 85);
     const repeat = reduceWatchNotification(pressure.state, {
-        id: 3,
-        event: "storage/changed",
-        timestamp: 1200,
-        workspaceId: null,
-        sessionId: null,
+        specversion: "1.0",
+        id: "3",
+        source: "plurnk:///",
+        type: "xyz.plurnk.storage.changed",
+        time: "2026-11-22T00:00:00.000Z",
+        datacontenttype: "application/json",
         data: {
             state: "pressure",
             usedBytes: 85 * 1024 * 1024,
@@ -175,11 +186,13 @@ test("{§web-search} {§web-workspace-settings} {§web-page-shell} watch-store h
 
     // workspace/deleted prunes workspace, sessions, and gates cleanly
     const deleted = reduceWatchNotification(repeat.state, {
-        id: 4,
-        event: "workspace/deleted",
-        timestamp: 1300,
-        workspaceId: 1,
-        sessionId: null,
+        specversion: "1.0",
+        id: "4",
+        source: "plurnk:///workspaces/1",
+        type: "xyz.plurnk.workspace.deleted",
+        time: "2026-11-22T00:00:00.000Z",
+        datacontenttype: "application/json",
+        workspaceid: 1,
         data: { id: 1, name: "alpha", deletedFiles: false, reclaimedBytes: 2048 },
     });
     state = deleted.state;
@@ -261,10 +274,12 @@ test("{§web-workspace-tabs} {§web-session-observer} applyWorkbenchNotification
     };
 
     applyWorkbenchNotification({
-        id: 10,
-        event: "notifications/snapshot",
-        workspaceId: null,
-        sessionId: null,
+        specversion: "1.0",
+        id: "10",
+        source: "plurnk:///",
+        type: "xyz.plurnk.notifications.snapshot",
+        time: "2026-11-22T00:00:00.000Z",
+        datacontenttype: "application/json",
         data: {
             reason: "initial",
             workspaces: [{ id: 7, name: "renamed-after-oidc", projectRoot: null, projectLabel: null }],
@@ -276,20 +291,25 @@ test("{§web-workspace-tabs} {§web-session-observer} applyWorkbenchNotification
     assert.deepEqual(metas, [{ workspaceName: "renamed-after-oidc", projectRoot: null, projectLabel: null }]);
 
     applyWorkbenchNotification({
-        id: 11,
-        event: "workspace/renamed",
-        workspaceId: 7,
-        sessionId: null,
+        specversion: "1.0",
+        id: "11",
+        source: "plurnk:///workspaces/7",
+        type: "xyz.plurnk.workspace.renamed",
+        time: "2026-11-22T00:00:00.000Z",
+        datacontenttype: "application/json",
+        workspaceid: 7,
         data: { id: 7, name: "renamed-live" },
     }, ctx);
     assert.deepEqual(renamed, ["renamed-live"]);
     assert.equal(reconciled, 1);
 
     applyWorkbenchNotification({
-        id: 12,
-        event: "notifications/snapshot",
-        workspaceId: null,
-        sessionId: null,
+        specversion: "1.0",
+        id: "12",
+        source: "plurnk:///",
+        type: "xyz.plurnk.notifications.snapshot",
+        time: "2026-11-22T00:00:00.000Z",
+        datacontenttype: "application/json",
         data: { reason: "overflow" },
     }, ctx);
     assert.equal(resynced, 1);

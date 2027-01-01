@@ -907,15 +907,16 @@ test("{§web-brand} {§web-document} default XDG theme.css discovery, live reloa
     const broadcastConfigReload = () => {
         eventSeq += 1;
         const envelope = {
-            id: eventSeq,
-            event: "config/changed",
-            timestamp: Date.now(),
-            workspaceId: null,
-            sessionId: null,
+            specversion: "1.0",
+            id: String(eventSeq),
+            source: "plurnk:///",
+            type: "xyz.plurnk.config.changed",
+            time: new Date().toISOString(),
+            datacontenttype: "application/json",
             data: { workspaceId: null, scope: "service", key: "*" },
         };
         for (const client of watchClients) {
-            if (!client.writableEnded) sendSseEvent(client, "config/changed", envelope);
+            if (!client.writableEnded) sendSseEvent(client, "xyz.plurnk.config.changed", envelope);
         }
     };
 
@@ -936,12 +937,13 @@ test("{§web-brand} {§web-document} default XDG theme.css discovery, live reloa
                 "cache-control": "no-cache",
                 connection: "keep-alive",
             });
-            sendSseEvent(res, "notifications/snapshot", {
-                id: eventSeq,
-                event: "notifications/snapshot",
-                timestamp: Date.now(),
-                workspaceId: null,
-                sessionId: null,
+            sendSseEvent(res, "xyz.plurnk.notifications.snapshot", {
+                specversion: "1.0",
+                id: String(eventSeq),
+                source: "plurnk:///",
+                type: "xyz.plurnk.notifications.snapshot",
+                time: new Date().toISOString(),
+                datacontenttype: "application/json",
                 data: {
                     reason: "initial",
                     epoch: "epoch-227",

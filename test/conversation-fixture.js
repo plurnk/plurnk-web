@@ -236,8 +236,8 @@ export default async function conversationFixture(entryURL = new URL("./conversa
         push: acp.push,
         pushFrame: acp.pushFrame,
         pushNotification: (envelope) => {
-            const eventName = typeof envelope?.event === "string" ? envelope.event : "message";
-            const idPart = typeof envelope?.id === "number" ? `id: ${envelope.id}\n` : "";
+            const eventName = typeof envelope?.type === "string" ? envelope.type : "message";
+            const idPart = (typeof envelope?.id === "string" || typeof envelope?.id === "number") ? `id: ${envelope.id}\n` : "";
             const chunk = `${idPart}event: ${eventName}\ndata: ${JSON.stringify(envelope)}\n\n`;
             for (const res of notificationStreams) {
                 if (!res.writableEnded) res.write(chunk);

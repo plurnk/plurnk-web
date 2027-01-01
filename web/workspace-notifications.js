@@ -11,31 +11,33 @@ import { readAssumedScope } from "./role-preview.js";
 import { createWatchState, isRecord, projectWatchOverview, reduceWatchNotification } from "./watch-store.js";
 
 const NOTIFICATION_EVENT_SET = new Set([
-    "notifications/snapshot",
-    "notifications/resync",
-    "config/changed",
-    "workspace/created",
-    "workspace/renamed",
-    "workspace/archived",
-    "workspace/deleted",
-    "workspace/file-changed",
-    "storage/changed",
-    "functionality/changed",
-    "session/created",
-    "session/archived",
-    "session/deleted",
-    "session/titled",
-    "session/policy",
-    "session/replied",
-    "loop/started",
-    "loop/parked",
-    "loop/proposal",
-    "loop/interaction",
-    "loop/gate-settled",
-    "loop/terminated",
-    "stream/concluded",
-    "notice/event",
-    "service/hibernating",
+    "xyz.plurnk.notifications.snapshot",
+    "xyz.plurnk.notifications.resync",
+    "xyz.plurnk.config.changed",
+    "xyz.plurnk.workspace.created",
+    "xyz.plurnk.workspace.renamed",
+    "xyz.plurnk.workspace.archived",
+    "xyz.plurnk.workspace.deleted",
+    "xyz.plurnk.workspace.file-changed",
+    "xyz.plurnk.workspace.entry-changed",
+    "xyz.plurnk.schedule.changed",
+    "xyz.plurnk.storage.changed",
+    "xyz.plurnk.functionality.changed",
+    "xyz.plurnk.session.created",
+    "xyz.plurnk.session.archived",
+    "xyz.plurnk.session.deleted",
+    "xyz.plurnk.session.titled",
+    "xyz.plurnk.session.policy",
+    "xyz.plurnk.session.replied",
+    "xyz.plurnk.loop.started",
+    "xyz.plurnk.loop.parked",
+    "xyz.plurnk.loop.proposal",
+    "xyz.plurnk.loop.interaction",
+    "xyz.plurnk.loop.gate-settled",
+    "xyz.plurnk.loop.terminated",
+    "xyz.plurnk.stream.concluded",
+    "xyz.plurnk.notice.event",
+    "xyz.plurnk.service.hibernating",
 ]);
 
 // {§web-session-directory} Bounded timers for cross-tab follower settlement and plain-HTTP LAN leader leases.
@@ -136,7 +138,7 @@ function syncLiveBrandTheme() {
  */
 
 /**
- * Synthesize a live `notifications/snapshot` envelope from the reduced `WatchState` (`_cached: true` marks hub replay).
+ * Synthesize a live `xyz.plurnk.notifications.snapshot` envelope from the reduced `WatchState` (`_cached: true` marks hub replay).
  * @param {import("./watch-store.js").WatchState} state
  * @returns {Record<string, unknown> | null}
  */
@@ -144,10 +146,12 @@ function buildLiveSnapshot(state) {
     if (!state.hydrated) return null;
     const projected = projectWatchOverview(state);
     return {
-        id: state.lastEventId,
-        event: "notifications/snapshot",
-        workspaceId: null,
-        sessionId: null,
+        specversion: "1.0",
+        id: state.epoch !== null && state.epoch.length > 0 ? `${state.epoch}:${state.lastEventId}` : String(state.lastEventId),
+        source: "plurnk:///",
+        type: "xyz.plurnk.notifications.snapshot",
+        time: new Date().toISOString(),
+        datacontenttype: "application/json",
         _cached: true,
         data: {
             reason: "initial",
@@ -166,19 +170,19 @@ function buildLiveSnapshot(state) {
  */
 function matchesListenerWorkspace(payload, workspaceId) {
     if (workspaceId === undefined) return true;
-    const event = typeof payload.event === "string" ? payload.event : "";
+    const event = typeof payload.type === "string" ? payload.type : "";
     if (
-        event === "notifications/snapshot"
-        || event === "notifications/resync"
-        || event === "workspace/created"
-        || event === "workspace/renamed"
-        || event === "workspace/archived"
-        || event === "workspace/deleted"
-        || event === "storage/changed"
+        event === "xyz.plurnk.notifications.snapshot"
+        || event === "xyz.plurnk.notifications.resync"
+        || event === "xyz.plurnk.workspace.created"
+        || event === "xyz.plurnk.workspace.renamed"
+        || event === "xyz.plurnk.workspace.archived"
+        || event === "xyz.plurnk.workspace.deleted"
+        || event === "xyz.plurnk.storage.changed"
     ) {
         return true;
     }
-    const notifWsId = payload.workspaceId;
+    const notifWsId = payload.workspaceid;
     return notifWsId === null || notifWsId === undefined || notifWsId === workspaceId;
 }
 
@@ -327,19 +331,19 @@ export function subscribeWorkspaceNotifications({ workspaceId, onNotification, o
          * @returns {boolean}
          */
         const dispatchPayload = (payload, { broadcast = false } = {}) => {
-            const isSnapshot = payload.event === "notifications/snapshot";
+            const isSnapshot = payload.type === "xyz.plurnk.notifications.snapshot";
             let resyncRequired = false;
             if (hub) {
                 const reduced = reduceWatchNotification(hub.watchState, payload);
                 hub.watchState = reduced.state;
                 resyncRequired = reduced.resyncRequired;
             }
-            if (payload.event === "storage/changed" && isRecord(payload.data)) {
+            if (payload.type === "xyz.plurnk.storage.changed" && isRecord(payload.data)) {
                 recordStorageSummary(payload.data);
             }
             if (
-                payload.event === "config/changed"
-                && payload.workspaceId == null
+                payload.type === "xyz.plurnk.config.changed"
+                && payload.workspaceid == null
                 && (!isRecord(payload.data) || payload.data.scope !== "workspace")
             ) {
                 syncLiveBrandTheme();
@@ -463,7 +467,7 @@ export function subscribeWorkspaceNotifications({ workspaceId, onNotification, o
                         } catch {
                             throw Object.assign(new Error("Malformed /notifications JSON frame."), { protocolFailure: true });
                         }
-                        if (!isRecord(payload) || typeof payload.event !== "string" || !isRecord(payload.data)) {
+                        if (!isRecord(payload) || typeof payload.type !== "string" || !isRecord(payload.data)) {
                             throw Object.assign(new Error("Malformed /notifications envelope."), { protocolFailure: true });
                         }
                         if (dispatchPayload(payload, { broadcast: true })) {
@@ -620,15 +624,17 @@ export function subscribeWorkspaceNotifications({ workspaceId, onNotification, o
                     recordStorageSummary(msg.storage);
                     if (hub) {
                         hub.watchState = reduceWatchNotification(hub.watchState, {
-                            id: hub.watchState.lastEventId,
-                            event: "storage/changed",
-                            workspaceId: null,
-                            sessionId: null,
+                            specversion: "1.0",
+                            id: String(hub.watchState.lastEventId),
+                            source: "plurnk:///",
+                            type: "xyz.plurnk.storage.changed",
+                            time: new Date().toISOString(),
+                            datacontenttype: "application/json",
                             data: msg.storage,
                         }).state;
                     }
                 }
-                if (isRecord(msg.snapshot) && typeof msg.snapshot.event === "string" && isRecord(msg.snapshot.data)) {
+                if (isRecord(msg.snapshot) && typeof msg.snapshot.type === "string" && isRecord(msg.snapshot.data)) {
                     const replayed = { ...msg.snapshot, _cached: true };
                     if (hub) {
                         hub.watchState = reduceWatchNotification(hub.watchState, replayed).state;
@@ -642,7 +648,7 @@ export function subscribeWorkspaceNotifications({ workspaceId, onNotification, o
                 }
                 return;
             }
-            if (msg.type === "event" && !isLeader && isRecord(msg.payload) && typeof msg.payload.event === "string" && isRecord(msg.payload.data)) {
+            if (msg.type === "event" && !isLeader && isRecord(msg.payload) && typeof msg.payload.type === "string" && isRecord(msg.payload.data)) {
                 dispatchPayload(msg.payload);
                 return;
             }

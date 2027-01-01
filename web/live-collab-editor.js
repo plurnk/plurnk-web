@@ -30,7 +30,8 @@ import {
     hasActiveOidcGrant,
     onOidcGrantChange,
     recoverFromUnauthorized,
-    withAccessTokenQuery,
+    buildWebSocketProtocols,
+    withAssumeScopeQuery,
 } from "./oidc.js";
 import { isPageUnloading, onPageResume, onPageSuspend } from "./page-lifetime.js";
 import "./styles/live-editor-state.css";
@@ -644,13 +645,14 @@ export function createLiveCollabEditor(container, {
         }
         if (disposed || gen !== socketGen || getSignal().aborted) return;
 
-        const httpHref = withAccessTokenQuery(workspaceLiveFileUrl(currentWorkspaceId, currentPath), token);
+        const httpHref = withAssumeScopeQuery(workspaceLiveFileUrl(currentWorkspaceId, currentPath));
         const wsHref = toAcpWebSocketUrl(httpHref);
 
         /** @type {WebSocket} */
         let ws;
         try {
-            ws = new WsCtor(wsHref);
+            const wsProtocols = buildWebSocketProtocols(["plurnk-live"], token);
+            ws = new WsCtor(wsHref, wsProtocols);
         } catch {
             setConnectionState("offline");
             scheduleReconnect();
