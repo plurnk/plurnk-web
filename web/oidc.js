@@ -350,23 +350,31 @@ export function clearOidcState() {
 }
 
 /**
- * {§web-oidc} {§web-configuration} Append `?access_token=<accessToken>` (and `?assume_scope=<scope>` when `View as…` preview is active)
- * to WebSocket `/acp` and live-file WebSocket URLs when non-empty.
+ * {§web-oidc} {§web-configuration} Append `?assume_scope=<scope>` when `View as…` preview is active
+ * to WebSocket `/acp` and live-file WebSocket URLs.
  * @param {string} urlString
- * @param {string | null | undefined} [accessToken]
  */
-export function withAccessTokenQuery(urlString, accessToken = readOidcGrant()?.accessToken ?? null) {
-    const hasToken = typeof accessToken === "string" && accessToken.length > 0;
+export function withAssumeScopeQuery(urlString) {
     const assumed = readAssumedScope();
-    if (!hasToken && assumed === null) return urlString;
+    if (assumed === null) return urlString;
     const url = new URL(urlString, acpOrigin());
-    if (hasToken) {
-        url.searchParams.set("access_token", accessToken);
-    }
-    if (assumed !== null) {
-        url.searchParams.set(QUERY_ASSUME_SCOPE, assumed.scope);
-    }
+    url.searchParams.set(QUERY_ASSUME_SCOPE, assumed.scope);
     return url.href;
+}
+
+/**
+ * {§web-oidc} {§web-configuration} Build RFC 6455 `Sec-WebSocket-Protocol` tokens carrying an optional
+ * `bearer.<token>` subprotocol beside the application protocol (never placing bearer tokens in URL queries).
+ * @param {readonly string[]} baseProtocols
+ * @param {string | null | undefined} [accessToken]
+ * @returns {string[]}
+ */
+export function buildWebSocketProtocols(baseProtocols, accessToken = readOidcGrant()?.accessToken ?? null) {
+    const protocols = [...baseProtocols];
+    if (typeof accessToken === "string" && accessToken.length > 0) {
+        protocols.push(`bearer.${accessToken}`);
+    }
+    return protocols;
 }
 
 /**
@@ -640,15 +648,9 @@ export async function recoverFromUnauthorized(options = {}) {
                     return { status: /** @type {const} */ ("unavailable") };
                 }
 
-                const configuredClientId = oauthClientId();
-                const metadataClientId = typeof prm.client_id === "string" && prm.client_id.trim() !== "" && !/\p{Cc}|\s/u.test(prm.client_id.trim())
-                    ? prm.client_id.trim()
-                    : null;
-                const clientId = configuredClientId ?? metadataClientId ?? DEFAULT_CLIENT_ID;
+                const clientId = oauthClientId() ?? DEFAULT_CLIENT_ID;
                 const webOrigin = currentWebOrigin();
-                const redirectUri = typeof prm.redirect_uri === "string" && prm.redirect_uri.trim() !== ""
-                    ? prm.redirect_uri.trim()
-                    : new URL("/auth/callback", webOrigin).href;
+                const redirectUri = new URL("/auth/callback", webOrigin).href;
                 if (!isValidHttpEndpointUrl(redirectUri) || new URL(redirectUri).origin !== webOrigin) {
                     return { status: /** @type {const} */ ("unavailable") };
                 }

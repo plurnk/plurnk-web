@@ -370,10 +370,11 @@ export function dispatchSettingsNotification(raw, {
     onCurrentWorkspaceRenamed,
     onCurrentWorkspaceDeleted,
 }) {
-    if (!isRecord(raw) || typeof raw.event !== "string" || !isRecord(raw.data)) return;
-    const { event, data } = raw;
-    const notifWorkspaceId = typeof raw.workspaceId === "number" ? raw.workspaceId : null;
-    if (event === "workspace/renamed") {
+    if (!isRecord(raw) || typeof raw.type !== "string" || !isRecord(raw.data)) return;
+    const event = raw.type;
+    const { data } = raw;
+    const notifWorkspaceId = typeof raw.workspaceid === "number" ? raw.workspaceid : null;
+    if (event === "xyz.plurnk.workspace.renamed") {
         const id = typeof data.id === "number" ? data.id : notifWorkspaceId;
         const name = typeof data.name === "string" ? data.name : null;
         if (workspaceId > 0 && id === workspaceId && name !== null) {
@@ -382,15 +383,15 @@ export function dispatchSettingsNotification(raw, {
         controller.notifyChanged("workspaces");
         return;
     }
-    if (event === "config/changed") {
+    if (event === "xyz.plurnk.config.changed") {
         controller.notifyChanged("config");
         return;
     }
-    if (event === "storage/changed") {
+    if (event === "xyz.plurnk.storage.changed") {
         controller.notifyChanged("storage");
         return;
     }
-    if (event === "workspace/deleted") {
+    if (event === "xyz.plurnk.workspace.deleted") {
         const deletedId = typeof data.id === "number" ? data.id : notifWorkspaceId;
         if (workspaceId > 0 && deletedId === workspaceId && onCurrentWorkspaceDeleted) {
             onCurrentWorkspaceDeleted();
@@ -399,32 +400,32 @@ export function dispatchSettingsNotification(raw, {
         controller.notifyChanged("workspaces");
         return;
     }
-    if (event === "workspace/created" || event === "workspace/archived") {
+    if (event === "xyz.plurnk.workspace.created" || event === "xyz.plurnk.workspace.archived") {
         controller.notifyChanged("workspaces");
         return;
     }
-    if (event === "functionality/changed" && typeof data.family === "string" && notifWorkspaceId === null) {
+    if (event === "xyz.plurnk.functionality.changed" && typeof data.family === "string" && notifWorkspaceId === null) {
         controller.notifyChanged(data.family);
         return;
     }
-    if (event === "notifications/snapshot") {
+    if (event === "xyz.plurnk.notifications.snapshot") {
         if (typeof data.reason === "string" && data.reason !== "initial") {
             controller.notifyChanged("resync");
         }
         return;
     }
-    if (event === "notifications/resync") {
+    if (event === "xyz.plurnk.notifications.resync") {
         controller.notifyChanged("resync");
         return;
     }
     if (workspaceId <= 0 || notifWorkspaceId !== workspaceId) return;
-    if (event === "workspace/file-changed") {
+    if (event === "xyz.plurnk.workspace.file-changed") {
         controller.notifyChanged("members");
-    } else if (event === "session/created" || event === "session/archived" || event === "session/deleted" || event === "session/titled") {
+    } else if (event === "xyz.plurnk.session.created" || event === "xyz.plurnk.session.archived" || event === "xyz.plurnk.session.deleted" || event === "xyz.plurnk.session.titled") {
         controller.notifyChanged("sessions");
-    } else if (event === "functionality/changed" && typeof data.family === "string") {
+    } else if (event === "xyz.plurnk.functionality.changed" && typeof data.family === "string") {
         controller.notifyChanged(data.family);
-    } else if (event === "session/policy") {
+    } else if (event === "xyz.plurnk.session.policy") {
         controller.notifyChanged("policy");
     }
 }

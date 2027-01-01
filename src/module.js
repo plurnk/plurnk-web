@@ -295,7 +295,7 @@ export default function createModule(assets = productionAssets()) {
                             const admitted = await admitBearerRequest(
                                 /** @type {import("@plurnk/plurnk-contracts").CredentialAuthority} */ (credentials),
                                 req,
-                                { domain: "web", codePrefix: "web/diagram" },
+                                { domain: "web" },
                             );
                             if ("problem" in admitted) {
                                 const body = Buffer.from(JSON.stringify(admitted.problem));

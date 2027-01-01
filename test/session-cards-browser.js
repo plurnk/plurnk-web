@@ -325,8 +325,21 @@ export default async function verifySessionCards(t) {
 
                 let nextEventId = 0;
                 const emitNotification = (event, workspaceId, sessionId, data) => {
-                    const id = ++nextEventId;
-                    const payload = { id, event, timestamp: Date.now(), workspaceId, sessionId, data };
+                    const id = String(++nextEventId);
+                    const source = typeof workspaceId === "number"
+                        ? (typeof sessionId === "number" ? `plurnk:///workspaces/${workspaceId}/sessions/${sessionId}` : `plurnk:///workspaces/${workspaceId}`)
+                        : "plurnk:///";
+                    const payload = {
+                        specversion: "1.0",
+                        id,
+                        source,
+                        type: event,
+                        time: new Date().toISOString(),
+                        datacontenttype: "application/json",
+                        ...(typeof workspaceId === "number" ? { workspaceid: workspaceId } : {}),
+                        ...(typeof sessionId === "number" ? { sessionid: sessionId } : {}),
+                        data,
+                    };
                     for (const stream of sseStreams) {
                         stream.write(`id: ${id}\nevent: ${event}\ndata: ${JSON.stringify(payload)}\n\n`);
                     }
@@ -403,7 +416,7 @@ export default async function verifySessionCards(t) {
                 assert.equal(await card("parent").locator(":scope > details").evaluate((el) => /** @type {HTMLDetailsElement} */ (el).open), true);
                 await parentSummary.focus();
 
-                emitNotification("session/created", 7, 8, {
+                emitNotification("xyz.plurnk.session.created", 7, 8, {
                     id: 8,
                     workspaceId: 7,
                     workspaceName: "work",
@@ -417,7 +430,7 @@ export default async function verifySessionCards(t) {
                 });
                 await page.locator('#search-workspaces a[data-session-link][aria-label="fresh-session"]').waitFor();
 
-                emitNotification("loop/started", 7, 8, {
+                emitNotification("xyz.plurnk.loop.started", 7, 8, {
                     sessionId: 8,
                     loopId: 1,
                     loopSeq: 1,
@@ -425,7 +438,7 @@ export default async function verifySessionCards(t) {
                 });
                 await page.waitForFunction(() => document.querySelector('#search-workspaces a[data-session-link][aria-label="fresh-session"] [data-session-headline]')?.textContent === "Investigate live headline update");
 
-                emitNotification("session/replied", 7, 2, {
+                emitNotification("xyz.plurnk.session.replied", 7, 2, {
                     sessionId: 2,
                     workspaceName: "work",
                     sessionName: "parent",
@@ -442,26 +455,26 @@ export default async function verifySessionCards(t) {
                         continued: false,
                     },
                 });
-                emitNotification("loop/terminated", 7, 2, {
+                emitNotification("xyz.plurnk.loop.terminated", 7, 2, {
                     sessionId: 2,
                     loopId: 1,
                     result: { status: 200 },
                 });
-                emitNotification("workspace/renamed", 7, null, { id: 7, name: "renamed-work" });
+                emitNotification("xyz.plurnk.workspace.renamed", 7, null, { id: 7, name: "renamed-work" });
                 await page.locator('#search-workspaces > ul > li[data-workspace-id="7"] > article > header > a[data-text="name"]', { hasText: "renamed-work" }).waitFor();
                 assert.deepEqual(await rootNames(), ["parent", "done", "fresh-session"], "live overview reorders cards by latest reply");
                 assert.equal(await card("parent").locator(":scope > details").evaluate((el) => /** @type {HTMLDetailsElement} */ (el).open), true, "open child disclosure state is preserved across reorder");
                 assert.equal(await parentSummary.evaluate((el) => document.activeElement === el), true, "keyboard focus is preserved across live reconciliation");
                 assert.equal(await cardHead("parent").locator("[data-session-excerpt]").textContent(), "Newest live reply excerpt");
 
-                emitNotification("loop/proposal", 7, 8, {
+                emitNotification("xyz.plurnk.loop.proposal", 7, 8, {
                     logEntryId: 91,
                     sessionId: 8,
                     loopId: 1,
                     disposition: { decision: "review" },
                 });
                 await card("fresh-session").locator('[data-session-gates="1"]').waitFor();
-                emitNotification("loop/gate-settled", 7, 8, {
+                emitNotification("xyz.plurnk.loop.gate-settled", 7, 8, {
                     kind: "proposal",
                     sessionId: 8,
                     loopId: 1,
@@ -469,7 +482,7 @@ export default async function verifySessionCards(t) {
                     decision: "reject",
                     outcome: "rejected",
                 });
-                emitNotification("session/titled", 7, 8, {
+                emitNotification("xyz.plurnk.session.titled", 7, 8, {
                     id: 8,
                     title: "Live titled session",
                 });
@@ -490,7 +503,7 @@ export default async function verifySessionCards(t) {
                 await page.evaluate(() => window.dispatchEvent(new Event("online")));
                 await page.locator('main[data-connection="connected"]').waitFor({ timeout: 5000 });
                 assert.equal(notificationRequests.length, prevNotifCount + 2, "online event triggers immediate SSE recovery without waiting for backoff");
-                emitNotification("loop/terminated", 7, 8, { sessionId: 8, loopId: 1, result: { status: 200 } });
+                emitNotification("xyz.plurnk.loop.terminated", 7, 8, { sessionId: 8, loopId: 1, result: { status: 200 } });
                 await page.waitForFunction(() => document.querySelector('main a[data-session-link][aria-label="fresh-session"]')?.closest("[data-session-identity]")?.querySelector("[data-lifecycle]")?.getAttribute("aria-label") === "completed");
 
                 acpFixture.assertNoUnhandledError();

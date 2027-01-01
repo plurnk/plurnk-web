@@ -1,7 +1,7 @@
 import { executeAcpDelete } from "./acp-http.js";
 import { toAcpWebSocketUrl } from "./acp-sdk.js";
 import { abortReasonAsError, boundedFetch } from "./deadline.js";
-import { withAccessTokenQuery } from "./oidc.js";
+import { buildWebSocketProtocols, withAssumeScopeQuery } from "./oidc.js";
 import { extractRpcFailure, resolveAcpUrl } from "./session-transport.js";
 import { isRecord } from "./session-translator.js";
 
@@ -79,7 +79,8 @@ export function buildMonitoredWebSocketConfig({
 }) {
     const authHeader = headers.Authorization ?? headers.authorization ?? "";
     const bearerMatch = /^Bearer\s+(\S+)$/iu.exec(authHeader.trim());
-    const wsHref = toAcpWebSocketUrl(withAccessTokenQuery(resolveAcpUrl(baseUrl), bearerMatch ? bearerMatch[1] : null));
+    const bearerToken = bearerMatch ? bearerMatch[1] : null;
+    const wsHref = toAcpWebSocketUrl(withAssumeScopeQuery(resolveAcpUrl(baseUrl)));
 
     const MonitoredWebSocket = class extends globalThis.WebSocket {
         #closed = false;
@@ -91,7 +92,9 @@ export function buildMonitoredWebSocketConfig({
          * @param {string | string[]} [protocols]
          */
         constructor(url, protocols) {
-            super(url, protocols);
+            const baseList = Array.isArray(protocols) ? protocols : typeof protocols === "string" ? [protocols] : ["acp"];
+            const resolvedProtocols = buildWebSocketProtocols(baseList.length > 0 ? baseList : ["acp"], bearerToken);
+            super(url, resolvedProtocols);
             let opened = false;
             this.onopen = () => {
                 if (this.#closed) {

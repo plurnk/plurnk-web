@@ -144,15 +144,16 @@ export async function loadWorkbenchSessionsFromAcp(workspaceName, signal, sessio
  * }} ctx
  */
 export function applyWorkbenchNotification(raw, ctx) {
-    if (!isRecord(raw) || typeof raw.event !== "string" || !isRecord(raw.data)) return;
-    const { event, data } = raw;
-    const notifWorkspaceId = typeof raw.workspaceId === "number" ? raw.workspaceId : null;
-    const notifSessionId = typeof raw.sessionId === "number" ? raw.sessionId : null;
+    if (!isRecord(raw) || typeof raw.type !== "string" || !isRecord(raw.data)) return;
+    const event = raw.type;
+    const { data } = raw;
+    const notifWorkspaceId = typeof raw.workspaceid === "number" ? raw.workspaceid : null;
+    const notifSessionId = typeof raw.sessionid === "number" ? raw.sessionid : null;
     const { workspaceId, sessionsById } = ctx;
     const gatesBySession = getOpenGatesMap(sessionsById);
 
     switch (event) {
-        case "notifications/snapshot": {
+        case "xyz.plurnk.notifications.snapshot": {
             if (typeof data.reason === "string" && data.reason !== "initial") {
                 ctx.onResync();
                 return;
@@ -239,11 +240,11 @@ export function applyWorkbenchNotification(raw, ctx) {
             }
             return;
         }
-        case "notifications/resync": {
+        case "xyz.plurnk.notifications.resync": {
             ctx.onResync();
             return;
         }
-        case "workspace/renamed": {
+        case "xyz.plurnk.workspace.renamed": {
             const id = typeof data.id === "number" ? data.id : notifWorkspaceId;
             const name = typeof data.name === "string" ? data.name : null;
             if (id !== workspaceId || name === null) return;
@@ -251,20 +252,20 @@ export function applyWorkbenchNotification(raw, ctx) {
             ctx.onReconcileTabs();
             return;
         }
-        case "workspace/archived": {
+        case "xyz.plurnk.workspace.archived": {
             const id = typeof data.id === "number" ? data.id : notifWorkspaceId;
             if (id !== workspaceId) return;
             const isArchived = data.archivedAt !== null && data.archivedAt !== undefined;
             ctx.onWorkspaceArchived?.(isArchived);
             return;
         }
-        case "workspace/deleted": {
+        case "xyz.plurnk.workspace.deleted": {
             const id = typeof data.id === "number" ? data.id : notifWorkspaceId;
             if (id !== workspaceId) return;
             ctx.onWorkspaceDeleted?.();
             return;
         }
-        case "session/created": {
+        case "xyz.plurnk.session.created": {
             const id = typeof data.id === "number" ? data.id : notifSessionId;
             const wsId = typeof data.workspaceId === "number" ? data.workspaceId : notifWorkspaceId;
             if (id === null || wsId !== workspaceId || typeof data.name !== "string") return;
@@ -301,7 +302,7 @@ export function applyWorkbenchNotification(raw, ctx) {
             ctx.onReconcileTabs();
             return;
         }
-        case "session/titled": {
+        case "xyz.plurnk.session.titled": {
             if (notifWorkspaceId !== workspaceId) return;
             const sid = typeof data.id === "number" ? data.id : notifSessionId;
             if (sid === null) return;
@@ -314,7 +315,7 @@ export function applyWorkbenchNotification(raw, ctx) {
             ctx.onSyncHeaderControls();
             return;
         }
-        case "session/archived": {
+        case "xyz.plurnk.session.archived": {
             if (notifWorkspaceId !== workspaceId) return;
             const isArchived = data.archivedAt !== null && data.archivedAt !== undefined;
             const ids = Array.isArray(data.sessionIds) ? data.sessionIds : (typeof data.id === "number" ? [data.id] : []);
@@ -336,7 +337,7 @@ export function applyWorkbenchNotification(raw, ctx) {
             if (changed) ctx.onReconcileTabs();
             return;
         }
-        case "session/deleted": {
+        case "xyz.plurnk.session.deleted": {
             if (notifWorkspaceId !== workspaceId) return;
             const ids = Array.isArray(data.sessionIds) ? data.sessionIds : (typeof data.id === "number" ? [data.id] : []);
             let changed = false;
@@ -352,7 +353,7 @@ export function applyWorkbenchNotification(raw, ctx) {
             if (changed) ctx.onReconcileTabs();
             return;
         }
-        case "session/replied": {
+        case "xyz.plurnk.session.replied": {
             if (notifWorkspaceId !== workspaceId) return;
             const sid = typeof data.sessionId === "number" ? data.sessionId : notifSessionId;
             const replyId = isRecord(data.reply) && typeof data.reply.id === "number" ? data.reply.id : null;
@@ -363,12 +364,12 @@ export function applyWorkbenchNotification(raw, ctx) {
             ctx.onReconcileTabs();
             return;
         }
-        case "loop/proposal":
-        case "loop/interaction": {
+        case "xyz.plurnk.loop.proposal":
+        case "xyz.plurnk.loop.interaction": {
             const sid = typeof data.sessionId === "number" ? data.sessionId : notifSessionId;
             if (notifWorkspaceId !== workspaceId || sid === null) return;
-            if (event === "loop/proposal" && isRecord(data.disposition) && data.disposition.decision !== "review") return;
-            const gateId = event === "loop/proposal"
+            if (event === "xyz.plurnk.loop.proposal" && isRecord(data.disposition) && data.disposition.decision !== "review") return;
+            const gateId = event === "xyz.plurnk.loop.proposal"
                 ? (typeof data.logEntryId === "number" ? `p:${data.logEntryId}` : null)
                 : (typeof data.interactionId === "number" ? `i:${data.interactionId}` : null);
             let gateSet = gatesBySession.get(sid);
@@ -386,7 +387,7 @@ export function applyWorkbenchNotification(raw, ctx) {
             ctx.onReconcileTabs();
             return;
         }
-        case "loop/gate-settled": {
+        case "xyz.plurnk.loop.gate-settled": {
             if (notifWorkspaceId !== workspaceId) return;
             const sid = typeof data.sessionId === "number" ? data.sessionId : notifSessionId;
             if (sid === null) return;
@@ -409,15 +410,15 @@ export function applyWorkbenchNotification(raw, ctx) {
             ctx.onReconcileTabs();
             return;
         }
-        case "loop/started":
-        case "loop/parked": {
+        case "xyz.plurnk.loop.started":
+        case "xyz.plurnk.loop.parked": {
             if (notifWorkspaceId !== workspaceId) return;
             const sid = typeof data.sessionId === "number" ? data.sessionId : notifSessionId;
             if (sid === null) return;
-            const lifecycle = event === "loop/parked" ? "parked" : "running";
+            const lifecycle = event === "xyz.plurnk.loop.parked" ? "parked" : "running";
             const cur = sessionsById.get(sid);
             if (!cur) {
-                if (event === "loop/started" && isRecord(data.session)) {
+                if (event === "xyz.plurnk.loop.started" && isRecord(data.session)) {
                     const snap = data.session;
                     if (typeof snap.name !== "string") return;
                     const parentSessionId = typeof snap.parentSessionId === "number" ? snap.parentSessionId : null;
@@ -445,7 +446,7 @@ export function applyWorkbenchNotification(raw, ctx) {
             }
             return;
         }
-        case "loop/terminated": {
+        case "xyz.plurnk.loop.terminated": {
             if (notifWorkspaceId !== workspaceId) return;
             const sid = typeof data.sessionId === "number" ? data.sessionId : notifSessionId;
             if (sid === null) return;

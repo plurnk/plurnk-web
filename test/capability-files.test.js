@@ -272,14 +272,16 @@ async function startCapabilityFixture(t, options = {}) {
         emitFileChanged(/** @type {number} */ workspaceId, /** @type {Record<string, unknown>} */ data) {
             eventSeq += 1;
             const envelope = {
-                id: eventSeq,
-                event: "workspace/file-changed",
-                timestamp: Date.now(),
-                workspaceId,
-                sessionId: null,
+                specversion: "1.0",
+                id: String(eventSeq),
+                source: `plurnk:///workspaces/${workspaceId}`,
+                type: "xyz.plurnk.workspace.file-changed",
+                time: new Date().toISOString(),
+                datacontenttype: "application/json",
+                workspaceid: workspaceId,
                 data,
             };
-            const frame = `id: ${eventSeq}\nevent: workspace/file-changed\ndata: ${JSON.stringify(envelope)}\n\n`;
+            const frame = `id: ${eventSeq}\nevent: xyz.plurnk.workspace.file-changed\ndata: ${JSON.stringify(envelope)}\n\n`;
             for (const client of sseClients) {
                 if (!client.writableEnded) client.write(frame);
             }

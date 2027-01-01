@@ -200,8 +200,42 @@ function removeWorkspaceSessionGates(workspaceId, sessionIds, proposals, interac
 
 /** @typedef {import("@plurnk/plurnk-contracts").DaemonNotificationStreamEnvelope} StreamEnvelope */
 
-/** @param {Record<string, unknown>} raw @returns {StreamEnvelope} */
-const asEnvelope = (raw) => /** @type {StreamEnvelope} */ (/** @type {unknown} */ (raw));
+/** @param {unknown} rawId @param {number} fallback @returns {number} */
+function parseNotificationSeq(rawId, fallback) {
+    if (typeof rawId === "number" && Number.isSafeInteger(rawId) && rawId >= 0) return rawId;
+    if (typeof rawId === "string") {
+        const colon = rawId.lastIndexOf(":");
+        const tail = colon >= 0 ? rawId.slice(colon + 1) : rawId;
+        if (/^\d+$/u.test(tail)) {
+            const parsed = Number(tail);
+            if (Number.isSafeInteger(parsed) && parsed >= 0) return parsed;
+        }
+    }
+    return fallback;
+}
+
+/** @param {unknown} wsId @param {unknown} sessId @returns {string} */
+function formatCloudEventSource(wsId, sessId) {
+    if (typeof wsId === "number") {
+        return typeof sessId === "number"
+            ? `plurnk:///workspaces/${wsId}/sessions/${sessId}`
+            : `plurnk:///workspaces/${wsId}`;
+    }
+    return "plurnk:///";
+}
+
+/** @param {{ id: number | string, event: string, timestamp?: number, workspaceId: number | null, sessionId: number | null, data: Record<string, unknown> }} raw @returns {StreamEnvelope} */
+const asEnvelope = (raw) => /** @type {StreamEnvelope} */ (/** @type {unknown} */ ({
+    specversion: "1.0",
+    id: String(raw.id),
+    source: formatCloudEventSource(raw.workspaceId, raw.sessionId),
+    type: raw.event,
+    time: "1970-01-01T00:00:00.000Z",
+    datacontenttype: "application/json",
+    ...(typeof raw.workspaceId === "number" ? { workspaceid: raw.workspaceId } : {}),
+    ...(typeof raw.sessionId === "number" ? { sessionid: raw.sessionId } : {}),
+    data: raw.data,
+}));
 
 /**
  * Normalize an incoming notification envelope before delegating to `@plurnk/plurnk-contracts`.
@@ -216,7 +250,7 @@ const asEnvelope = (raw) => /** @type {StreamEnvelope} */ (/** @type {unknown} *
 function toContractEnvelope(state, event, data, notifId, wsId, sessId) {
     const timestamp = 0;
     switch (event) {
-        case "notifications/resync":
+        case "xyz.plurnk.notifications.resync":
             return asEnvelope({
                 id: notifId,
                 event,
@@ -228,8 +262,8 @@ function toContractEnvelope(state, event, data, notifId, wsId, sessId) {
                     latestId: typeof data.latestId === "number" ? data.latestId : notifId,
                 },
             });
-        case "workspace/created":
-        case "workspace/renamed": {
+        case "xyz.plurnk.workspace.created":
+        case "xyz.plurnk.workspace.renamed": {
             const id = typeof data.id === "number" ? data.id : wsId;
             if (id === null || typeof data.name !== "string") return null;
             const projRoot = typeof data.projectRoot === "string" ? data.projectRoot : null;
@@ -247,7 +281,7 @@ function toContractEnvelope(state, event, data, notifId, wsId, sessId) {
                 },
             });
         }
-        case "workspace/archived": {
+        case "xyz.plurnk.workspace.archived": {
             const id = typeof data.id === "number" ? data.id : wsId;
             if (id === null) return null;
             return asEnvelope({
@@ -259,7 +293,7 @@ function toContractEnvelope(state, event, data, notifId, wsId, sessId) {
                 data: { id, archivedAt: data.archivedAt ?? null },
             });
         }
-        case "session/created": {
+        case "xyz.plurnk.session.created": {
             const id = typeof data.id === "number" ? data.id : sessId;
             const targetWsId = typeof data.workspaceId === "number" ? data.workspaceId : wsId;
             if (id === null || targetWsId === null || typeof data.name !== "string") return null;
@@ -290,8 +324,8 @@ function toContractEnvelope(state, event, data, notifId, wsId, sessId) {
                 },
             });
         }
-        case "session/archived":
-        case "session/deleted": {
+        case "xyz.plurnk.session.archived":
+        case "xyz.plurnk.session.deleted": {
             if (wsId === null) return null;
             const sessionIds = Array.isArray(data.sessionIds)
                 ? data.sessionIds.filter((v) => typeof v === "number")
@@ -305,23 +339,23 @@ function toContractEnvelope(state, event, data, notifId, wsId, sessId) {
                 data: { ...data, sessionIds, archivedAt: data.archivedAt ?? null },
             });
         }
-        case "session/titled": {
+        case "xyz.plurnk.session.titled": {
             const sid = typeof data.id === "number" ? data.id : sessId;
             if (wsId === null || sid === null || typeof data.title !== "string") return null;
             return asEnvelope({ id: notifId, event, timestamp, workspaceId: wsId, sessionId: sid, data: { id: sid, title: data.title } });
         }
-        case "session/policy": {
+        case "xyz.plurnk.session.policy": {
             const sid = typeof data.sessionId === "number" ? data.sessionId : sessId;
             if (wsId === null || sid === null) return null;
             return asEnvelope({ id: notifId, event, timestamp, workspaceId: wsId, sessionId: sid, data: { ...data, sessionId: sid } });
         }
-        case "session/replied": {
+        case "xyz.plurnk.session.replied": {
             const sid = typeof data.sessionId === "number" ? data.sessionId : sessId;
             const reply = parseWatchReply(data.reply);
             if (wsId === null || sid === null || reply === null) return null;
             return asEnvelope({ id: notifId, event, timestamp, workspaceId: wsId, sessionId: sid, data: { sessionId: sid, reply } });
         }
-        case "loop/started": {
+        case "xyz.plurnk.loop.started": {
             const sid = typeof data.sessionId === "number" ? data.sessionId : sessId;
             if (wsId === null || sid === null) return null;
             const snap = isRecord(data.session) && typeof data.session.id === "number" && typeof data.session.name === "string"
@@ -341,12 +375,12 @@ function toContractEnvelope(state, event, data, notifId, wsId, sessId) {
                 },
             });
         }
-        case "loop/parked": {
+        case "xyz.plurnk.loop.parked": {
             const sid = typeof data.sessionId === "number" ? data.sessionId : sessId;
             if (wsId === null || sid === null) return null;
             return asEnvelope({ id: notifId, event, timestamp, workspaceId: wsId, sessionId: sid, data: { ...data, sessionId: sid } });
         }
-        case "loop/proposal": {
+        case "xyz.plurnk.loop.proposal": {
             const sid = typeof data.sessionId === "number" ? data.sessionId : sessId;
             if (wsId === null || sid === null || typeof data.logEntryId !== "number") return null;
             const decision = isRecord(data.disposition) && typeof data.disposition.decision === "string"
@@ -361,7 +395,7 @@ function toContractEnvelope(state, event, data, notifId, wsId, sessId) {
                 data: { ...data, sessionId: sid, logEntryId: data.logEntryId, disposition: { decision } },
             });
         }
-        case "loop/interaction": {
+        case "xyz.plurnk.loop.interaction": {
             const sid = typeof data.sessionId === "number" ? data.sessionId : sessId;
             if (wsId === null || sid === null || typeof data.interactionId !== "number") return null;
             return asEnvelope({
@@ -373,7 +407,7 @@ function toContractEnvelope(state, event, data, notifId, wsId, sessId) {
                 data: { ...data, sessionId: sid, interactionId: data.interactionId },
             });
         }
-        case "loop/gate-settled": {
+        case "xyz.plurnk.loop.gate-settled": {
             const sid = typeof data.sessionId === "number" ? data.sessionId : sessId;
             if (wsId === null || sid === null) return null;
             if (data.kind === "proposal" && typeof data.logEntryId === "number") {
@@ -384,7 +418,7 @@ function toContractEnvelope(state, event, data, notifId, wsId, sessId) {
             }
             return null;
         }
-        case "loop/terminated": {
+        case "xyz.plurnk.loop.terminated": {
             const sid = typeof data.sessionId === "number" ? data.sessionId : sessId;
             if (wsId === null || sid === null) return null;
             const status = isRecord(data.result) && typeof data.result.status === "number" ? data.result.status : 200;
@@ -408,16 +442,17 @@ function toContractEnvelope(state, event, data, notifId, wsId, sessId) {
  * @returns {WatchReduceOutcome}
  */
 export function reduceWatchNotification(state, raw) {
-    if (!isRecord(raw) || typeof raw.event !== "string" || !isRecord(raw.data)) {
+    if (!isRecord(raw) || typeof raw.type !== "string" || !isRecord(raw.data)) {
         return { state, changed: false, resyncRequired: false, snapshotReason: null };
     }
-    const { event, data } = raw;
-    const notifId = typeof raw.id === "number" ? raw.id : state.lastEventId;
-    const wsId = typeof raw.workspaceId === "number" ? raw.workspaceId : null;
-    const sessId = typeof raw.sessionId === "number" ? raw.sessionId : null;
+    const event = raw.type;
+    const { data } = raw;
+    const notifId = parseNotificationSeq(raw.id, state.lastEventId);
+    const wsId = typeof raw.workspaceid === "number" ? raw.workspaceid : null;
+    const sessId = typeof raw.sessionid === "number" ? raw.sessionid : null;
     const nextLastId = Math.max(state.lastEventId, notifId);
 
-    if (event === "notifications/snapshot") {
+    if (event === "xyz.plurnk.notifications.snapshot") {
         const snapshotReason = typeof data.reason === "string" ? data.reason : "initial";
         const hydrated = hydrateWatchState(data, wsId);
         return {
@@ -428,7 +463,7 @@ export function reduceWatchNotification(state, raw) {
         };
     }
 
-    if (event === "workspace/deleted") {
+    if (event === "xyz.plurnk.workspace.deleted") {
         const id = typeof data.id === "number" ? data.id : wsId;
         if (id === null) {
             return { state: { ...state, lastEventId: nextLastId }, changed: false, resyncRequired: false, snapshotReason: null };
@@ -462,7 +497,7 @@ export function reduceWatchNotification(state, raw) {
         };
     }
 
-    if (event === "storage/changed") {
+    if (event === "xyz.plurnk.storage.changed") {
         const nextStorage = parseStorageSummary(data);
         if (nextStorage === null) {
             return { state: { ...state, lastEventId: nextLastId }, changed: false, resyncRequired: false, snapshotReason: null };
@@ -489,7 +524,7 @@ export function reduceWatchNotification(state, raw) {
     }
     const baseOutcome = reduceBaseWatchNotification(state, envelope);
     let nextSessions = baseOutcome.state.sessions;
-    if (event === "session/created" && data.origin === "model" && typeof data.title === "string" && data.title.trim() !== "") {
+    if (event === "xyz.plurnk.session.created" && data.origin === "model" && typeof data.title === "string" && data.title.trim() !== "") {
         const createdId = typeof data.id === "number" ? data.id : sessId;
         const targetWsId = typeof data.workspaceId === "number" ? data.workspaceId : wsId;
         if (createdId !== null && targetWsId !== null) {

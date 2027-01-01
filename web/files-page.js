@@ -312,10 +312,11 @@ export default async function observeWorkspaceFilesPage(main) {
     const notifications = subscribeWorkspaceNotifications({
         workspaceId,
         onNotification(raw) {
-            if (isPageUnloading() || !isRecord(raw) || typeof raw.event !== "string" || !isRecord(raw.data)) return;
-            const { event, data } = raw;
-            const notifWsId = typeof raw.workspaceId === "number" ? raw.workspaceId : null;
-            if (event === "workspace/renamed") {
+            if (isPageUnloading() || !isRecord(raw) || typeof raw.type !== "string" || !isRecord(raw.data)) return;
+            const event = raw.type;
+    const { data } = raw;
+            const notifWsId = typeof raw.workspaceid === "number" ? raw.workspaceid : null;
+            if (event === "xyz.plurnk.workspace.renamed") {
                 const id = typeof data.id === "number" ? data.id : notifWsId;
                 const name = typeof data.name === "string" ? data.name : null;
                 if (id === workspaceId && name !== null && name !== currentWorkspaceName) {
@@ -331,21 +332,21 @@ export default async function observeWorkspaceFilesPage(main) {
                 }
                 return;
             }
-            if (event === "workspace/deleted") {
+            if (event === "xyz.plurnk.workspace.deleted") {
                 const deletedId = typeof data.id === "number" ? data.id : notifWsId;
                 if (deletedId === workspaceId) {
                     navigateTo("/");
                 }
                 return;
             }
-            if (event === "notifications/resync" || (event === "notifications/snapshot" && typeof data.reason === "string" && data.reason !== "initial")) {
+            if (event === "xyz.plurnk.notifications.resync" || (event === "xyz.plurnk.notifications.snapshot" && typeof data.reason === "string" && data.reason !== "initial")) {
                 void filesController.load(false);
                 return;
             }
             if (notifWsId !== workspaceId) return;
-            if (event === "workspace/file-changed") {
+            if (event === "xyz.plurnk.workspace.file-changed") {
                 filesController.handleFileChanged(data);
-            } else if (event === "functionality/changed" && data.family === "members") {
+            } else if (event === "xyz.plurnk.functionality.changed" && data.family === "members") {
                 void filesController.load(false);
             }
         },

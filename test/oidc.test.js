@@ -71,7 +71,8 @@ import {
     refreshOidcGrant,
     selectOidcBearerToken,
     signOut,
-    withAccessTokenQuery,
+    buildWebSocketProtocols,
+    withAssumeScopeQuery,
     writeOidcGrant,
 } from "../web/oidc.js";
 import { matchSnippet, orderByReply, truncateSingleLine } from "../web/session-selection.js";
@@ -406,12 +407,16 @@ test("{§web-configuration} {§web-page-shell} {§web-oidc} View-as monotonic re
     assert.equal(readAssumedScope()?.scope, "files:read:alpha");
     assert.deepEqual(await accessHeaders(), { [HEADER_ASSUME_SCOPE]: "files:read:alpha" });
     assert.equal(
-        withAccessTokenQuery("ws://127.0.0.1:4100/acp", null),
+        withAssumeScopeQuery("ws://127.0.0.1:4100/acp"),
         "ws://127.0.0.1:4100/acp?assume_scope=files%3Aread%3Aalpha",
     );
     assert.equal(
-        withAccessTokenQuery("ws://127.0.0.1:4100/acp/7/files/live?path=notes.md", "jwt-tok"),
-        "ws://127.0.0.1:4100/acp/7/files/live?path=notes.md&access_token=jwt-tok&assume_scope=files%3Aread%3Aalpha",
+        withAssumeScopeQuery("ws://127.0.0.1:4100/acp/7/files/live?path=notes.md"),
+        "ws://127.0.0.1:4100/acp/7/files/live?path=notes.md&assume_scope=files%3Aread%3Aalpha",
+    );
+    assert.deepEqual(
+        buildWebSocketProtocols(["plurnk-live"], "jwt-tok"),
+        ["plurnk-live", "bearer.jwt-tok"],
     );
     assert.ok(env.sessionStorage.getItem(ASSUME_SCOPE_KEY));
 
@@ -430,7 +435,8 @@ test("{§web-oidc} loopback unauthenticated fast path returns empty accessHeader
     assert.equal(hasActiveOidcGrant(), false);
     assert.equal(await ensureValidAccessToken(), null);
     assert.deepEqual(await accessHeaders(), {});
-    assert.equal(withAccessTokenQuery("ws://127.0.0.1:4100/acp", null), "ws://127.0.0.1:4100/acp");
+    assert.equal(withAssumeScopeQuery("ws://127.0.0.1:4100/acp"), "ws://127.0.0.1:4100/acp");
+    assert.deepEqual(buildWebSocketProtocols(["acp"], null), ["acp"]);
     assert.equal(fetchCalls, 0);
 });
 
@@ -463,7 +469,7 @@ test("{§web-oidc} PKCE S256 challenge, protected-resource discovery, callback c
         origin: "http://127.0.0.1:4100",
         pathname: "/~/alpha",
         hash: "#session1",
-        dataset: { acpUrl: "http://127.0.0.1:4200/acp" },
+        dataset: { acpUrl: "http://127.0.0.1:4200/acp", oauthClientId: "web-pkce-client" },
     });
 
     /** @type {string[]} */
@@ -474,7 +480,6 @@ test("{§web-oidc} PKCE S256 challenge, protected-resource discovery, callback c
         if (url === "http://127.0.0.1:4200/.well-known/oauth-protected-resource") {
             return Response.json({
                 authorization_servers: ["http://127.0.0.1:4300"],
-                client_id: "web-pkce-client",
                 scopes_supported: ["openid", "profile"],
             });
         }
@@ -545,9 +550,9 @@ test("{§web-oidc} PKCE S256 challenge, protected-resource discovery, callback c
     assert.deepEqual(env.replaced, ["/~/alpha#session1"]);
     assert.equal(hasActiveOidcGrant(), true);
     assert.deepEqual(await accessHeaders(), { Authorization: "Bearer header.initial-jwt.sig" });
-    assert.equal(
-        withAccessTokenQuery("ws://127.0.0.1:4200/acp", "header.initial-jwt.sig"),
-        "ws://127.0.0.1:4200/acp?access_token=header.initial-jwt.sig",
+    assert.deepEqual(
+        buildWebSocketProtocols(["acp"], "header.initial-jwt.sig"),
+        ["acp", "bearer.header.initial-jwt.sig"],
     );
 
     // 3. Proactive / single-flight refresh rotates grant in localStorage
@@ -590,13 +595,10 @@ test("{§web-oidc} PKCE S256 challenge, protected-resource discovery, callback c
     assert.deepEqual(await recoverFromUnauthorized({
         redirectOnDiscovery: true,
         fetchImpl: async (url) => String(url).endsWith("/oauth-protected-resource")
-            ? Response.json({
-                authorization_servers: ["http://127.0.0.1:4300"],
-                redirect_uri: "https://evil.example/auth/callback",
-            })
+            ? Response.json({ authorization_servers: ["http://127.0.0.1:4300"] })
             : Response.json({
                 issuer: "http://127.0.0.1:4300",
-                authorization_endpoint: "http://127.0.0.1:4300/authorize",
+                authorization_endpoint: "javascript:alert(1)",
                 token_endpoint: "http://127.0.0.1:4300/token",
             }),
     }), { status: "unavailable" });
