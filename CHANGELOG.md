@@ -1,5 +1,11 @@
 # @plurnk/plurnk-web
 
+## 14.7.1
+
+### Patch Changes
+
+- **CloudEvents 1.0 Watch Framing, WS Bearer Subprotocol & RFC 9728 PRM:** Adopt CNCF CloudEvents 1.0 Watch event framing, WebSocket bearer subprotocol transport auth, and RFC 9728 `/.well-known/oauth-protected-resource` discovery without bespoke `client_id` (`https://repo.possumtech.com/plurnk/plurnk-service/issues/1898`), bump `dompurify` to `^3.5.3` (`#286`), harden Playwright loopback `ERR_NETWORK_CHANGED` retries (`#285`), and advance `@plurnk/*` floors through `^14.12.0` (`#284`, `#287`).
+
 ## 14.7.0
 
 ### Minor Changes
